@@ -29,6 +29,7 @@ import {
   CircleDot,
   CircleMinus,
   Clock,
+  Coffee,
   Compass,
   Copy,
   CreditCard,
@@ -179,6 +180,7 @@ export type AppIconName =
   | 'sliders'
   | 'help-circle'
   | 'utensils'
+  | 'coffee'
   | 'hotel'
   | 'car'
   | 'zap'
@@ -316,6 +318,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   'circle-minus': CircleMinus,
   'circle-x': XCircle,
   clock: Clock,
+  coffee: Coffee,
   compass: Compass,
   copy: Copy,
   'credit-card': CreditCard,

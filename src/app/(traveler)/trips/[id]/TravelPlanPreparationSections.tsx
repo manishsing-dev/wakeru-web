@@ -199,16 +199,19 @@ export function TravelPlanChecklistPanel({
 
       {canEdit ? (
         <form onSubmit={(e) => void handleAdd(e)} className="space-y-2">
-          <div className="flex gap-2">
-            <Input
-              placeholder="Add checklist item..."
-              value={newItemText}
-              onChangeText={setNewItemText}
-            />
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <Input
+                placeholder="Add checklist item..."
+                value={newItemText}
+                onChangeText={setNewItemText}
+              />
+            </div>
             <Button
               type="submit"
               variant="primary"
               size="sm"
+              className="shrink-0"
               loading={addMutation.isPending}
             >
               Add
@@ -536,7 +539,7 @@ export function TravelPlanPackingAndDocs({
             </Typography>
           </div>
           {canEdit ? (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {packingCategories.length === 0 ? (
                 <Button
                   variant="outline"

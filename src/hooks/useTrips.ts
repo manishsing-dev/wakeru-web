@@ -443,6 +443,42 @@ export function useUpdateMemberRole() {
   });
 }
 
+export function useTransferOwnership() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      tripId,
+      newOwnerUserId,
+    }: {
+      tripId: string;
+      newOwnerUserId: string;
+    }) => {
+      const response = await tripsApi.transferOwnership(tripId, newOwnerUserId);
+      return response.data?.trip;
+    },
+    onSuccess: (_res, { tripId }) => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.trips.members(tripId),
+      });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.trips.list() });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.trips.detail(tripId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.trips.summary(tripId),
+      });
+      showToast.success(
+        'Ownership Transferred',
+        'Trip ownership has been transferred and you are now an admin.',
+      );
+    },
+    onError: (err) => {
+      showToast.fromError(err, 'Failed to Transfer Ownership');
+    },
+  });
+}
+
 export function useAddTripMember() {
   const queryClient = useQueryClient();
 

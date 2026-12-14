@@ -31,10 +31,22 @@ import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
-import { GlassCard } from '@/design-system/components/GlassCard';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
+import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/design-system/components/Table';
 import { Typography } from '@/design-system/components/Typography';
+import {
+  ViewModeToggle,
+  type LedgerViewMode,
+} from '@/design-system/components/ViewModeToggle';
 
 interface ParticipantRef {
   _id?: string;
@@ -80,18 +92,57 @@ interface HistoryRecord {
   };
 }
 
+type SettlementFilter = 'all' | 'you_owe' | 'to_receive' | 'awaiting' | 'completed';
+
 function getParticipantId(p: string | ParticipantRef | undefined): string {
   if (!p) return '';
   if (typeof p === 'string') return p.trim();
   return String(p.firebaseUid || p.userId || p._id || p.id || '').trim();
 }
 
+function getParticipantCandidateIds(p: unknown): string[] {
+  if (!p) return [];
+  if (typeof p === 'string') return [p.trim()];
+  if (typeof p === 'object') {
+    const obj = p as ParticipantRef;
+    return [obj.userId, obj.firebaseUid, obj._id, obj.id]
+      .filter(Boolean)
+      .map((v) => String(v).trim());
+  }
+  return [];
+}
+
+function statusBadgeVariant(
+  status: string,
+): 'success' | 'danger' | 'info' | 'warning' {
+  if (status === 'confirmed') return 'success';
+  if (status === 'disputed' || status === 'rejected') return 'danger';
+  if (status === 'initiated') return 'info';
+  return 'warning';
+}
+
+function formatStatusLabel(
+  status: string,
+  role: 'payer' | 'receiver' | 'observer',
+): string {
+  if (status === 'confirmed') return 'Confirmed';
+  if (status === 'initiated') {
+    return role === 'receiver' ? 'Confirm Receipt' : 'Awaiting Confirmation';
+  }
+  if (status === 'disputed') return 'Disputed';
+  if (status === 'rejected') return 'Rejected · Retry';
+  return 'Pending';
+}
+
 export function TripSettlementClient({ tripId }: { tripId: string }) {
   const router = useRouter();
   const { user } = useAuth();
 
+  const [viewMode, setViewMode] = useState<LedgerViewMode>('table');
+  const [filter, setFilter] = useState<SettlementFilter>('all');
   const [showHistory, setShowHistory] = useState(false);
   const [expandedTxnId, setExpandedTxnId] = useState<string | null>(null);
+  const [breakdownModalTxn, setBreakdownModalTxn] = useState<TripSettlementTx | null>(null);
   const [upiModalLink, setUpiModalLink] = useState<string | null>(null);
   const [rejectTxnId, setRejectTxnId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -132,7 +183,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   const currentUids = useMemo(
     () =>
       new Set(
-        [user?.firebaseUid, user?._id]
+        [user?.firebaseUid, user?._id, user?.id]
           .filter(Boolean)
           .map((id) => String(id).trim()),
       ),
@@ -160,7 +211,6 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   );
   const baseCurrency = settlementRecord?.baseCurrency || trip?.baseCurrency || 'INR';
 
-  // Derive single-snapshot status counters directly from transactions so summary, cards, and headers always agree (WAK-02)
   const snapshotCounts = useMemo(() => {
     const total = transactions.length;
     const confirmed = transactions.filter((t) => (t.status || '').toLowerCase() === 'confirmed').length;
@@ -176,6 +226,17 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     [expensesData],
   );
 
+  const memberNameLookup = useMemo(() => {
+    const byId = new Map<string, string>();
+    for (const m of trip?.members ?? []) {
+      const name = (m.displayName || m.name || '').trim().toLowerCase();
+      if (!name) continue;
+      if (m.userId) byId.set(String(m.userId).trim(), name);
+      if (m.id) byId.set(String(m.id).trim(), name);
+    }
+    return byId;
+  }, [trip?.members]);
+
   const historyItems = useMemo<HistoryRecord[]>(() => {
     if (Array.isArray(historyRaw)) return historyRaw as HistoryRecord[];
     const wrapped = historyRaw as { history?: HistoryRecord[]; data?: HistoryRecord[] } | undefined;
@@ -185,8 +246,8 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   }, [historyRaw]);
 
   const isFromMe = (tx: TripSettlementTx) => {
-    const id = getParticipantId(tx.from);
-    if (id && currentUids.has(id)) return true;
+    const ids = getParticipantCandidateIds(tx.from);
+    if (ids.some((id) => currentUids.has(id))) return true;
     return Boolean(
       tx.fromName &&
         currentNameLower &&
@@ -195,8 +256,8 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   };
 
   const isToMe = (tx: TripSettlementTx) => {
-    const id = getParticipantId(tx.to);
-    if (id && currentUids.has(id)) return true;
+    const ids = getParticipantCandidateIds(tx.to);
+    if (ids.some((id) => currentUids.has(id))) return true;
     return Boolean(
       tx.toName &&
         currentNameLower &&
@@ -204,26 +265,40 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     );
   };
 
+  const getRoleForTxn = (tx: TripSettlementTx): 'payer' | 'receiver' | 'observer' => {
+    if (isFromMe(tx)) return 'payer';
+    if (isToMe(tx)) return 'receiver';
+    return 'observer';
+  };
+
   const youPay = transactions.filter((t) => isFromMe(t));
   const youReceive = transactions.filter((t) => isToMe(t));
-  const otherTransfers = transactions.filter((t) => !isFromMe(t) && !isToMe(t));
 
   const activeYouPay = youPay.filter((t) => (t.status || 'pending').toLowerCase() !== 'confirmed');
   const activeYouReceive = youReceive.filter((t) => (t.status || 'pending').toLowerCase() !== 'confirmed');
-  const activeOtherTransfers = otherTransfers.filter((t) => (t.status || 'pending').toLowerCase() !== 'confirmed');
-  const confirmedTransfers = transactions.filter((t) => (t.status || '').toLowerCase() === 'confirmed');
+  const awaitingConfirmCount = transactions.filter((t) => (t.status || '').toLowerCase() === 'initiated').length;
+  const completedCount = snapshotCounts.confirmed;
 
-  const totalYouPay = activeYouPay
-    .reduce((sum, t) => sum + (t.amountBase || 0), 0);
-  const totalYouReceive = activeYouReceive
-    .reduce((sum, t) => sum + (t.amountBase || 0), 0);
+  const totalYouPay = activeYouPay.reduce((sum, t) => sum + (t.amountBase || 0), 0);
+  const totalYouReceive = activeYouReceive.reduce((sum, t) => sum + (t.amountBase || 0), 0);
   const netBalance = totalYouReceive - totalYouPay;
 
-  const isTripAdmin = useMemo(() => {
-    if (!trip || !currentUids.size) return false;
-    const member = trip.members?.find((m) => currentUids.has(m.userId));
-    return member?.role === 'admin' || currentUids.has(String(trip.createdBy || ''));
-  }, [trip, currentUids]);
+  const filteredTransactions = useMemo(() => {
+    if (filter === 'you_owe') {
+      return transactions.filter((t) => isFromMe(t) && (t.status || '').toLowerCase() !== 'confirmed');
+    }
+    if (filter === 'to_receive') {
+      return transactions.filter((t) => isToMe(t) && (t.status || '').toLowerCase() !== 'confirmed');
+    }
+    if (filter === 'awaiting') {
+      return transactions.filter((t) => (t.status || '').toLowerCase() === 'initiated');
+    }
+    if (filter === 'completed') {
+      return transactions.filter((t) => (t.status || '').toLowerCase() === 'confirmed');
+    }
+    return transactions;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transactions, filter, currentUids, currentNameLower]);
 
   const refreshAll = () => {
     void refetchSettlement();
@@ -448,7 +523,8 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     URL.revokeObjectURL(url);
     showToast.success('Export Ready', `Downloaded ${format.toUpperCase()} settlement export.`);
   };
-  const getBreakdownExpenses = (tx: TripSettlementTx) => {
+
+  const getBreakdownExpenses = (tx: TripSettlementTx): IExpense[] => {
     const linkedIds = Array.isArray(tx.settledExpenseIds) ? tx.settledExpenseIds : [];
     if (linkedIds.length > 0) {
       const idSet = new Set(linkedIds.map(String));
@@ -456,26 +532,171 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
       if (matched.length > 0) return matched;
     }
 
-    const fromId = getParticipantId(tx.from);
-    const toId = getParticipantId(tx.to);
+    const fromIds = new Set(getParticipantCandidateIds(tx.from));
+    const toIds = new Set(getParticipantCandidateIds(tx.to));
+    const fromNameLower = (tx.fromName || '').trim().toLowerCase();
+    const toNameLower = (tx.toName || '').trim().toLowerCase();
     const isConfirmed = (tx.status || '').toLowerCase() === 'confirmed';
-    return allExpenses.filter((exp) => {
-      const isPayer = exp.paidBy === toId;
-      const isDebtor = (exp.splits || []).some(
-        (s) => s.userId === fromId && (isConfirmed ? s.isPaid : !s.isPaid),
+
+    const matchesPerson = (
+      rawParty: unknown,
+      targetIds: Set<string>,
+      targetNameLower: string,
+    ): boolean => {
+      const partyIds = getParticipantCandidateIds(rawParty);
+      if (partyIds.some((id) => targetIds.has(id))) return true;
+      if (typeof rawParty === 'object' && rawParty !== null) {
+        const obj = rawParty as ParticipantRef;
+        if (obj.displayName && targetNameLower && obj.displayName.trim().toLowerCase() === targetNameLower) {
+          return true;
+        }
+      }
+      return partyIds.some((id) => {
+        const mappedName = memberNameLookup.get(id);
+        return Boolean(mappedName && targetNameLower && mappedName === targetNameLower);
+      });
+    };
+
+    const directMatches = allExpenses.filter((exp) => {
+      const isPayerTo = matchesPerson(exp.paidBy, toIds, toNameLower);
+      const isDebtorFrom = (exp.splits || []).some(
+        (s) =>
+          matchesPerson(s.userId, fromIds, fromNameLower) &&
+          (isConfirmed ? s.isPaid : !s.isPaid),
       );
-      return isPayer && isDebtor;
+      return isPayerTo && isDebtorFrom;
     });
+
+    if (directMatches.length > 0) return directMatches;
+
+    // Fallback when DebtSimplifier merged transitive chains (A -> B -> C becomes A -> C)
+    if (!isConfirmed) {
+      return allExpenses.filter((exp) =>
+        (exp.splits || []).some(
+          (s) => !s.isPaid && matchesPerson(s.userId, fromIds, fromNameLower),
+        ),
+      );
+    }
+
+    return [];
+  };
+
+  const renderTransferActions = (
+    tx: TripSettlementTx,
+    role: 'payer' | 'receiver' | 'observer',
+    compact = false,
+  ) => {
+    const status = (tx.status || 'pending').toLowerCase();
+    const btnSize = 'sm' as const;
+
+    return (
+      <div className={`flex flex-wrap items-center gap-1.5 ${compact ? 'justify-end' : ''}`}>
+        {role === 'payer' && status === 'pending' ? (
+          <>
+            <Button
+              variant="primary"
+              size={btnSize}
+              isLoading={isInitiating}
+              onClick={() => handlePayNow(tx._id)}
+            >
+              Pay UPI
+            </Button>
+            <Button
+              variant="outline"
+              size={btnSize}
+              isLoading={isSettlingSingle}
+              onClick={() => handleMarkSent(tx)}
+            >
+              Mark Paid
+            </Button>
+          </>
+        ) : null}
+
+        {role === 'payer' &&
+        (status === 'rejected' || status === 'disputed' || status === 'initiated') ? (
+          <Button
+            variant="outline"
+            size={btnSize}
+            isLoading={isRetrying}
+            onClick={() => handleRetryPayment(tx._id)}
+          >
+            Retry
+          </Button>
+        ) : null}
+
+        {role === 'receiver' && (status === 'pending' || status === 'rejected') ? (
+          <Button
+            variant="outline"
+            size={btnSize}
+            isLoading={isReminding}
+            onClick={() => remindPayer({ tripId, transactionId: tx._id })}
+          >
+            Remind
+          </Button>
+        ) : null}
+
+        {role === 'receiver' && status === 'initiated' ? (
+          <>
+            <Button
+              variant="primary"
+              size={btnSize}
+              isLoading={isConfirming}
+              onClick={() => handleConfirm(tx._id)}
+            >
+              Confirm
+            </Button>
+            <Button
+              variant="danger"
+              size={btnSize}
+              isLoading={isRejecting}
+              onClick={() => setRejectTxnId(tx._id)}
+            >
+              Reject
+            </Button>
+          </>
+        ) : null}
+
+        {(role === 'payer' || role === 'receiver') && status === 'pending' ? (
+          <Button
+            variant="ghost"
+            size={btnSize}
+            isLoading={isDisputing}
+            onClick={() => handleDispute(tx._id)}
+          >
+            Dispute
+          </Button>
+        ) : null}
+
+        {/* Confirmed settlements are strictly locked — never expose Revert after confirmation */}
+        {(role === 'payer' || role === 'receiver') &&
+        (status === 'initiated' || status === 'disputed') ? (
+          <Button
+            variant="ghost"
+            size={btnSize}
+            isLoading={isReverting}
+            onClick={() => handleRevert(tx._id)}
+          >
+            {status === 'initiated' ? 'Withdraw' : 'Revert'}
+          </Button>
+        ) : null}
+
+        {role === 'observer' && status !== 'confirmed' ? (
+          <Typography variant="caption" color="textTertiary">
+            Participant action only
+          </Typography>
+        ) : null}
+      </div>
+    );
   };
 
   const hasCached = Boolean(settlementData);
 
   if (isLoading && !hasCached) {
     return (
-      <div className="mx-auto max-w-4xl space-y-4">
+      <div className="w-full space-y-4">
         <Skeleton height={48} />
-        <Skeleton height={160} />
-        <Skeleton height={220} />
+        <Skeleton height={130} />
+        <Skeleton height={240} />
       </div>
     );
   }
@@ -502,34 +723,23 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         : Array.isArray(tx.settledExpenseIds)
           ? tx.settledExpenseIds.length
           : 0;
-    const statusLabel =
-      status === 'confirmed'
-        ? 'Confirmed'
-        : status === 'initiated'
-          ? role === 'receiver'
-            ? 'Awaiting your confirmation'
-            : 'Awaiting recipient confirmation'
-          : status === 'disputed'
-            ? 'Disputed'
-            : status === 'rejected'
-              ? 'Rejected · Retry Needed'
-              : 'Pending';
+    const statusLabel = formatStatusLabel(status, role);
 
     return (
-      <Card key={tx._id} variant="outlined" padding="md" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            {role === 'payer' && status === 'pending' && (
+      <Card key={tx._id} variant="outlined" padding="md" className="flex flex-col justify-between gap-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            {role === 'payer' && status === 'pending' ? (
               <input
                 type="checkbox"
                 aria-label={`Select transfer to ${toName}`}
                 checked={selectedTxnIds.includes(tx._id)}
                 onChange={() => toggleSelectTxn(tx._id)}
-                className="h-4 w-4 accent-current"
+                className="h-4 w-4 shrink-0 accent-current"
               />
-            )}
+            ) : null}
             <span
-              className="flex h-10 w-10 items-center justify-center rounded-full text-xs font-bold"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold"
               style={{
                 backgroundColor: 'var(--token-semantic-colors-accent-soft)',
                 color: 'var(--token-semantic-colors-accent)',
@@ -537,212 +747,117 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
             >
               {getInitials(role === 'payer' ? toName : fromName)}
             </span>
-            <div>
-              <Typography variant="body" weight="bold" color="textPrimary">
+            <div className="min-w-0">
+              <Typography variant="bodySm" weight="bold" color="textPrimary" truncate>
                 {fromName} → {toName}
               </Typography>
-              <div className="mt-0.5 flex flex-wrap items-center gap-2">
-                <Badge
-                  variant={
-                    status === 'confirmed'
-                      ? 'success'
-                      : status === 'disputed' || status === 'rejected'
-                        ? 'danger'
-                        : status === 'initiated'
-                          ? 'info'
-                          : 'warning'
-                  }
-                  size="sm"
-                >
-                  {statusLabel}
-                </Badge>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <Badge variant={statusBadgeVariant(status)} size="sm" label={statusLabel} />
                 <button
                   type="button"
                   onClick={() => setExpandedTxnId(expanded ? null : tx._id)}
-                  className="text-xs font-medium underline"
+                  className="text-xs font-medium underline cursor-pointer"
                   style={{ color: 'var(--token-semantic-colors-accent)' }}
                 >
                   {expanded
-                    ? 'Hide breakdown'
+                    ? 'Hide linked'
                     : `${linkedCount} linked ${linkedCount === 1 ? 'expense' : 'expenses'}`}
                 </button>
               </div>
             </div>
           </div>
 
-          <Typography variant="h3" weight="bold" color="textPrimary" className="tabular-nums">
+          <Typography variant="h3" weight="bold" color="textPrimary" className="shrink-0 tabular-nums">
             {formatCurrency(tx.amountBase, baseCurrency)}
           </Typography>
         </div>
 
-        {/* Action Strip */}
-        <div className="flex flex-wrap gap-2">
-          {role === 'payer' && status === 'pending' && (
-            <>
-              <Button
-                variant="primary"
-                size="sm"
-                isLoading={isInitiating}
-                onClick={() => handlePayNow(tx._id)}
-              >
-                Pay via UPI
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                isLoading={isSettlingSingle}
-                onClick={() => handleMarkSent(tx)}
-              >
-                Mark Paid (Cash/Bank)
-              </Button>
-            </>
-          )}
-
-          {role === 'payer' &&
-            (status === 'rejected' || status === 'disputed' || status === 'initiated') && (
-              <Button
-                variant="outline"
-                size="sm"
-                isLoading={isRetrying}
-                onClick={() => handleRetryPayment(tx._id)}
-              >
-                Retry Payment
-              </Button>
-            )}
-
-          {role === 'receiver' && (status === 'pending' || status === 'rejected') && (
-            <Button
-              variant="outline"
-              size="sm"
-              isLoading={isReminding}
-              onClick={() => remindPayer({ tripId, transactionId: tx._id })}
-            >
-              Send Reminder
-            </Button>
-          )}
-
-          {role === 'receiver' && status === 'initiated' && (
-            <>
-              <Button
-                variant="primary"
-                size="sm"
-                isLoading={isConfirming}
-                onClick={() => handleConfirm(tx._id)}
-              >
-                Confirm Receipt
-              </Button>
-              <Button
-                variant="danger"
-                size="sm"
-                isLoading={isRejecting}
-                onClick={() => setRejectTxnId(tx._id)}
-              >
-                Reject
-              </Button>
-            </>
-          )}
-
-          {(isTripAdmin || role === 'payer' || role === 'receiver') &&
-            status === 'pending' && (
-              <Button
-                variant="outline"
-                size="sm"
-                isLoading={isDisputing}
-                onClick={() => handleDispute(tx._id)}
-              >
-                Dispute
-              </Button>
-            )}
-
-          {/* WAK-10: Never show Revert after both sides confirm (status === 'confirmed') */}
-          {(isTripAdmin || role === 'payer' || role === 'receiver') &&
-            (status === 'initiated' || status === 'disputed') && (
-              <Button
-                variant="ghost"
-                size="sm"
-                isLoading={isReverting}
-                onClick={() => handleRevert(tx._id)}
-              >
-                {status === 'initiated' ? 'Withdraw Claim' : 'Revert'}
-              </Button>
-            )}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
+          {renderTransferActions(tx, role)}
         </div>
 
-        {expanded && (
+        {expanded ? (
           <div
-            className="space-y-2 rounded-xl border p-3"
+            className="space-y-1.5 rounded-xl border p-2.5"
             style={{
-              borderColor: 'var(--token-semantic-colors-border-light)',
-              backgroundColor: 'var(--token-semantic-colors-surface-muted)',
+              borderColor: 'var(--token-semantic-colors-border-subtle)',
+              backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
             }}
           >
             {breakdown.length === 0 ? (
               <Typography variant="caption" color="textSecondary">
-                Aggregated net balance across settled and unsettled splits.
+                Computed from net multi-expense group balance.
               </Typography>
             ) : (
               breakdown.map((exp) => (
-                <div key={exp._id} className="flex items-center justify-between text-xs">
-                  <span className="text-text-primary">{exp.title}</span>
-                  <span className="font-semibold tabular-nums text-text-secondary">
+                <button
+                  key={exp._id || exp.id}
+                  type="button"
+                  onClick={() => router.push(`/expenses/${exp._id || exp.id}`)}
+                  className="flex w-full items-center justify-between gap-2 text-left text-xs hover:opacity-80 cursor-pointer"
+                >
+                  <span className="truncate font-medium" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
+                    {exp.title || exp.description || 'Expense'}
+                  </span>
+                  <span className="shrink-0 font-semibold tabular-nums" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
                     {formatCurrency(exp.amountBase ?? exp.amount ?? 0, baseCurrency)}
                   </span>
-                </div>
+                </button>
               ))
             )}
           </div>
-        )}
+        ) : null}
       </Card>
     );
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      {/* Header */}
+    <div className="w-full space-y-4">
+      {/* Header Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <Button
             variant="ghost"
             size="sm"
             onClick={() => router.push(`/trips/${tripId}`)}
-            leftIcon={<AppIcon name="arrow-left" size={18} />}
+            leftIcon={<AppIcon name="arrow-left" size={16} />}
           >
             Trip
           </Button>
-          <div>
-            <Typography variant="h1" weight="bold" color="textPrimary">
+          <div className="min-w-0">
+            <Typography variant="h2" weight="bold" color="textPrimary" truncate>
               {trip?.title ? `${trip.title} · Settle Up` : 'Trip Settlement'}
             </Typography>
             <Typography variant="caption" color="textSecondary">
-              Minimum-transfer settlement graph computed from all trip expenses.
+              Minimum-cash-flow transfers · participant-verified claims &amp; immutable confirmed history.
             </Typography>
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
             isLoading={isExporting}
             onClick={() => void handleExport('csv')}
-            leftIcon={<AppIcon name="download" size={16} />}
+            leftIcon={<AppIcon name="download" size={14} />}
           >
-            Export CSV
+            CSV
           </Button>
           <Button
             variant="outline"
             size="sm"
             isLoading={isExporting}
             onClick={() => void handleExport('json')}
-            leftIcon={<AppIcon name="download" size={16} />}
+            leftIcon={<AppIcon name="download" size={14} />}
           >
-            Export JSON
+            JSON
           </Button>
           <Button
             variant="outline"
             size="sm"
             onClick={() => setShowHistory(true)}
-            leftIcon={<AppIcon name="clock" size={16} />}
+            leftIcon={<AppIcon name="clock" size={14} />}
           >
             History
           </Button>
@@ -751,11 +866,11 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
             size="sm"
             isLoading={isCalculating}
             onClick={handleCalculate}
-            leftIcon={<AppIcon name="refresh-cw" size={16} />}
+            leftIcon={<AppIcon name="refresh-cw" size={14} />}
           >
             Recalculate
           </Button>
-          {selectedTxnIds.length > 0 && (
+          {selectedTxnIds.length > 0 ? (
             <Button
               variant="secondary"
               size="sm"
@@ -764,8 +879,8 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
             >
               Settle Selected ({selectedTxnIds.length})
             </Button>
-          )}
-          {activeYouPay.some((t) => (t.status || 'pending') === 'pending') && (
+          ) : null}
+          {activeYouPay.some((t) => (t.status || 'pending').toLowerCase() === 'pending') ? (
             <Button
               variant="primary"
               size="sm"
@@ -774,99 +889,131 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
             >
               Settle All Owed
             </Button>
-          )}
+          ) : null}
         </div>
       </div>
 
-      {/* Balance Overview Card */}
-      <GlassCard variant="prominent" padding="lg">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 tabular-nums">
-          <div>
-            <Typography variant="caption" color="textSecondary">
-              YOU PAY
-            </Typography>
-            <p
-              className="mt-1 text-2xl font-bold"
-              style={{ color: 'var(--token-semantic-colors-negative)' }}
-            >
-              {formatCurrency(totalYouPay, baseCurrency)}
-            </p>
+      {/* Compact KPI Bento + Group Standings Strip */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+        <Card variant="outlined" padding="md" className="flex flex-col justify-between gap-3 lg:col-span-7">
+          <div className="grid grid-cols-3 gap-3 tabular-nums">
+            <div>
+              <Typography variant="overline" color="textTertiary">
+                You Pay
+              </Typography>
+              <p
+                className="mt-0.5 text-lg font-bold sm:text-xl"
+                style={{ color: 'var(--token-semantic-colors-negative)' }}
+              >
+                {formatCurrency(totalYouPay, baseCurrency)}
+              </p>
+            </div>
+            <div>
+              <Typography variant="overline" color="textTertiary">
+                You Receive
+              </Typography>
+              <p
+                className="mt-0.5 text-lg font-bold sm:text-xl"
+                style={{ color: 'var(--token-semantic-colors-positive)' }}
+              >
+                {formatCurrency(totalYouReceive, baseCurrency)}
+              </p>
+            </div>
+            <div>
+              <Typography variant="overline" color="textTertiary">
+                Net Balance
+              </Typography>
+              <p
+                className="mt-0.5 text-lg font-bold sm:text-xl"
+                style={{
+                  color:
+                    netBalance >= 0
+                      ? 'var(--token-semantic-colors-positive)'
+                      : 'var(--token-semantic-colors-negative)',
+                }}
+              >
+                {netBalance >= 0 ? '+' : '−'}
+                {formatCurrency(Math.abs(netBalance), baseCurrency)}
+              </p>
+            </div>
           </div>
-          <div>
-            <Typography variant="caption" color="textSecondary">
-              YOU RECEIVE
-            </Typography>
-            <p
-              className="mt-1 text-2xl font-bold"
-              style={{ color: 'var(--token-semantic-colors-positive)' }}
-            >
-              {formatCurrency(totalYouReceive, baseCurrency)}
-            </p>
-          </div>
-          <div>
-            <Typography variant="caption" color="textSecondary">
-              NET BALANCE
-            </Typography>
-            <p
-              className="mt-1 text-2xl font-bold"
-              style={{
-                color:
-                  netBalance >= 0
-                    ? 'var(--token-semantic-colors-positive)'
-                    : 'var(--token-semantic-colors-negative)',
-              }}
-            >
-              {netBalance >= 0 ? '+' : '−'}
-              {formatCurrency(Math.abs(netBalance), baseCurrency)}
-            </p>
-          </div>
-        </div>
-      </GlassCard>
 
-      {transactions.length > 0 || settlementSummary ? (
-        <Card variant="outlined" padding="md" className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge
-              variant={snapshotCounts.isFullySettled ? 'success' : 'info'}
-              size="sm"
-              label={snapshotCounts.isFullySettled ? 'Fully settled' : 'In progress'}
-            />
-            <Typography variant="caption" color="textSecondary">
-              Confirmed {snapshotCounts.confirmed} of {snapshotCounts.total} · Pending{' '}
-              {snapshotCounts.pending} · Awaiting confirmation {snapshotCounts.initiated} · Disputed{' '}
-              {snapshotCounts.disputed}
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5"
+            style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge
+                variant={snapshotCounts.isFullySettled ? 'success' : 'info'}
+                size="sm"
+                label={snapshotCounts.isFullySettled ? 'Fully settled' : 'In progress'}
+              />
+              <Typography variant="caption" color="textSecondary">
+                Confirmed {snapshotCounts.confirmed}/{snapshotCounts.total} · Pending{' '}
+                {snapshotCounts.pending} · Awaiting {snapshotCounts.initiated} · Disputed{' '}
+                {snapshotCounts.disputed}
+              </Typography>
+            </div>
+            {typeof settlementSummary?.totalSpent === 'number' ? (
+              <Typography variant="caption" weight="semibold" color="textPrimary" className="tabular-nums">
+                Trip spend: {formatCurrency(settlementSummary.totalSpent, baseCurrency)}
+              </Typography>
+            ) : null}
+          </div>
+        </Card>
+
+        <Card variant="outlined" padding="md" className="flex flex-col justify-between gap-2.5 lg:col-span-5">
+          <div className="flex items-center justify-between gap-2">
+            <Typography variant="overline" color="textTertiary">
+              Group Standings ({transactions.length} transfers)
             </Typography>
           </div>
-          {typeof settlementSummary?.totalSpent === 'number' ? (
-            <Typography variant="caption" weight="semibold" color="textPrimary">
-              Total trip spend: {formatCurrency(settlementSummary.totalSpent, baseCurrency)}
+          {groupStandings.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {groupStandings.map((member) => (
+                <Badge
+                  key={member.name}
+                  variant={member.net >= 0 ? 'success' : 'danger'}
+                  size="sm"
+                  label={`${member.name}: ${member.net >= 0 ? '+' : '−'}${formatCurrency(Math.abs(member.net), baseCurrency)}`}
+                />
+              ))}
+            </div>
+          ) : (
+            <Typography variant="caption" color="textSecondary">
+              {snapshotCounts.isFullySettled
+                ? 'All group members are balanced cleanly.'
+                : 'No active open balances in the group.'}
             </Typography>
-          ) : null}
+          )}
+        </Card>
+      </div>
+
+      {/* Filter & Card/Table View Bar */}
+      {transactions.length > 0 ? (
+        <Card
+          variant="outlined"
+          padding="sm"
+          className="flex flex-wrap items-center justify-between gap-3"
+        >
+          <ScrollableTabs<SettlementFilter>
+            tabs={[
+              { key: 'all', label: `All (${transactions.length})` },
+              { key: 'you_owe', label: `You Owe (${activeYouPay.length})` },
+              { key: 'to_receive', label: `Receive (${activeYouReceive.length})` },
+              { key: 'awaiting', label: `Awaiting (${awaitingConfirmCount})` },
+              { key: 'completed', label: `Completed (${completedCount})` },
+            ]}
+            activeKey={filter}
+            onChange={setFilter}
+            size="sm"
+            ariaLabel="Filter settlement transfers"
+          />
+          <ViewModeToggle value={viewMode} onChange={setViewMode} />
         </Card>
       ) : null}
 
-      {groupStandings.length > 0 && (
-        <Card variant="outlined" padding="md" className="space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Typography variant="caption" weight="semibold" color="textSecondary">
-              GROUP STANDINGS (MIN-CASH-FLOW OPTIMIZED · {transactions.length} TRANSFERS)
-            </Typography>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {groupStandings.map((member) => (
-              <Badge
-                key={member.name}
-                variant={member.net >= 0 ? 'success' : 'danger'}
-                size="sm"
-              >
-                {member.name}: {member.net >= 0 ? '+' : '−'}
-                {formatCurrency(Math.abs(member.net), baseCurrency)}
-              </Badge>
-            ))}
-          </div>
-        </Card>
-      )}
-
+      {/* Main Content */}
       {transactions.length === 0 ? (
         <Card variant="outlined" padding="lg">
           <EmptyState
@@ -877,49 +1024,171 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
             onAction={handleCalculate}
           />
         </Card>
+      ) : filteredTransactions.length === 0 ? (
+        <Card variant="outlined" padding="lg">
+          <EmptyState
+            icon="filter"
+            title="No transfers in this filter"
+            description="Switch filters above to view other settlement transfers."
+            actionLabel="Show All"
+            onAction={() => setFilter('all')}
+          />
+        </Card>
+      ) : viewMode === 'table' ? (
+        <Card variant="outlined" padding="none" className="w-full overflow-hidden">
+          <Table containerClassName="border-0 rounded-none overflow-x-auto">
+            <TableHeader className="sticky top-0 z-10">
+              <TableRow>
+                <TableHead className="w-10">
+                  <span className="sr-only">Select</span>
+                </TableHead>
+                <TableHead>Transfer</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Linked Expenses</TableHead>
+                <TableHead className="text-right">Amount</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredTransactions.map((tx) => {
+                const role = getRoleForTxn(tx);
+                const status = (tx.status || 'pending').toLowerCase();
+                const fromName = tx.fromName || 'Debtor';
+                const toName = tx.toName || 'Recipient';
+                const breakdown = getBreakdownExpenses(tx);
+                const linkedCount =
+                  breakdown.length > 0
+                    ? breakdown.length
+                    : Array.isArray(tx.settledExpenseIds)
+                      ? tx.settledExpenseIds.length
+                      : 0;
+
+                return (
+                  <TableRow key={tx._id}>
+                    <TableCell>
+                      {role === 'payer' && status === 'pending' ? (
+                        <input
+                          type="checkbox"
+                          aria-label={`Select transfer to ${toName}`}
+                          checked={selectedTxnIds.includes(tx._id)}
+                          onChange={() => toggleSelectTxn(tx._id)}
+                          className="h-4 w-4 accent-current"
+                        />
+                      ) : null}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold"
+                          style={{
+                            backgroundColor: 'var(--token-semantic-colors-accent-soft)',
+                            color: 'var(--token-semantic-colors-accent)',
+                          }}
+                        >
+                          {getInitials(role === 'payer' ? toName : fromName)}
+                        </span>
+                        <div className="min-w-0">
+                          <Typography variant="bodySm" weight="semibold" color="textPrimary">
+                            {fromName} → {toName}
+                          </Typography>
+                          <Typography variant="caption" color="textTertiary">
+                            {role === 'payer'
+                              ? 'You pay'
+                              : role === 'receiver'
+                                ? 'Paid to you'
+                                : 'Group transfer'}
+                          </Typography>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={statusBadgeVariant(status)}
+                        size="sm"
+                        label={formatStatusLabel(status, role)}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <button
+                        type="button"
+                        onClick={() => setBreakdownModalTxn(tx)}
+                        className="text-xs font-semibold underline cursor-pointer"
+                        style={{ color: 'var(--token-semantic-colors-accent)' }}
+                      >
+                        {linkedCount} linked {linkedCount === 1 ? 'expense' : 'expenses'}
+                      </button>
+                    </TableCell>
+                    <TableCell className="text-right font-bold tabular-nums">
+                      {formatCurrency(tx.amountBase, baseCurrency)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {renderTransferActions(tx, role, true)}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </Card>
       ) : (
-        <div className="space-y-6">
-          {activeYouPay.length > 0 && (
-            <section className="space-y-3">
-              <Typography variant="h3" weight="bold" color="textPrimary">
-                Payments You Owe ({activeYouPay.length})
-              </Typography>
-              {activeYouPay.map((t) => renderTransferCard(t, 'payer'))}
-            </section>
-          )}
-
-          {activeYouReceive.length > 0 && (
-            <section className="space-y-3">
-              <Typography variant="h3" weight="bold" color="textPrimary">
-                Payments To Receive ({activeYouReceive.length})
-              </Typography>
-              {activeYouReceive.map((t) => renderTransferCard(t, 'receiver'))}
-            </section>
-          )}
-
-          {activeOtherTransfers.length > 0 && (
-            <section className="space-y-3">
-              <Typography variant="h3" weight="bold" color="textPrimary">
-                Other Group Transfers ({activeOtherTransfers.length})
-              </Typography>
-              {activeOtherTransfers.map((t) => renderTransferCard(t, 'observer'))}
-            </section>
-          )}
-
-          {confirmedTransfers.length > 0 && (
-            <section className="space-y-3">
-              <Typography variant="h3" weight="bold" color="textPrimary">
-                Settlement History · Completed ({confirmedTransfers.length})
-              </Typography>
-              {confirmedTransfers.map((t) =>
-                renderTransferCard(t, isFromMe(t) ? 'payer' : isToMe(t) ? 'receiver' : 'observer'),
-              )}
-            </section>
-          )}
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          {filteredTransactions.map((t) => renderTransferCard(t, getRoleForTxn(t)))}
         </div>
       )}
 
-      {/* WAK-12: Offline Payment Claim Confirmation Modal */}
+      {/* Linked Expenses Breakdown Modal */}
+      <Modal
+        isOpen={Boolean(breakdownModalTxn)}
+        onClose={() => setBreakdownModalTxn(null)}
+        title={
+          breakdownModalTxn
+            ? `${breakdownModalTxn.fromName || 'Debtor'} → ${breakdownModalTxn.toName || 'Recipient'}`
+            : 'Linked Expenses'
+        }
+        description="Expenses contributing to this settlement transfer."
+        size="md"
+      >
+        {breakdownModalTxn ? (
+          <div className="space-y-3">
+            {(() => {
+              const items = getBreakdownExpenses(breakdownModalTxn);
+              if (items.length === 0) {
+                return (
+                  <Typography variant="bodySm" color="textSecondary">
+                    Computed from net multi-expense balances across trip members.
+                  </Typography>
+                );
+              }
+              return items.map((exp) => (
+                <Card
+                  key={exp._id || exp.id}
+                  variant="outlined"
+                  padding="sm"
+                  className="flex items-center justify-between gap-3 cursor-pointer hover:bg-surface-muted"
+                  onClick={() => {
+                    setBreakdownModalTxn(null);
+                    router.push(`/expenses/${exp._id || exp.id}`);
+                  }}
+                >
+                  <div className="min-w-0">
+                    <Typography variant="bodySm" weight="semibold" color="textPrimary" truncate>
+                      {exp.title || exp.description || 'Expense'}
+                    </Typography>
+                    <Typography variant="caption" color="textSecondary">
+                      {exp.date ? formatDate(exp.date) : 'No date'} · {exp.category || 'other'}
+                    </Typography>
+                  </div>
+                  <Typography variant="bodySm" weight="bold" color="textPrimary" className="shrink-0 tabular-nums">
+                    {formatCurrency(exp.amountBase ?? exp.amount ?? 0, baseCurrency)}
+                  </Typography>
+                </Card>
+              ));
+            })()}
+          </div>
+        ) : null}
+      </Modal>
+
+      {/* Offline Payment Claim Confirmation Modal */}
       <Modal
         isOpen={Boolean(claimModalTxn)}
         onClose={() => setClaimModalTxn(null)}
@@ -1023,7 +1292,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
             <Button variant="outline" onClick={() => setUpiModalLink(null)}>
               Close
             </Button>
-            {upiModalLink && (
+            {upiModalLink ? (
               <a
                 href={upiModalLink}
                 className="inline-flex items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold"
@@ -1034,7 +1303,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               >
                 Open UPI App
               </a>
-            )}
+            ) : null}
           </div>
         </div>
       </Modal>
@@ -1069,7 +1338,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         isOpen={Boolean(disputeTxnId)}
         onClose={() => setDisputeTxnId(null)}
         title="Dispute Settlement Transfer"
-        description="Provide a reason so trip admins and participants can review this transfer."
+        description="Provide a reason so participants can review this transfer."
       >
         <div className="space-y-4">
           <Input

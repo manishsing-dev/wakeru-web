@@ -172,6 +172,15 @@ export const tripsApi = {
     return apiClient.patch(`/trips/${tripId}/members/${userId}/role`, { role });
   },
 
+  transferOwnership: async (
+    tripId: string,
+    newOwnerUserId: string,
+  ): Promise<ApiResponse<{ trip: ITrip }>> => {
+    return apiClient.post(`/trips/${tripId}/transfer-ownership`, {
+      newOwnerUserId,
+    });
+  },
+
   removeMember: async (
     tripId: string,
     userId: string,

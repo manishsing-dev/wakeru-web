@@ -75,6 +75,7 @@ export interface ITrip {
   stops: IStop[];
   stopCount?: number;
   expenseCount?: number;
+  hasFinancialHistory?: boolean;
   totalSpentBase: number;
   spentBase?: number;
   inviteCode?: string | { code?: string; expiresAt?: string } | null;

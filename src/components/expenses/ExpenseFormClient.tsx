@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import { locationApi, type LocationSearchItem } from '@/api/location';
@@ -63,8 +63,8 @@ interface SplitPreviewRow {
 const STEP_LABELS = ['Details', 'Split', 'Review'] as const;
 
 const EXPENSE_CATEGORIES: Array<{ key: ExpenseCategory; label: string; icon: IconName }> = [
-  { key: 'food', label: 'Food', icon: 'coffee' },
-  { key: 'transport', label: 'Transport', icon: 'navigation' },
+  { key: 'food', label: 'Food', icon: 'utensils' },
+  { key: 'transport', label: 'Transport', icon: 'car' },
   { key: 'stay', label: 'Stay', icon: 'home' },
   { key: 'activity', label: 'Activity', icon: 'compass' },
   { key: 'shopping', label: 'Shopping', icon: 'shopping-bag' },
@@ -212,6 +212,18 @@ function ExpenseFormInner({
   const stopSelectId = useId();
   const paidBySelectId = useId();
   const locationBoxRef = useRef<HTMLDivElement>(null);
+  const amountInputRef = useRef<HTMLInputElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const autoGpsRequestedRef = useRef(false);
+  const [touchedAmount, setTouchedAmount] = useState(false);
+  const [touchedTitle, setTouchedTitle] = useState(false);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [gpsPermissionState, setGpsPermissionState] = useState<
+    'granted' | 'prompt' | 'denied' | 'unsupported' | 'unknown'
+  >('unknown');
+  const [showMoreOptions, setShowMoreOptions] = useState<boolean>(() =>
+    Boolean(expenseToEdit?.notes || (expenseToEdit as EditableExpense | undefined)?.tags?.length),
+  );
 
   const { mutate: createExpense, isPending: isCreating } = useCreateExpense();
   const { mutate: updateExpense, isPending: isUpdating } = useUpdateExpense();
@@ -478,6 +490,16 @@ function ExpenseFormInner({
   const baseCurrency = trip?.baseCurrency || 'INR';
   const exchangeRate = selectedStop?.currentExchangeRate || 1;
   const parsedAmount = Number.parseFloat(amountLocal) || 0;
+  const isAmountValid = Number.isFinite(parsedAmount) && parsedAmount > 0;
+  const isTitleValid = title.trim().length > 0;
+  const amountError =
+    (touchedAmount || submitAttempted) && !isAmountValid
+      ? 'Enter an amount greater than 0.'
+      : undefined;
+  const titleError =
+    (touchedTitle || submitAttempted) && !isTitleValid
+      ? 'Enter a short name for this expense.'
+      : undefined;
   const isSubmitting = isCreating || isUpdating;
   const hasCoordinates =
     Number.isFinite(Number.parseFloat(latitude)) &&
@@ -734,91 +756,162 @@ function ExpenseFormInner({
     setHasSearchedLocations(false);
   };
 
-  const handleUseCurrentLocation = () => {
-    if (!navigator.geolocation) {
-      showToast.warning(
-        'Location Unavailable',
-        'Your browser does not support current location.',
+  const fetchCurrentLocation = useCallback(
+    (options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        setGpsPermissionState('unsupported');
+        if (!silent) {
+          showToast.warning(
+            'Location Unavailable',
+            'Your browser does not support current location.',
+          );
+        }
+        return;
+      }
+
+      setIsLocating(true);
+      setLocationSuggestions([]);
+      setIsSearchingLocations(false);
+      setLocationSearchError(false);
+      setHasSearchedLocations(false);
+      navigator.geolocation.getCurrentPosition(
+        async ({ coords }) => {
+          setGpsPermissionState('granted');
+          const { latitude: lat, longitude: lng } = coords;
+          setLatitude(String(lat));
+          setLongitude(String(lng));
+
+          try {
+            const response = await locationApi.getLocationInfo(lat, lng);
+            const nestedData = response.data?.data;
+            const locationDetails =
+              nestedData && typeof nestedData === 'object' && !Array.isArray(nestedData)
+                ? (nestedData as Record<string, unknown>)
+                : response.data;
+            const resolvedName = [
+              locationDetails?.displayName,
+              locationDetails?.name,
+              locationDetails?.city,
+              locationDetails?.address,
+            ].find((value): value is string => typeof value === 'string' && value.trim().length > 0);
+
+            if (resolvedName) setLocationName(resolvedName);
+            setLocationMeta({
+              address:
+                typeof locationDetails?.address === 'string'
+                  ? locationDetails.address
+                  : undefined,
+              placeName:
+                (typeof locationDetails?.displayName === 'string' && locationDetails.displayName) ||
+                (typeof locationDetails?.name === 'string' && locationDetails.name) ||
+                resolvedName,
+              city: typeof locationDetails?.city === 'string' ? locationDetails.city : undefined,
+              country:
+                typeof locationDetails?.country === 'string' ? locationDetails.country : undefined,
+              source: 'gps',
+            });
+            if (!silent) {
+              if (response.success) {
+                showToast.success(
+                  'Location Added',
+                  resolvedName
+                    ? 'Your place and coordinates are ready.'
+                    : 'Your coordinates are ready.',
+                );
+              } else {
+                showToast.warning(
+                  'Coordinates Added',
+                  'Your coordinates are ready, but we could not resolve a place name.',
+                );
+              }
+            }
+          } catch {
+            setLocationMeta((prev) => ({ ...prev, source: 'gps' }));
+            if (!silent) {
+              showToast.warning(
+                'Coordinates Added',
+                'Your coordinates are ready, but we could not resolve a place name.',
+              );
+            }
+          } finally {
+            setIsLocating(false);
+          }
+        },
+        (error) => {
+          setIsLocating(false);
+          if (error.code === error.PERMISSION_DENIED) {
+            setGpsPermissionState('denied');
+          }
+          if (!silent) {
+            const message =
+              error.code === error.PERMISSION_DENIED
+                ? 'Allow location access in your browser to use this feature.'
+                : error.code === error.POSITION_UNAVAILABLE
+                  ? 'Your device could not determine its current location.'
+                  : 'Finding your location took too long. Please try again.';
+            showToast.warning('Could Not Get Location', message);
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 60_000, timeout: 10_000 },
       );
+    },
+    [],
+  );
+
+  // Auto-fetch GPS when location permission is already granted or flips to granted in Add mode
+  useEffect(() => {
+    if (mode !== 'add') return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsPermissionState('unsupported');
       return;
     }
 
-    setIsLocating(true);
-    setLocationSuggestions([]);
-    setIsSearchingLocations(false);
-    setLocationSearchError(false);
-    setHasSearchedLocations(false);
-    navigator.geolocation.getCurrentPosition(
-      async ({ coords }) => {
-        const { latitude: lat, longitude: lng } = coords;
-        setLatitude(String(lat));
-        setLongitude(String(lng));
-        setShowCoordinates(true);
+    let cancelled = false;
+    let permStatus: PermissionStatus | null = null;
 
-        try {
-          const response = await locationApi.getLocationInfo(lat, lng);
-          const nestedData = response.data?.data;
-          const locationDetails =
-            nestedData && typeof nestedData === 'object' && !Array.isArray(nestedData)
-              ? (nestedData as Record<string, unknown>)
-              : response.data;
-          const resolvedName = [
-            locationDetails?.displayName,
-            locationDetails?.name,
-            locationDetails?.city,
-            locationDetails?.address,
-          ].find((value): value is string => typeof value === 'string' && value.trim().length > 0);
+    const triggerAutoGps = () => {
+      if (cancelled || autoGpsRequestedRef.current) return;
+      if (latitude.trim() || longitude.trim() || locationName.trim()) return;
+      autoGpsRequestedRef.current = true;
+      fetchCurrentLocation({ silent: true });
+    };
 
-          if (resolvedName) setLocationName(resolvedName);
-          setLocationMeta({
-            address:
-              typeof locationDetails?.address === 'string'
-                ? locationDetails.address
-                : undefined,
-            placeName:
-              (typeof locationDetails?.displayName === 'string' && locationDetails.displayName) ||
-              (typeof locationDetails?.name === 'string' && locationDetails.name) ||
-              resolvedName,
-            city: typeof locationDetails?.city === 'string' ? locationDetails.city : undefined,
-            country:
-              typeof locationDetails?.country === 'string' ? locationDetails.country : undefined,
-            source: 'gps',
-          });
-          if (response.success) {
-            showToast.success(
-              'Location Added',
-              resolvedName
-                ? 'Your place and coordinates are ready.'
-                : 'Your coordinates are ready.',
-            );
-          } else {
-            showToast.warning(
-              'Coordinates Added',
-              'Your coordinates are ready, but we could not resolve a place name.',
-            );
+    const handlePermissionChange = () => {
+      if (cancelled || !permStatus) return;
+      setGpsPermissionState(permStatus.state);
+      if (permStatus.state === 'granted') {
+        triggerAutoGps();
+      }
+    };
+
+    if ('permissions' in navigator && typeof navigator.permissions?.query === 'function') {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((status) => {
+          if (cancelled) return;
+          permStatus = status;
+          setGpsPermissionState(status.state);
+          if (status.state === 'granted') {
+            triggerAutoGps();
           }
-        } catch {
-          setLocationMeta((prev) => ({ ...prev, source: 'gps' }));
-          showToast.warning(
-            'Coordinates Added',
-            'Your coordinates are ready, but we could not resolve a place name.',
-          );
-        } finally {
-          setIsLocating(false);
-        }
-      },
-      (error) => {
-        setIsLocating(false);
-        const message =
-          error.code === error.PERMISSION_DENIED
-            ? 'Allow location access in your browser to use this feature.'
-            : error.code === error.POSITION_UNAVAILABLE
-              ? 'Your device could not determine its current location.'
-              : 'Finding your location took too long. Please try again.';
-        showToast.warning('Could Not Get Location', message);
-      },
-      { enableHighAccuracy: true, maximumAge: 60_000, timeout: 10_000 },
-    );
+          status.addEventListener?.('change', handlePermissionChange);
+        })
+        .catch(() => {
+          if (!cancelled) setGpsPermissionState('prompt');
+        });
+    } else {
+      setGpsPermissionState('prompt');
+    }
+
+    return () => {
+      cancelled = true;
+      permStatus?.removeEventListener?.('change', handlePermissionChange);
+    };
+  }, [mode, fetchCurrentLocation, latitude, longitude, locationName]);
+
+  const handleUseCurrentLocation = () => {
+    fetchCurrentLocation({ silent: false });
   };
 
   const handleToggleEqualMember = (userId: string) => {
@@ -832,6 +925,7 @@ function ExpenseFormInner({
 
   const handleNext = () => {
     if (currentStep === 0) {
+      setSubmitAttempted(true);
       if (!selectedTripId) {
         showToast.warning(
           'Select a Trip First',
@@ -839,12 +933,14 @@ function ExpenseFormInner({
         );
         return;
       }
-      if (!title.trim()) {
-        showToast.warning('Missing Title', 'Please enter what this expense was for.');
-        return;
-      }
       if (!amountLocal || parsedAmount <= 0) {
         showToast.warning('Invalid Amount', 'Please enter a valid expense amount.');
+        amountInputRef.current?.focus();
+        return;
+      }
+      if (!title.trim()) {
+        showToast.warning('Missing Name', 'Please enter what this expense was for.');
+        titleInputRef.current?.focus();
         return;
       }
       if (stops.length === 0) {
@@ -891,6 +987,7 @@ function ExpenseFormInner({
 
   const handleSubmit = () => {
     if (isSubmitting) return;
+    setSubmitAttempted(true);
     if (!selectedTripId) {
       showToast.warning(
         'Select a Trip First',
@@ -899,12 +996,24 @@ function ExpenseFormInner({
       return;
     }
 
-    if (!title.trim()) {
-      showToast.warning('Missing Title', 'Please enter what this expense was for.');
-      return;
-    }
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       showToast.warning('Invalid Amount', 'Please enter a valid expense amount greater than 0.');
+      if (currentStep !== 0) setCurrentStep(0);
+      setTimeout(() => amountInputRef.current?.focus(), 0);
+      return;
+    }
+    if (!title.trim()) {
+      showToast.warning('Missing Name', 'Please enter what this expense was for.');
+      if (currentStep !== 0) setCurrentStep(0);
+      setTimeout(() => titleInputRef.current?.focus(), 0);
+      return;
+    }
+    if (!canContinueStep1) {
+      showToast.warning(
+        'Check Split Totals',
+        'Finish assigning member splits so the total matches the expense amount.',
+      );
+      if (currentStep !== 1) setCurrentStep(1);
       return;
     }
 
@@ -1021,11 +1130,20 @@ function ExpenseFormInner({
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <form
+      method="POST"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        handleSubmit();
+      }}
+      className="mx-auto w-full max-w-6xl space-y-3"
+    >
       {/* Top Header */}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <Button
+            type="button"
             variant="outline"
             size="sm"
             onClick={() => router.back()}
@@ -1045,6 +1163,7 @@ function ExpenseFormInner({
 
         {mode === 'add' ? (
           <Button
+            type="button"
             variant="outline"
             size="sm"
             onClick={() =>
@@ -1154,523 +1273,660 @@ function ExpenseFormInner({
           exit={prefersReducedMotion ? undefined : { opacity: 0, y: -8 }}
           transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: 'easeOut' }}
         >
-          {/* STEP 1: DETAILS */}
+          {/* STEP 1: DETAILS & QUICK SPLIT */}
           {currentStep === 0 ? (
             <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-12">
-              {/* Primary Form Card */}
-              <Card variant="outlined" padding="md" className="min-w-0 space-y-5 lg:col-span-8">
-                <div>
-                  <Typography variant="subtitle" weight="bold" color="textPrimary">
-                    Expense details
-                  </Typography>
-                  <Typography variant="caption" color="textSecondary">
-                    Describe what this payment was for, who paid, and where it happened.
-                  </Typography>
-                </div>
-
-                <Input
-                  label="What was this for?"
-                  placeholder="e.g. Dinner at Fisherman's Wharf"
-                  value={title}
-                  onChangeText={setTitle}
-                  required
-                />
-
-                {/* Category Grid */}
-                <div className="space-y-2">
-                  <Typography variant="caption" weight="semibold" color="textSecondary">
-                    Category
-                  </Typography>
-                  <div
-                    className="grid grid-cols-2 gap-2 sm:grid-cols-4"
-                    role="group"
-                    aria-label="Expense category"
-                  >
-                    {EXPENSE_CATEGORIES.map((cat) => {
-                      const selected = category === cat.key;
-                      return (
-                        <button
-                          key={cat.key}
-                          type="button"
-                          onClick={() => setCategory(cat.key)}
-                          aria-pressed={selected}
-                          className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2 border px-2.5 text-left text-xs font-semibold transition-colors hover:bg-surface-muted"
-                          style={{
-                            borderRadius: 'var(--token-semantic-radii-control)',
-                            borderColor: selected
-                              ? 'var(--token-semantic-colors-interaction-primary-default)'
-                              : 'var(--token-semantic-colors-border-default)',
-                            backgroundColor: selected
-                              ? 'var(--token-semantic-colors-interaction-primary-soft)'
-                              : 'var(--token-semantic-colors-surface-raised)',
-                            color: selected
-                              ? 'var(--token-semantic-colors-interaction-primary-default)'
-                              : 'var(--token-semantic-colors-text-secondary)',
-                          }}
-                        >
-                          <span
-                            className="grid h-7 w-7 shrink-0 place-items-center"
-                            style={{
-                              borderRadius: 'var(--token-semantic-radii-control)',
-                              backgroundColor: selected
-                                ? 'var(--token-semantic-colors-interaction-primary-default)'
-                                : 'var(--token-semantic-colors-surface-sunken)',
-                              color: selected
-                                ? 'var(--token-semantic-colors-interaction-on-primary)'
-                                : 'var(--token-semantic-colors-text-secondary)',
-                            }}
-                          >
-                            <AppIcon name={cat.icon} size={14} />
-                          </span>
-                          <span className="truncate">{cat.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Stop & Paid By */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor={stopSelectId}
-                      className="block font-semibold"
-                      style={{
-                        fontSize: 'var(--token-semantic-typography-caption-size)',
-                        color: 'var(--token-semantic-colors-text-secondary)',
-                      }}
-                    >
-                      Stop / Currency
-                    </label>
-                    <select
-                      id={stopSelectId}
-                      value={effectiveStopId}
-                      onChange={(e) => setStopId(e.target.value)}
-                      required
-                      className="w-full border px-3 py-2"
-                      style={TOKEN_SELECT_STYLE}
-                    >
-                      {stops.map((stop) => (
-                        <option key={stop._id} value={stop._id}>
-                          {stop.title || stop.city || 'General'} ({stop.currency || baseCurrency})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor={paidBySelectId}
-                      className="block font-semibold"
-                      style={{
-                        fontSize: 'var(--token-semantic-typography-caption-size)',
-                        color: 'var(--token-semantic-colors-text-secondary)',
-                      }}
-                    >
-                      Paid By
-                    </label>
-                    <select
-                      id={paidBySelectId}
-                      value={effectivePaidBy}
-                      onChange={(e) => setPaidBy(e.target.value)}
-                      required
-                      className="w-full border px-3 py-2"
-                      style={TOKEN_SELECT_STYLE}
-                    >
-                      {!percentIsValid && parsedAmount > 0 ? (
-                        <div
-                          className="rounded-xl border px-3 py-2 text-xs font-medium"
-                          style={{
-                            borderColor: 'var(--token-semantic-colors-feedback-warning-border)',
-                            backgroundColor: 'var(--token-semantic-colors-feedback-warning-background)',
-                            color: 'var(--token-semantic-colors-feedback-warning-text)',
-                          }}
-                        >
-                          {remainingPercent > 0
-                            ? `${formatCurrency((parsedAmount * remainingPercent) / 100, currency)} unallocated (${remainingPercent.toFixed(2)}% remaining). Percentages must total 100% before continuing.`
-                            : `Allocated total exceeds ${formatCurrency(parsedAmount, currency)} by ${formatCurrency((parsedAmount * Math.abs(remainingPercent)) / 100, currency)} (${Math.abs(remainingPercent).toFixed(2)}% over). Percentages must total 100%.`}
-                        </div>
-                      ) : null}
-
-                      {activeMembers.map((member) => (
-                        <option key={member.userId} value={member.userId}>
-                          {member.displayName}
-                          {member.userId === user?._id ? ' (You)' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                {/* Date & Location */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Input
-                    label="Date"
-                    type="date"
-                    value={dateStr}
-                    onChangeText={setDateStr}
-                  />
-
-                  <div ref={locationBoxRef} className="relative space-y-1.5">
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-                      <Input
-                        label="Location (Optional)"
-                        placeholder="e.g. Old Quarter, Hanoi"
-                        value={locationName}
-                        onChangeText={(value) => {
-                          setLocationName(value);
-                          setLatitude('');
-                          setLongitude('');
-                          setLocationMeta({ source: 'manual' });
-                          setLocationSuggestions([]);
-                          setIsSearchingLocations(false);
-                          setLocationSearchError(false);
-                          setHasSearchedLocations(false);
-                        }}
-                      />
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        title="Use current location"
-                        aria-label="Use current location"
-                        isLoading={isLocating}
-                        onClick={handleUseCurrentLocation}
-                        leftIcon={<AppIcon name="map-pin" size={14} />}
-                        className="shrink-0"
-                      >
-                        GPS
-                      </Button>
-                    </div>
-
-                    {hasCoordinates || locationName ? (
-                      <div className="flex items-center justify-between gap-2">
-                        {hasCoordinates ? (
-                          <Badge variant="success" size="sm">
-                            Coordinates attached
-                          </Badge>
-                        ) : (
-                          <span />
-                        )}
-                        <button
-                          type="button"
-                          onClick={handleClearLocation}
-                          className="cursor-pointer text-xs font-medium hover:underline"
-                          style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
-                        >
-                          Clear location
-                        </button>
-                      </div>
-                    ) : null}
-
-                    {isLocationDropdownOpen ? (
-                      <div
-                        role="listbox"
-                        aria-label="Location suggestions"
-                        className="absolute inset-x-0 top-full mt-1 overflow-hidden border"
-                        style={{
-                          zIndex: 'var(--token-semantic-z-index-dropdown)',
-                          borderRadius: 'var(--token-semantic-radii-control)',
-                          borderColor: 'var(--token-semantic-colors-border-default)',
-                          backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-                          boxShadow: 'var(--token-semantic-shadows-raised)',
-                        }}
-                      >
-                        {isSearchingLocations ? (
-                          <p
-                            className="px-3 py-2 text-xs"
-                            style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
-                          >
-                            Searching places…
-                          </p>
-                        ) : null}
-
-                        {locationSuggestions.map((location, index) => {
-                          const locationLabel = getLocationLabel(location);
-                          const placeDetails = [
-                            location.city,
-                            location.state,
-                            location.country,
-                          ]
-                            .filter(Boolean)
-                            .join(', ');
-
-                          return (
-                            <button
-                              key={`${locationLabel}-${location.lat}-${location.lng}-${index}`}
-                              type="button"
-                              onClick={() => {
-                                setLocationName(locationLabel);
-                                setLatitude(String(location.lat));
-                                setLongitude(String(location.lng));
-                                setLocationMeta({
-                                  address: placeDetails || locationLabel,
-                                  placeName: locationLabel,
-                                  city: location.city,
-                                  country: location.country,
-                                  source: 'manual',
-                                });
-                                setShowCoordinates(true);
-                                setLocationSuggestions([]);
-                                setLocationSearchError(false);
-                                setHasSearchedLocations(false);
-                              }}
-                              className="flex w-full cursor-pointer items-start gap-2 border-b px-3 py-2.5 text-left text-sm transition-colors last:border-b-0 hover:bg-surface-muted"
-                              style={{
-                                borderColor: 'var(--token-semantic-colors-border-subtle)',
-                                color: 'var(--token-semantic-colors-text-primary)',
-                              }}
-                            >
-                              <AppIcon
-                                name="map-pin"
-                                size={15}
-                                color="var(--token-semantic-colors-interaction-primary-default)"
-                              />
-                              <span className="min-w-0">
-                                <span className="block truncate font-medium">
-                                  {locationLabel}
-                                </span>
-                                {placeDetails && placeDetails !== locationLabel ? (
-                                  <span
-                                    className="block truncate text-xs"
-                                    style={{
-                                      color: 'var(--token-semantic-colors-text-secondary)',
-                                    }}
-                                  >
-                                    {placeDetails}
-                                  </span>
-                                ) : null}
-                              </span>
-                            </button>
-                          );
-                        })}
-
-                        {locationSearchError ? (
-                          <p
-                            role="status"
-                            className="px-3 py-2 text-xs"
-                            style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
-                          >
-                            Place search is unavailable. You can still use GPS or enter coordinates.
-                          </p>
-                        ) : null}
-
-                        {hasSearchedLocations &&
-                        !isSearchingLocations &&
-                        !locationSearchError &&
-                        locationSuggestions.length === 0 ? (
-                          <p
-                            role="status"
-                            className="px-3 py-2 text-xs"
-                            style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
-                          >
-                            No matching places found.
-                          </p>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-
-                {/* Collapsible Coordinates */}
-                <details
-                  open={showCoordinates}
-                  onToggle={(event) => setShowCoordinates(event.currentTarget.open)}
-                  className="border p-3"
-                  style={{
-                    borderRadius: 'var(--token-semantic-radii-control)',
-                    borderColor: 'var(--token-semantic-colors-border-subtle)',
-                    backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                  }}
-                >
-                  <summary
-                    className="cursor-pointer text-xs font-semibold"
-                    style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
-                  >
-                    Precise map coordinates (Optional)
-                  </summary>
-                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <Input
-                      label="Latitude"
-                      type="number"
-                      step="any"
-                      placeholder="e.g. 21.0285"
-                      value={latitude}
-                      onChangeText={(value) => {
-                        setLatitude(value);
-                        setLocationMeta((prev) => ({ ...prev, source: 'manual' }));
-                        setLocationSuggestions([]);
-                        setIsSearchingLocations(false);
-                        setLocationSearchError(false);
-                        setHasSearchedLocations(false);
-                      }}
-                    />
-                    <Input
-                      label="Longitude"
-                      type="number"
-                      step="any"
-                      placeholder="e.g. 105.8542"
-                      value={longitude}
-                      onChangeText={(value) => {
-                        setLongitude(value);
-                        setLocationMeta((prev) => ({ ...prev, source: 'manual' }));
-                        setLocationSuggestions([]);
-                        setIsSearchingLocations(false);
-                        setLocationSearchError(false);
-                        setHasSearchedLocations(false);
-                      }}
-                    />
-                  </div>
-                </details>
-
-                <Input
-                  label="Notes (Optional)"
-                  placeholder="Receipt number, table note, or context..."
-                  value={notes}
-                  onChangeText={setNotes}
-                />
-
-                {/* Tags */}
-                <div className="space-y-2">
-                  <Typography variant="caption" weight="semibold" color="textSecondary">
-                    Tags
-                  </Typography>
-                  <div className="flex flex-wrap gap-1.5">
-                    {QUICK_TAGS.map((tag) => {
-                      const active = tags.includes(tag);
-                      return (
-                        <button
-                          key={tag}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => handleToggleTag(tag)}
-                          className="cursor-pointer border px-3 py-1 text-xs font-medium transition-colors hover:bg-surface-muted"
-                          style={{
-                            borderRadius: 'var(--token-semantic-radii-pill)',
-                            borderColor: active
-                              ? 'var(--token-semantic-colors-interaction-primary-default)'
-                              : 'var(--token-semantic-colors-border-default)',
-                            backgroundColor: active
-                              ? 'var(--token-semantic-colors-interaction-primary-soft)'
-                              : 'var(--token-semantic-colors-surface-raised)',
-                            color: active
-                              ? 'var(--token-semantic-colors-interaction-primary-default)'
-                              : 'var(--token-semantic-colors-text-secondary)',
-                          }}
-                        >
-                          #{tag}
-                        </button>
-                      );
-                    })}
-                    {tags
-                      .filter((tag) => !QUICK_TAGS.includes(tag))
-                      .map((tag) => (
-                        <button
-                          key={tag}
-                          type="button"
-                          onClick={() => handleToggleTag(tag)}
-                          className="cursor-pointer border px-3 py-1 text-xs font-medium"
-                          style={{
-                            borderRadius: 'var(--token-semantic-radii-pill)',
-                            borderColor:
-                              'var(--token-semantic-colors-interaction-primary-default)',
-                            backgroundColor:
-                              'var(--token-semantic-colors-interaction-primary-soft)',
-                            color: 'var(--token-semantic-colors-interaction-primary-default)',
-                          }}
-                        >
-                          #{tag} ×
-                        </button>
-                      ))}
-                  </div>
-                  <div
-                    className="flex flex-col gap-2 sm:flex-row sm:items-center"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddCustomTag();
-                      }
-                    }}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <Input
-                        placeholder="Add custom tag and press Enter..."
-                        value={tagDraft}
-                        onChangeText={setTagDraft}
-                      />
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleAddCustomTag}
-                      className="self-start sm:self-auto"
-                    >
-                      Add Tag
-                    </Button>
-                  </div>
-                </div>
-              </Card>
-
-              {/* Right Sticky Rail: Amount + Trip Context (Ordered first on mobile) */}
-              <aside className="order-first space-y-3 lg:sticky lg:top-4 lg:order-last lg:col-span-4">
+              {/* Primary Compact Card */}
+              <div className="min-w-0 space-y-3 lg:col-span-8">
+                {/* Highlighted Required Essentials Card */}
                 <Card
                   variant="outlined"
                   padding="md"
-                  className="space-y-3"
+                  className="space-y-4 border-l-4"
                   style={{
+                    borderLeftColor:
+                      amountError || titleError
+                        ? 'var(--token-semantic-colors-feedback-danger)'
+                        : isAmountValid && isTitleValid
+                          ? 'var(--token-semantic-colors-feedback-success)'
+                          : 'var(--token-semantic-colors-interaction-primary-default)',
                     borderColor:
-                      parsedAmount > 0
-                        ? 'var(--token-semantic-colors-interaction-primary-default)'
-                        : 'var(--token-semantic-colors-border-default)',
+                      amountError || titleError
+                        ? 'var(--token-semantic-colors-feedback-danger)'
+                        : undefined,
                   }}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5">
-                      <AppIcon
-                        name="wallet"
-                        size={15}
-                        color="var(--token-semantic-colors-interaction-primary-default)"
-                      />
-                      <Typography variant="overline" weight="bold" color="textSecondary">
-                        TOTAL AMOUNT
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <Typography variant="subtitle" weight="bold" color="textPrimary">
+                        Required details
                       </Typography>
-                    </span>
-                    <Badge variant="info" size="sm">
-                      {currency}
+                      <Typography variant="caption" color="textSecondary">
+                        Fill amount and name first to log in seconds.
+                      </Typography>
+                    </div>
+                    <Badge
+                      variant={
+                        amountError || titleError
+                          ? 'danger'
+                          : isAmountValid && isTitleValid
+                            ? 'success'
+                            : 'info'
+                      }
+                      size="sm"
+                    >
+                      {isAmountValid && isTitleValid
+                        ? 'Required complete'
+                        : 'Required: Amount & Name'}
                     </Badge>
                   </div>
 
-                  <Input
-                    label={`Amount (${currency})`}
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    placeholder="0.00"
-                    value={amountLocal}
-                    onChangeText={setAmountLocal}
-                    required
-                    className="text-2xl font-extrabold tabular-nums"
-                  />
+                  {/* Amount & Name Side-by-Side (Required First) */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                    <div className="space-y-1 sm:col-span-5">
+                      <Input
+                        ref={amountInputRef}
+                        name="amountLocal"
+                        label={`Amount (${currency})`}
+                        type="number"
+                        inputMode="decimal"
+                        step="0.01"
+                        min="0"
+                        placeholder="0.00"
+                        value={amountLocal}
+                        onChangeText={setAmountLocal}
+                        onBlur={() => setTouchedAmount(true)}
+                        error={amountError}
+                        success={isAmountValid}
+                        enterKeyHint="next"
+                        required
+                        className="text-xl font-extrabold tabular-nums"
+                      />
+                      {currency !== baseCurrency && isAmountValid ? (
+                        <Typography variant="caption" color="textSecondary" className="tabular-nums">
+                          ≈ {formatCurrency(parsedAmount * exchangeRate, baseCurrency)} ({baseCurrency})
+                        </Typography>
+                      ) : null}
+                    </div>
 
-                  {currency !== baseCurrency && parsedAmount > 0 ? (
+                    <div className="sm:col-span-7">
+                      <Input
+                        ref={titleInputRef}
+                        name="title"
+                        label="Expense name"
+                        placeholder="e.g. Dinner at Fisherman's Wharf"
+                        value={title}
+                        onChangeText={setTitle}
+                        onBlur={() => setTouchedTitle(true)}
+                        error={titleError}
+                        success={isTitleValid}
+                        enterKeyHint="done"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  {/* Compact Category Strip */}
+                  <div className="space-y-1.5">
+                    <Typography variant="caption" weight="semibold" color="textSecondary">
+                      Category
+                    </Typography>
                     <div
-                      className="flex items-center justify-between border px-3 py-2 text-xs tabular-nums"
+                      className="flex flex-wrap gap-1.5"
+                      role="group"
+                      aria-label="Expense category"
+                    >
+                      {EXPENSE_CATEGORIES.map((cat) => {
+                        const selected = category === cat.key;
+                        return (
+                          <button
+                            key={cat.key}
+                            type="button"
+                            onClick={() => setCategory(cat.key)}
+                            aria-pressed={selected}
+                            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 border px-2.5 py-1.5 text-xs font-semibold transition-colors hover:bg-surface-muted"
+                            style={{
+                              borderRadius: 'var(--token-semantic-radii-pill)',
+                              borderColor: selected
+                                ? 'var(--token-semantic-colors-interaction-primary-default)'
+                                : 'var(--token-semantic-colors-border-default)',
+                              backgroundColor: selected
+                                ? 'var(--token-semantic-colors-interaction-primary-soft)'
+                                : 'var(--token-semantic-colors-surface-raised)',
+                              color: selected
+                                ? 'var(--token-semantic-colors-interaction-primary-default)'
+                                : 'var(--token-semantic-colors-text-secondary)',
+                            }}
+                          >
+                            <AppIcon
+                              name={cat.icon}
+                              size={14}
+                              color={
+                                selected
+                                  ? 'var(--token-semantic-colors-interaction-primary-default)'
+                                  : 'var(--token-semantic-colors-text-secondary)'
+                              }
+                            />
+                            <span>{cat.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Stop & Paid By */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor={paidBySelectId}
+                        className="block font-semibold"
+                        style={{
+                          fontSize: 'var(--token-semantic-typography-caption-size)',
+                          color: 'var(--token-semantic-colors-text-secondary)',
+                        }}
+                      >
+                        Paid by
+                      </label>
+                      <select
+                        id={paidBySelectId}
+                        name="paidBy"
+                        value={effectivePaidBy}
+                        onChange={(e) => setPaidBy(e.target.value)}
+                        required
+                        className="w-full border px-3 py-2"
+                        style={TOKEN_SELECT_STYLE}
+                      >
+                        {activeMembers.map((member) => (
+                          <option key={member.userId} value={member.userId}>
+                            {member.displayName}
+                            {member.userId === user?._id ? ' (You)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label
+                        htmlFor={stopSelectId}
+                        className="block font-semibold"
+                        style={{
+                          fontSize: 'var(--token-semantic-typography-caption-size)',
+                          color: 'var(--token-semantic-colors-text-secondary)',
+                        }}
+                      >
+                        Stop & currency
+                      </label>
+                      <select
+                        id={stopSelectId}
+                        name="stopId"
+                        value={effectiveStopId}
+                        onChange={(e) => setStopId(e.target.value)}
+                        required
+                        className="w-full border px-3 py-2"
+                        style={TOKEN_SELECT_STYLE}
+                      >
+                        {stops.map((stop) => (
+                          <option key={stop._id} value={stop._id}>
+                            {stop.title || stop.city || 'General'} ({stop.currency || baseCurrency})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Quick Inline Split Bar */}
+                  <div
+                    className="space-y-2 border-t pt-3"
+                    style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Typography variant="caption" weight="semibold" color="textSecondary">
+                        Quick split
+                      </Typography>
+                      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Split method">
+                        {SPLIT_METHODS.map((item) => {
+                          const selected = splitMethod === item.key;
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => {
+                                setSplitMethod(item.key);
+                                if (
+                                  item.key === 'percentage' ||
+                                  item.key === 'exact' ||
+                                  item.key === 'shares'
+                                ) {
+                                  if (isAmountValid && isTitleValid) setCurrentStep(1);
+                                }
+                              }}
+                              className="cursor-pointer border px-2.5 py-1 text-xs font-semibold transition-colors hover:bg-surface-muted"
+                              style={{
+                                borderRadius: 'var(--token-semantic-radii-pill)',
+                                borderColor: selected
+                                  ? 'var(--token-semantic-colors-interaction-primary-default)'
+                                  : 'var(--token-semantic-colors-border-default)',
+                                backgroundColor: selected
+                                  ? 'var(--token-semantic-colors-interaction-primary-soft)'
+                                  : 'var(--token-semantic-colors-surface-raised)',
+                                color: selected
+                                  ? 'var(--token-semantic-colors-interaction-primary-default)'
+                                  : 'var(--token-semantic-colors-text-secondary)',
+                              }}
+                            >
+                              {item.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {splitMethod === 'equal' && activeMembers.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {activeMembers.map((member) => {
+                          const checked = equalMemberIds.includes(member.userId);
+                          return (
+                            <button
+                              key={member.userId}
+                              type="button"
+                              aria-pressed={checked}
+                              onClick={() => handleToggleEqualMember(member.userId)}
+                              className="inline-flex cursor-pointer items-center gap-1 border px-2.5 py-1 text-xs font-medium transition-colors"
+                              style={{
+                                borderRadius: 'var(--token-semantic-radii-pill)',
+                                borderColor: checked
+                                  ? 'var(--token-semantic-colors-interaction-primary-default)'
+                                  : 'var(--token-semantic-colors-border-subtle)',
+                                backgroundColor: checked
+                                  ? 'var(--token-semantic-colors-interaction-primary-soft)'
+                                  : 'var(--token-semantic-colors-surface-sunken)',
+                                color: checked
+                                  ? 'var(--token-semantic-colors-interaction-primary-default)'
+                                  : 'var(--token-semantic-colors-text-tertiary)',
+                              }}
+                            >
+                              {checked ? <AppIcon name="check" size={12} /> : null}
+                              <span>{member.displayName}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+
+                    {splitMethod === 'percentage' || splitMethod === 'exact' || splitMethod === 'shares' ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Typography variant="caption" color="textSecondary">
+                          {canContinueStep1
+                            ? `Custom ${splitMethod} split balanced.`
+                            : `Finish ${splitMethod} shares before saving.`}
+                        </Typography>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleNext}
+                          rightIcon={<AppIcon name="chevron-right" size={14} />}
+                        >
+                          Edit {splitMethod} shares
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                </Card>
+
+                {/* Collapsible Secondary Fields (Content-First Noise Reduction) */}
+                <details
+                  open={showMoreOptions}
+                  onToggle={(event) => setShowMoreOptions(event.currentTarget.open)}
+                  className="border p-3"
+                  style={{
+                    borderRadius: 'var(--token-semantic-radii-card)',
+                    borderColor: 'var(--token-semantic-colors-border-default)',
+                    backgroundColor: 'var(--token-semantic-colors-surface-raised)',
+                  }}
+                >
+                  <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+                    <span style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
+                      Optional details · Date, location, notes &amp; tags
+                    </span>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="neutral" size="sm">
+                        {dateStr}
+                      </Badge>
+                      {locationName || hasCoordinates ? (
+                        <Badge variant="success" size="sm">
+                          📍 {locationName || 'GPS attached'}
+                        </Badge>
+                      ) : null}
+                      {tags.length > 0 ? (
+                        <Badge variant="info" size="sm">
+                          {tags.length} {tags.length === 1 ? 'tag' : 'tags'}
+                        </Badge>
+                      ) : null}
+                    </span>
+                  </summary>
+
+                  <div className="mt-4 space-y-4">
+                    {/* Date & Location */}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <Input
+                        name="date"
+                        label="Date"
+                        type="date"
+                        value={dateStr}
+                        onChangeText={setDateStr}
+                      />
+
+                      <div ref={locationBoxRef} className="relative space-y-1.5">
+                        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
+                          <Input
+                            name="locationName"
+                            label="Location (Optional)"
+                            placeholder="e.g. Old Quarter, Hanoi"
+                            value={locationName}
+                            onChangeText={(value) => {
+                              setLocationName(value);
+                              setLatitude('');
+                              setLongitude('');
+                              setLocationMeta({ source: 'manual' });
+                              setLocationSuggestions([]);
+                              setIsSearchingLocations(false);
+                              setLocationSearchError(false);
+                              setHasSearchedLocations(false);
+                            }}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            title="Use current location"
+                            aria-label="Use current location"
+                            isLoading={isLocating}
+                            onClick={handleUseCurrentLocation}
+                            leftIcon={<AppIcon name="map-pin" size={14} />}
+                            className="shrink-0"
+                          >
+                            GPS
+                          </Button>
+                        </div>
+
+                        {hasCoordinates || locationName ? (
+                          <div className="flex items-center justify-between gap-2">
+                            {hasCoordinates ? (
+                              <Badge variant="success" size="sm">
+                                Coordinates attached
+                              </Badge>
+                            ) : (
+                              <span />
+                            )}
+                            <button
+                              type="button"
+                              onClick={handleClearLocation}
+                              className="cursor-pointer text-xs font-medium hover:underline"
+                              style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
+                            >
+                              Clear location
+                            </button>
+                          </div>
+                        ) : null}
+
+                        {isLocationDropdownOpen ? (
+                          <div
+                            role="listbox"
+                            aria-label="Location suggestions"
+                            className="absolute inset-x-0 top-full mt-1 overflow-hidden border"
+                            style={{
+                              zIndex: 'var(--token-semantic-z-index-dropdown)',
+                              borderRadius: 'var(--token-semantic-radii-control)',
+                              borderColor: 'var(--token-semantic-colors-border-default)',
+                              backgroundColor: 'var(--token-semantic-colors-surface-raised)',
+                              boxShadow: 'var(--token-semantic-shadows-raised)',
+                            }}
+                          >
+                            {isSearchingLocations ? (
+                              <p
+                                className="px-3 py-2 text-xs"
+                                style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+                              >
+                                Searching places…
+                              </p>
+                            ) : null}
+
+                            {locationSuggestions.map((location, index) => {
+                              const locationLabel = getLocationLabel(location);
+                              const placeDetails = [
+                                location.city,
+                                location.state,
+                                location.country,
+                              ]
+                                .filter(Boolean)
+                                .join(', ');
+
+                              return (
+                                <button
+                                  key={`${locationLabel}-${location.lat}-${location.lng}-${index}`}
+                                  type="button"
+                                  onClick={() => {
+                                    setLocationName(locationLabel);
+                                    setLatitude(String(location.lat));
+                                    setLongitude(String(location.lng));
+                                    setLocationMeta({
+                                      address: placeDetails || locationLabel,
+                                      placeName: locationLabel,
+                                      city: location.city,
+                                      country: location.country,
+                                      source: 'manual',
+                                    });
+                                    setShowCoordinates(true);
+                                    setLocationSuggestions([]);
+                                    setLocationSearchError(false);
+                                    setHasSearchedLocations(false);
+                                  }}
+                                  className="flex w-full cursor-pointer items-start gap-2 border-b px-3 py-2.5 text-left text-sm transition-colors last:border-b-0 hover:bg-surface-muted"
+                                  style={{
+                                    borderColor: 'var(--token-semantic-colors-border-subtle)',
+                                    color: 'var(--token-semantic-colors-text-primary)',
+                                  }}
+                                >
+                                  <AppIcon
+                                    name="map-pin"
+                                    size={15}
+                                    color="var(--token-semantic-colors-interaction-primary-default)"
+                                  />
+                                  <span className="min-w-0">
+                                    <span className="block truncate font-medium">
+                                      {locationLabel}
+                                    </span>
+                                    {placeDetails && placeDetails !== locationLabel ? (
+                                      <span
+                                        className="block truncate text-xs"
+                                        style={{
+                                          color: 'var(--token-semantic-colors-text-secondary)',
+                                        }}
+                                      >
+                                        {placeDetails}
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                </button>
+                              );
+                            })}
+
+                            {locationSearchError ? (
+                              <p
+                                role="status"
+                                className="px-3 py-2 text-xs"
+                                style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+                              >
+                                Place search is unavailable. You can still use GPS or enter coordinates.
+                              </p>
+                            ) : null}
+
+                            {hasSearchedLocations &&
+                            !isSearchingLocations &&
+                            !locationSearchError &&
+                            locationSuggestions.length === 0 ? (
+                              <p
+                                role="status"
+                                className="px-3 py-2 text-xs"
+                                style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+                              >
+                                No matching places found.
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {/* Collapsible Coordinates */}
+                    <details
+                      open={showCoordinates}
+                      onToggle={(event) => setShowCoordinates(event.currentTarget.open)}
+                      className="border p-3"
                       style={{
-                        ...NUMERIC_STYLE,
                         borderRadius: 'var(--token-semantic-radii-control)',
                         borderColor: 'var(--token-semantic-colors-border-subtle)',
                         backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                        color: 'var(--token-semantic-colors-text-secondary)',
                       }}
                     >
-                      <span>Base currency ({baseCurrency})</span>
-                      <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
-                        ≈ {formatCurrency(parsedAmount * exchangeRate, baseCurrency)}
-                      </strong>
-                    </div>
-                  ) : null}
-                </Card>
+                      <summary
+                        className="cursor-pointer text-xs font-semibold"
+                        style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+                      >
+                        Precise map coordinates (Optional)
+                      </summary>
+                      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <Input
+                          name="latitude"
+                          label="Latitude"
+                          type="number"
+                          step="any"
+                          placeholder="e.g. 21.0285"
+                          value={latitude}
+                          onChangeText={(value) => {
+                            setLatitude(value);
+                            setLocationMeta((prev) => ({ ...prev, source: 'manual' }));
+                            setLocationSuggestions([]);
+                            setIsSearchingLocations(false);
+                            setLocationSearchError(false);
+                            setHasSearchedLocations(false);
+                          }}
+                        />
+                        <Input
+                          name="longitude"
+                          label="Longitude"
+                          type="number"
+                          step="any"
+                          placeholder="e.g. 105.8542"
+                          value={longitude}
+                          onChangeText={(value) => {
+                            setLongitude(value);
+                            setLocationMeta((prev) => ({ ...prev, source: 'manual' }));
+                            setLocationSuggestions([]);
+                            setIsSearchingLocations(false);
+                            setLocationSearchError(false);
+                            setHasSearchedLocations(false);
+                          }}
+                        />
+                      </div>
+                    </details>
 
+                    <Input
+                      name="notes"
+                      label="Notes (Optional)"
+                      placeholder="Receipt number, table note, or context..."
+                      value={notes}
+                      onChangeText={setNotes}
+                    />
+
+                    {/* Tags */}
+                    <div className="space-y-2">
+                      <Typography variant="caption" weight="semibold" color="textSecondary">
+                        Tags
+                      </Typography>
+                      <div className="flex flex-wrap gap-1.5">
+                        {QUICK_TAGS.map((tag) => {
+                          const active = tags.includes(tag);
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => handleToggleTag(tag)}
+                              className="cursor-pointer border px-3 py-1 text-xs font-medium transition-colors hover:bg-surface-muted"
+                              style={{
+                                borderRadius: 'var(--token-semantic-radii-pill)',
+                                borderColor: active
+                                  ? 'var(--token-semantic-colors-interaction-primary-default)'
+                                  : 'var(--token-semantic-colors-border-default)',
+                                backgroundColor: active
+                                  ? 'var(--token-semantic-colors-interaction-primary-soft)'
+                                  : 'var(--token-semantic-colors-surface-raised)',
+                                color: active
+                                  ? 'var(--token-semantic-colors-interaction-primary-default)'
+                                  : 'var(--token-semantic-colors-text-secondary)',
+                              }}
+                            >
+                              #{tag}
+                            </button>
+                          );
+                        })}
+                        {tags
+                          .filter((tag) => !QUICK_TAGS.includes(tag))
+                          .map((tag) => (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() => handleToggleTag(tag)}
+                              className="cursor-pointer border px-3 py-1 text-xs font-medium"
+                              style={{
+                                borderRadius: 'var(--token-semantic-radii-pill)',
+                                borderColor:
+                                  'var(--token-semantic-colors-interaction-primary-default)',
+                                backgroundColor:
+                                  'var(--token-semantic-colors-interaction-primary-soft)',
+                                color: 'var(--token-semantic-colors-interaction-primary-default)',
+                              }}
+                            >
+                              #{tag} ×
+                            </button>
+                          ))}
+                      </div>
+                      <div
+                        className="flex flex-col gap-2 sm:flex-row sm:items-center"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddCustomTag();
+                          }
+                        }}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <Input
+                            placeholder="Add custom tag and press Enter..."
+                            value={tagDraft}
+                            onChangeText={setTagDraft}
+                          />
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleAddCustomTag}
+                          className="self-start sm:self-auto"
+                        >
+                          Add Tag
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </details>
+              </div>
+
+              {/* Right Sticky Rail: Auto-GPS + Trip Context + Live Split */}
+              <aside className="space-y-3 lg:sticky lg:top-4 lg:col-span-4">
                 <Card variant="outlined" padding="md" className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -1697,6 +1953,7 @@ function ExpenseFormInner({
 
                     {mode === 'add' && availableTrips.length > 1 ? (
                       <Button
+                        type="button"
                         variant="outline"
                         size="sm"
                         onClick={() => setShowTripModal(true)}
@@ -1707,42 +1964,111 @@ function ExpenseFormInner({
                     ) : null}
                   </div>
 
+                  {/* Auto GPS Location Bar */}
                   <div
-                    className="grid grid-cols-2 gap-2 border-t pt-3"
-                    style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
+                    className="flex flex-wrap items-center justify-between gap-2 border px-2.5 py-2"
+                    style={{
+                      borderRadius: 'var(--token-semantic-radii-control)',
+                      borderColor: 'var(--token-semantic-colors-border-subtle)',
+                      backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+                    }}
                   >
-                    <div
-                      className="border px-2.5 py-2"
-                      style={{
-                        borderRadius: 'var(--token-semantic-radii-control)',
-                        borderColor: 'var(--token-semantic-colors-border-subtle)',
-                        backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                      }}
-                    >
-                      <Typography variant="caption" color="textTertiary">
-                        Members
-                      </Typography>
-                      <Typography variant="bodySm" weight="bold" color="textPrimary">
-                        {activeMembers.length}{' '}
-                        {activeMembers.length === 1 ? 'traveler' : 'travelers'}
-                      </Typography>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <AppIcon
+                        name="map-pin"
+                        size={14}
+                        color={
+                          hasCoordinates
+                            ? 'var(--token-semantic-colors-feedback-success)'
+                            : 'var(--token-semantic-colors-text-secondary)'
+                        }
+                      />
+                      <span
+                        className="truncate text-xs font-medium"
+                        style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+                      >
+                        {isLocating
+                          ? 'Detecting GPS location…'
+                          : locationName
+                            ? locationName
+                            : hasCoordinates
+                              ? `GPS attached (${Number.parseFloat(latitude).toFixed(3)}, ${Number.parseFloat(longitude).toFixed(3)})`
+                              : gpsPermissionState === 'denied'
+                                ? 'Location blocked in browser'
+                                : 'Auto-tag GPS location'}
+                      </span>
                     </div>
-                    <div
-                      className="border px-2.5 py-2"
-                      style={{
-                        borderRadius: 'var(--token-semantic-radii-control)',
-                        borderColor: 'var(--token-semantic-colors-border-subtle)',
-                        backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                      }}
-                    >
-                      <Typography variant="caption" color="textTertiary">
-                        Paid by
-                      </Typography>
-                      <Typography variant="bodySm" weight="bold" color="textPrimary" truncate>
-                        {payerName}
-                      </Typography>
-                    </div>
+
+                    {hasCoordinates || locationName ? (
+                      <button
+                        type="button"
+                        onClick={handleClearLocation}
+                        className="cursor-pointer text-xs font-semibold hover:underline"
+                        style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
+                      >
+                        Clear
+                      </button>
+                    ) : gpsPermissionState !== 'unsupported' && gpsPermissionState !== 'denied' ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        isLoading={isLocating}
+                        onClick={handleUseCurrentLocation}
+                      >
+                        {gpsPermissionState === 'granted' ? 'Refresh GPS' : 'Allow GPS'}
+                      </Button>
+                    ) : null}
                   </div>
+
+                  {/* Live Split Preview Summary */}
+                  {previewSplits.length > 0 ? (
+                    <div
+                      className="space-y-1.5 border-t pt-2.5"
+                      style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <Typography variant="caption" weight="semibold" color="textSecondary">
+                          Split preview ({splitMethod})
+                        </Typography>
+                        <Typography
+                          variant="caption"
+                          weight="bold"
+                          color="textPrimary"
+                          className="tabular-nums"
+                        >
+                          {formatCurrency(parsedAmount, currency)}
+                        </Typography>
+                      </div>
+                      <div className="space-y-1">
+                        {previewSplits.slice(0, 4).map((row) => (
+                          <div
+                            key={row.userId}
+                            className="flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span
+                              className="truncate"
+                              style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+                            >
+                              {row.displayName}
+                              {row.userId === effectivePaidBy ? ' (Paid)' : ''}
+                            </span>
+                            <span
+                              className="shrink-0 font-semibold tabular-nums"
+                              style={{ color: 'var(--token-semantic-colors-text-primary)' }}
+                            >
+                              {formatCurrency(row.amountLocal, currency)}
+                            </span>
+                          </div>
+                        ))}
+                        {previewSplits.length > 4 ? (
+                          <Typography variant="caption" color="textTertiary">
+                            +{previewSplits.length - 4} more people
+                          </Typography>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : null}
                 </Card>
               </aside>
             </div>
@@ -1837,6 +2163,7 @@ function ExpenseFormInner({
                           Select Members ({equalMemberIds.length}/{activeMembers.length})
                         </Typography>
                         <Button
+                          type="button"
                           variant="outline"
                           size="sm"
                           onClick={() =>
@@ -2470,6 +2797,7 @@ function ExpenseFormInner({
       <Card variant="outlined" padding="sm">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
           <Button
+            type="button"
             variant="outline"
             className="w-full sm:w-auto"
             onClick={() => (currentStep === 0 ? router.back() : setCurrentStep((s) => s - 1))}
@@ -2478,27 +2806,53 @@ function ExpenseFormInner({
             {currentStep === 0 ? 'Cancel' : 'Previous'}
           </Button>
 
-          {currentStep < 2 ? (
-            <Button
-              variant="primary"
-              className="w-full sm:w-auto"
-              disabled={currentStep === 1 && !canContinueStep1}
-              onClick={handleNext}
-              rightIcon={<AppIcon name="chevron-right" size={16} />}
-            >
-              Continue to {STEP_LABELS[currentStep + 1]}
-            </Button>
-          ) : (
-            <Button
-              variant="primary"
-              className="w-full sm:w-auto"
-              onClick={handleSubmit}
-              isLoading={isSubmitting}
-              leftIcon={<AppIcon name="check" size={16} />}
-            >
-              {mode === 'edit' ? 'Save Changes' : 'Save Expense'}
-            </Button>
-          )}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            {currentStep === 0 ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full sm:w-auto"
+                  onClick={handleNext}
+                  rightIcon={<AppIcon name="chevron-right" size={16} />}
+                >
+                  Customize Split
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  className="w-full sm:w-auto"
+                  isLoading={isSubmitting}
+                  disabled={isSubmitting}
+                  leftIcon={<AppIcon name="check" size={16} />}
+                >
+                  {mode === 'edit' ? 'Save Changes' : 'Save Expense'}
+                </Button>
+              </>
+            ) : currentStep < 2 ? (
+              <Button
+                type="button"
+                variant="primary"
+                className="w-full sm:w-auto"
+                disabled={currentStep === 1 && !canContinueStep1}
+                onClick={handleNext}
+                rightIcon={<AppIcon name="chevron-right" size={16} />}
+              >
+                Continue to {STEP_LABELS[currentStep + 1]}
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                variant="primary"
+                className="w-full sm:w-auto"
+                isLoading={isSubmitting}
+                disabled={isSubmitting}
+                leftIcon={<AppIcon name="check" size={16} />}
+              >
+                {mode === 'edit' ? 'Save Changes' : 'Save Expense'}
+              </Button>
+            )}
+          </div>
         </div>
       </Card>
 
@@ -2551,7 +2905,7 @@ function ExpenseFormInner({
           })}
         </div>
       </Modal>
-    </div>
+    </form>
   );
 }
 

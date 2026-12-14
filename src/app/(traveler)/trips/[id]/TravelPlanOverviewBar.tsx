@@ -313,21 +313,21 @@ export function TravelPlanOverviewBar({
     analysisOverview?.remaining ?? Math.max(totalBudget - totalSpent, 0);
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
         {/* 1. Plan Overview Card */}
         <Card
           variant="outlined"
-          padding="md"
+          padding="sm"
           pattern="header"
           patternDensity="minimal"
-          className="flex flex-col justify-between gap-3 lg:col-span-5"
+          className="flex min-w-0 flex-col justify-between gap-2.5"
         >
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <div className="flex items-start justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className="grid h-9 w-9 shrink-0 place-items-center border"
+                  className="grid h-8 w-8 shrink-0 place-items-center border"
                   style={{
                     borderRadius: 'var(--token-semantic-radii-control)',
                     borderColor: 'var(--token-semantic-colors-border-subtle)',
@@ -447,14 +447,14 @@ export function TravelPlanOverviewBar({
         {/* 2. Plan Budget Card */}
         <Card
           variant="outlined"
-          padding="md"
-          className="flex flex-col justify-between gap-3 lg:col-span-4"
+          padding="sm"
+          className="flex min-w-0 flex-col justify-between gap-2.5"
         >
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <div className="flex items-start justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className="grid h-9 w-9 shrink-0 place-items-center border"
+                  className="grid h-8 w-8 shrink-0 place-items-center border"
                   style={{
                     borderRadius: 'var(--token-semantic-radii-control)',
                     borderColor: 'var(--token-semantic-colors-border-subtle)',
@@ -633,12 +633,12 @@ export function TravelPlanOverviewBar({
         {/* 3. Readiness & Lifecycle Card */}
         <Card
           variant="outlined"
-          padding="md"
-          className="flex flex-col justify-between gap-3 lg:col-span-3"
+          padding="sm"
+          className="flex min-w-0 flex-col justify-between gap-2.5 md:col-span-2 lg:col-span-1"
         >
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <Typography variant="subtitle" weight="bold" color="textPrimary">
+          <div className="space-y-2.5">
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <Typography variant="subtitle" weight="bold" color="textPrimary" truncate>
                 Readiness
               </Typography>
               <Badge
@@ -650,6 +650,7 @@ export function TravelPlanOverviewBar({
                       : 'warning'
                 }
                 size="sm"
+                className="shrink-0 capitalize"
                 label={effectiveStatus}
               />
             </div>

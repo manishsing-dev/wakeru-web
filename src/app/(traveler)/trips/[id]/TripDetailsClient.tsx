@@ -31,7 +31,12 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { formatCurrency, formatDateRange, getInitials } from '@/lib/formatters';
 import { copyToClipboard, shareContent } from '@/lib/share';
 import { getTripCoverImage } from '@/lib/tripImage';
-import { isUserTripAdmin, isUserTripEditor } from '@/lib/tripPermissions';
+import {
+  isUserTripAdmin,
+  isUserTripEditor,
+  isUserTripOwner,
+  resolveMemberEffectiveRole,
+} from '@/lib/tripPermissions';
 import {
   buildTripTextReport,
   downloadTripReportFile,
@@ -150,9 +155,20 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   } = useTripMembers(tripId, { enabled: activeTab === 'Members' });
   const { data: searchedUsers = [] } = useSearchUsers(debouncedQuery);
 
+  const isOwner = useMemo(() => isUserTripOwner(trip, user), [trip, user]);
   const isAdmin = useMemo(() => isUserTripAdmin(trip, user), [trip, user]);
   const canEdit = useMemo(() => isUserTripEditor(trip, user), [trip, user]);
   const { data: joinRequests = [] } = usePendingJoinRequests(tripId, isAdmin);
+  const workspaceRef = React.useRef<HTMLDivElement | null>(null);
+
+  const focusTab = (tab: TripTabId) => {
+    setActiveTab(tab);
+    if (typeof window !== 'undefined') {
+      requestAnimationFrame(() => {
+        workspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+  };
 
   const archiveMutation = useArchiveTrip();
   const unarchiveMutation = useUnarchiveTrip();
@@ -342,23 +358,27 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               Trips
             </Button>
             <div className="flex items-center gap-2">
-              <Button
-                variant="glass"
-                size="sm"
-                onClick={() => router.push(`/trips/${tripId}/settings`)}
-                leftIcon={<AppIcon name="settings" size={16} />}
-                style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-              >
-                Settings
-              </Button>
-              <Button
-                variant="glass"
-                size="sm"
-                onClick={handleArchiveToggle}
-                style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-              >
-                {trip.isArchived ? 'Restore' : 'Archive'}
-              </Button>
+              {isAdmin ? (
+                <Button
+                  variant="glass"
+                  size="sm"
+                  onClick={() => router.push(`/trips/${tripId}/settings`)}
+                  leftIcon={<AppIcon name="settings" size={16} />}
+                  style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
+                >
+                  Settings
+                </Button>
+              ) : null}
+              {isOwner ? (
+                <Button
+                  variant="glass"
+                  size="sm"
+                  onClick={handleArchiveToggle}
+                  style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
+                >
+                  {trip.isArchived ? 'Restore' : 'Archive'}
+                </Button>
+              ) : null}
             </div>
           </div>
 
@@ -498,32 +518,36 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
         aria-label="Trip actions"
         className="chip-scroll-strip min-w-0 flex-nowrap gap-2 py-0.5"
       >
-        <Button
-          variant="primary"
-          size="sm"
-          className="shrink-0"
-          style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-          onClick={() => router.push(`/trips/${tripId}/expenses/add`)}
-          leftIcon={<AppIcon name="plus" size={16} />}
-        >
-          Add Expense
-        </Button>
+        {canEdit ? (
+          <Button
+            variant="primary"
+            size="sm"
+            className="shrink-0"
+            style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
+            onClick={() => router.push(`/trips/${tripId}/expenses/add`)}
+            leftIcon={<AppIcon name="plus" size={16} />}
+          >
+            Add Expense
+          </Button>
+        ) : null}
+        {isAdmin ? (
+          <Button
+            variant="glass"
+            size="sm"
+            className="shrink-0"
+            style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
+            onClick={() => setAddMemberModal(true)}
+            leftIcon={<AppIcon name="user-plus" size={16} />}
+          >
+            Invite
+          </Button>
+        ) : null}
         <Button
           variant="glass"
           size="sm"
           className="shrink-0"
           style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-          onClick={() => setAddMemberModal(true)}
-          leftIcon={<AppIcon name="user-plus" size={16} />}
-        >
-          Invite
-        </Button>
-        <Button
-          variant="glass"
-          size="sm"
-          className="shrink-0"
-          style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-          onClick={() => setActiveTab('Planner')}
+          onClick={() => focusTab('Planner')}
           leftIcon={<AppIcon name="calendar" size={16} />}
         >
           Itinerary
@@ -533,7 +557,11 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
           size="sm"
           className="shrink-0"
           style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-          onClick={() => setActiveTab('Overview')}
+          onClick={() =>
+            isAdmin
+              ? router.push(`/trips/${tripId}/settings#budget`)
+              : focusTab('Planner')
+          }
           leftIcon={<AppIcon name="pie-chart" size={16} />}
         >
           Budget
@@ -591,13 +619,15 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
       </div>
 
       {/* 7 Native Tabs */}
-      <ScrollableTabs
-        tabs={TABS}
-        activeKey={activeTab}
-        onChange={setActiveTab}
-        size="sm"
-        ariaLabel="Trip workspace sections"
-      />
+      <div ref={workspaceRef} className="scroll-mt-4">
+        <ScrollableTabs
+          tabs={TABS}
+          activeKey={activeTab}
+          onChange={setActiveTab}
+          size="sm"
+          ariaLabel="Trip workspace sections"
+        />
+      </div>
 
       {activeTab === 'Overview' ? (
         <div className="space-y-5">
@@ -608,6 +638,12 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               travelPlan?.budgetOverview?.total ??
               travelPlanOverview?.budgetOverview?.total
             }
+            planningProgressOverall={
+              travelPlanOverview?.planningProgress?.overall ??
+              travelPlan?.planningProgress?.overall
+            }
+            pendingSettlementsCount={pendingSettlementsCount}
+            pendingSettlementAmount={pendingSettlementAmount}
             expenses={expenses}
             members={members}
             onExpenseClick={(expense) =>
@@ -615,6 +651,9 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             }
             onAddExpense={() => router.push(`/trips/${tripId}/expenses/add`)}
             onViewAllExpenses={() => router.push(`/trips/${tripId}/expenses`)}
+            onOpenStops={() => focusTab('Stops')}
+            onOpenSettlement={() => router.push(`/settlements/${tripId}`)}
+            onOpenPlanner={() => focusTab('Planner')}
           />
 
           <GlassCard
@@ -948,10 +987,21 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                           : '—'}
                       </Typography>
                     </div>
-                    <Badge
-                      variant="neutral"
-                      label={m.role.charAt(0).toUpperCase() + m.role.slice(1)}
-                    />
+                    {(() => {
+                      const effRole = resolveMemberEffectiveRole(trip, m);
+                      return (
+                        <Badge
+                          variant={
+                            effRole === 'owner'
+                              ? 'warning'
+                              : effRole === 'admin'
+                                ? 'info'
+                                : 'neutral'
+                          }
+                          label={effRole.charAt(0).toUpperCase() + effRole.slice(1)}
+                        />
+                      );
+                    })()}
                   </div>
                 </Card>
               ))}
@@ -1476,8 +1526,13 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               label: trip.isArchived ? 'Restore' : 'Archive',
               icon: (trip.isArchived ? 'refresh-cw' : 'package') as 'refresh-cw' | 'package',
               bg: 'rgba(239, 68, 68, 0.12)',
-              color: '#dc2626',
+              color: isOwner
+                ? '#dc2626'
+                : 'var(--token-semantic-colors-text-tertiary)',
+              hint: !isOwner ? 'Owner only' : undefined,
+              disabled: !isOwner,
               onClick: () => {
+                if (!isOwner) return;
                 setMoreToolsOpen(false);
                 handleArchiveToggle();
               },

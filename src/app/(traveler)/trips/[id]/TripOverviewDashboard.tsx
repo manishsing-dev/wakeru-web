@@ -47,11 +47,17 @@ interface TripOverviewDashboardProps {
   tripId: string;
   trip: ITrip;
   plannedBudget?: number;
+  planningProgressOverall?: number;
+  pendingSettlementsCount?: number;
+  pendingSettlementAmount?: number;
   expenses: IExpense[];
   members: ITripMember[];
   onExpenseClick: (expense: IExpense) => void;
   onAddExpense: () => void;
   onViewAllExpenses: () => void;
+  onOpenStops?: () => void;
+  onOpenSettlement?: () => void;
+  onOpenPlanner?: () => void;
 }
 
 interface CategoryTotal {
@@ -106,11 +112,17 @@ export function TripOverviewDashboard({
   tripId,
   trip,
   plannedBudget,
+  planningProgressOverall,
+  pendingSettlementsCount = 0,
+  pendingSettlementAmount = 0,
   expenses,
   members,
   onExpenseClick,
   onAddExpense,
   onViewAllExpenses,
+  onOpenStops,
+  onOpenSettlement,
+  onOpenPlanner,
 }: TripOverviewDashboardProps) {
   const [activeTab, setActiveTab] = useState<OverviewTab>('budget');
   const [dateRange, setDateRange] = useState<DateRange>('all');
@@ -322,147 +334,288 @@ export function TripOverviewDashboard({
         </div>
       ) : null}
 
-      <div className="p-5 sm:p-7">
+      <div className="p-4 sm:p-5">
         {activeTab === 'budget' ? (
-          <div className="grid gap-6 lg:grid-cols-[1.2fr_0.95fr] lg:items-stretch">
-            <div className="flex min-w-0 flex-col">
-              <p
-                className="font-mono text-[10px] uppercase tracking-[0.2em]"
-                style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
-              >
-                Trip budget
-              </p>
-              <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
-                <p
-                  className="text-3xl font-extrabold tracking-tight sm:text-4xl"
-                  style={{
-                    color: 'var(--token-semantic-colors-text-primary)',
-                    fontVariantNumeric: 'var(--token-domain-typography-currency-variant)',
-                  }}
-                >
-                  {totalBudget > 0 ? formatCurrency(totalBudget, baseCurrency) : 'No limit'}
-                </p>
-                {totalBudget > 0 ? (
-                  <span
-                    className="rounded-full border px-3 py-1 font-mono text-[9px] uppercase tracking-wider"
-                    style={{
-                      color: totalSpent > totalBudget
-                        ? 'var(--token-semantic-colors-feedback-error-text)'
-                        : 'var(--token-semantic-colors-feedback-success-text)',
-                      backgroundColor: totalSpent > totalBudget
-                        ? 'var(--token-semantic-colors-feedback-error-background)'
-                        : 'var(--token-semantic-colors-feedback-success-background)',
-                      borderColor: totalSpent > totalBudget
-                        ? 'var(--token-semantic-colors-feedback-error-border)'
-                        : 'var(--token-semantic-colors-feedback-success-border)',
-                    }}
+          <div className="space-y-4">
+            <div className="grid gap-4 lg:grid-cols-[1.2fr_0.9fr] lg:items-stretch">
+              <div className="flex min-w-0 flex-col justify-between">
+                <div>
+                  <p
+                    className="font-mono text-[10px] uppercase tracking-[0.2em]"
+                    style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
                   >
-                    {totalSpent > totalBudget ? 'Over budget' : 'On track'}
-                  </span>
-                ) : null}
+                    Trip budget
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
+                    <p
+                      className="text-2xl font-extrabold tracking-tight sm:text-[28px]"
+                      style={{
+                        color: 'var(--token-semantic-colors-text-primary)',
+                        fontVariantNumeric: 'var(--token-domain-typography-currency-variant)',
+                      }}
+                    >
+                      {totalBudget > 0 ? formatCurrency(totalBudget, baseCurrency) : 'No limit'}
+                    </p>
+                    {totalBudget > 0 ? (
+                      <span
+                        className="rounded-full border px-2.5 py-0.5 font-mono text-[9px] uppercase tracking-wider"
+                        style={{
+                          color: totalSpent > totalBudget
+                            ? 'var(--token-semantic-colors-feedback-error-text)'
+                            : 'var(--token-semantic-colors-feedback-success-text)',
+                          backgroundColor: totalSpent > totalBudget
+                            ? 'var(--token-semantic-colors-feedback-error-background)'
+                            : 'var(--token-semantic-colors-feedback-success-background)',
+                          borderColor: totalSpent > totalBudget
+                            ? 'var(--token-semantic-colors-feedback-error-border)'
+                            : 'var(--token-semantic-colors-feedback-success-border)',
+                        }}
+                      >
+                        {totalSpent > totalBudget ? 'Over budget' : 'On track'}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div
+                    className="mt-2.5 h-2 overflow-hidden rounded-full border"
+                    style={{
+                      borderColor: 'var(--token-semantic-colors-border-subtle)',
+                      backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+                    }}
+                    role="progressbar"
+                    aria-label="Trip budget spent"
+                    aria-valuenow={Math.min(Math.round(budgetPercent), 100)}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${Math.min(Math.max(budgetPercent, 0), 100)}%`,
+                        background:
+                          'linear-gradient(90deg, var(--token-domain-colors-expense-category-stay), var(--token-semantic-colors-feedback-warning), var(--token-semantic-colors-feedback-success))',
+                      }}
+                    />
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
+                    <span style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                      Spent <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>{formatCurrency(totalSpent, baseCurrency)}</strong>
+                    </span>
+                    <span style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                      {totalBudget > totalSpent ? 'Remaining' : totalBudget > 0 ? 'Over by' : 'Budget'}
+                      {' '}
+                      <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
+                        {totalBudget > 0
+                          ? formatCurrency(Math.abs(totalBudget - totalSpent), baseCurrency)
+                          : 'Not set'}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <MetricTile
+                    label="Plan average"
+                    value={formatCurrency(totalSpent / tripDays, baseCurrency)}
+                    detail={`${tripDays} day${tripDays === 1 ? '' : 's'} planned`}
+                  />
+                  <MetricTile
+                    label="Top category"
+                    value={
+                      topCategory
+                        ? `${getCategoryMeta(topCategory.category).emoji} ${getCategoryLabel(topCategory.category)}`
+                        : 'No expenses'
+                    }
+                    detail={topCategory ? `${topCategoryPercent}% of spend` : 'Add an expense to begin'}
+                  />
+                  <MetricTile
+                    label="Biggest expense"
+                    value={
+                      biggestExpense
+                        ? formatCurrency(amountInBase(biggestExpense), baseCurrency)
+                        : '—'
+                    }
+                    detail={biggestExpense?.title || biggestExpense?.description || 'No expenses yet'}
+                  />
+                </div>
               </div>
 
               <div
-                className="mt-5 h-3 overflow-hidden rounded-full border"
+                className="flex min-h-[168px] min-w-0 flex-col justify-between rounded-[16px] border p-3.5 sm:p-4"
                 style={{
                   borderColor: 'var(--token-semantic-colors-border-subtle)',
-                  backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+                  backgroundColor: 'var(--token-semantic-colors-surface-background)',
                 }}
-                role="progressbar"
-                aria-label="Trip budget spent"
-                aria-valuenow={Math.min(Math.round(budgetPercent), 100)}
-                aria-valuemin={0}
-                aria-valuemax={100}
               >
-                <div
-                  className="h-full rounded-full transition-all"
-                  style={{
-                    width: `${Math.min(Math.max(budgetPercent, 0), 100)}%`,
-                    background:
-                      'linear-gradient(90deg, var(--token-domain-colors-expense-category-stay), var(--token-semantic-colors-feedback-warning), var(--token-semantic-colors-feedback-success))',
-                  }}
-                />
-              </div>
-              <div className="mt-2 flex items-center justify-between gap-2 text-xs">
-                <span style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                  Spent <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>{formatCurrency(totalSpent, baseCurrency)}</strong>
-                </span>
-                <span style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                  {totalBudget > totalSpent ? 'Remaining' : totalBudget > 0 ? 'Over by' : 'Budget'}
-                  {' '}
-                  <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
-                    {totalBudget > 0
-                      ? formatCurrency(Math.abs(totalBudget - totalSpent), baseCurrency)
-                      : 'Not set'}
-                  </strong>
-                </span>
-              </div>
-
-              <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <MetricTile
-                  label="Plan average"
-                  value={formatCurrency(totalSpent / tripDays, baseCurrency)}
-                  detail={`${tripDays} day${tripDays === 1 ? '' : 's'} planned`}
-                />
-                <MetricTile
-                  label="Top category"
-                  value={
-                    topCategory
-                      ? `${getCategoryMeta(topCategory.category).emoji} ${getCategoryLabel(topCategory.category)}`
-                      : 'No expenses'
-                  }
-                  detail={topCategory ? `${topCategoryPercent}% of spend` : 'Add an expense to begin'}
-                />
-                <MetricTile
-                  label="Biggest expense"
-                  value={
-                    biggestExpense
-                      ? formatCurrency(amountInBase(biggestExpense), baseCurrency)
-                      : '—'
-                  }
-                  detail={biggestExpense?.title || biggestExpense?.description || 'No expenses yet'}
-                />
+                <div className="flex items-center justify-between gap-2">
+                  <p
+                    className="font-mono text-[10px] uppercase tracking-[0.18em]"
+                    style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+                  >
+                    Daily spend · {dateRange === 'all' ? 'All trip' : 'Last 3 days'}
+                  </p>
+                  <AppIcon
+                    name="bar-chart-2"
+                    size={14}
+                    color="var(--token-semantic-colors-text-tertiary)"
+                  />
+                </div>
+                <div className="mt-2 flex flex-1 items-end">
+                  {dailyTrend.length > 0 ? (
+                    <SimpleBarChart
+                      data={dailyTrend.map((item) => ({
+                        ...item,
+                        color: 'var(--token-domain-colors-expense-category-stay)',
+                      }))}
+                      maxValue={maxDailySpend}
+                      height={116}
+                      showValues={false}
+                      caption="Daily trip expenses"
+                    />
+                  ) : (
+                    <p
+                      className="w-full py-6 text-center text-xs"
+                      style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
+                    >
+                      Daily spend will appear after expenses are added.
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
 
+            {/* Compact Overview Summary Strip (Stops · Settlements/Readiness · Latest Expenses) */}
             <div
-              className="flex min-h-[220px] min-w-0 flex-col rounded-[20px] border p-4 sm:p-5"
-              style={{
-                borderColor: 'var(--token-semantic-colors-border-subtle)',
-                backgroundColor: 'var(--token-semantic-colors-surface-background)',
-              }}
+              className="grid grid-cols-1 gap-3 border-t pt-3.5 md:grid-cols-3"
+              style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
             >
-              <div className="flex items-center justify-between gap-2">
-                <p
-                  className="font-mono text-[10px] uppercase tracking-[0.18em]"
-                  style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
-                >
-                  Daily spend · {dateRange === 'all' ? 'All trip' : 'Last 3 days'}
-                </p>
-                <AppIcon
-                  name="bar-chart-2"
-                  size={15}
-                  color="var(--token-semantic-colors-text-tertiary)"
-                />
-              </div>
-              <div className="mt-4 flex flex-1 items-end">
-                {dailyTrend.length > 0 ? (
-                  <SimpleBarChart
-                    data={dailyTrend.map((item) => ({
-                      ...item,
-                      color: 'var(--token-domain-colors-expense-category-stay)',
-                    }))}
-                    maxValue={maxDailySpend}
-                    height={170}
-                    showValues={false}
-                    caption="Daily trip expenses"
-                  />
-                ) : (
-                  <p
-                    className="w-full py-10 text-center text-sm"
+              <div
+                className="rounded-xl border p-3 flex flex-col justify-between gap-2"
+                style={{
+                  borderColor: 'var(--token-semantic-colors-border-subtle)',
+                  backgroundColor: 'var(--token-semantic-colors-surface-background)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="font-mono text-[10px] uppercase tracking-[0.15em]"
                     style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
                   >
-                    Daily spend will appear after expenses are added.
+                    Route &amp; Crew
+                  </span>
+                  {onOpenStops ? (
+                    <button
+                      type="button"
+                      onClick={onOpenStops}
+                      className="text-[11px] font-semibold cursor-pointer"
+                      style={{ color: 'var(--token-semantic-colors-interaction-primary-default)' }}
+                    >
+                      Manage stops →
+                    </button>
+                  ) : null}
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-sm font-bold" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
+                    {trip.stops?.length ?? trip.stopCount ?? 0} stop{(trip.stops?.length ?? trip.stopCount ?? 0) === 1 ? '' : 's'}
+                  </span>
+                  <span className="text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                    {members.filter((m) => m.isActive !== false).length} member{members.filter((m) => m.isActive !== false).length === 1 ? '' : 's'} · {baseCurrency}
+                  </span>
+                </div>
+              </div>
+
+              <div
+                className="rounded-xl border p-3 flex flex-col justify-between gap-2"
+                style={{
+                  borderColor: 'var(--token-semantic-colors-border-subtle)',
+                  backgroundColor: 'var(--token-semantic-colors-surface-background)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="font-mono text-[10px] uppercase tracking-[0.15em]"
+                    style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
+                  >
+                    Settlement &amp; Plan
+                  </span>
+                  {onOpenSettlement ? (
+                    <button
+                      type="button"
+                      onClick={onOpenSettlement}
+                      className="text-[11px] font-semibold cursor-pointer"
+                      style={{ color: 'var(--token-semantic-colors-interaction-primary-default)' }}
+                    >
+                      Settle up →
+                    </button>
+                  ) : onOpenPlanner ? (
+                    <button
+                      type="button"
+                      onClick={onOpenPlanner}
+                      className="text-[11px] font-semibold cursor-pointer"
+                      style={{ color: 'var(--token-semantic-colors-interaction-primary-default)' }}
+                    >
+                      Planner →
+                    </button>
+                  ) : null}
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-sm font-bold tabular-nums" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
+                    {pendingSettlementsCount > 0
+                      ? `${pendingSettlementsCount} open · ${formatCurrency(pendingSettlementAmount, baseCurrency)}`
+                      : 'All settled'}
+                  </span>
+                  {typeof planningProgressOverall === 'number' ? (
+                    <span className="text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                      {Math.round(planningProgressOverall)}% ready
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <div
+                className="rounded-xl border p-3 flex flex-col justify-between gap-1.5"
+                style={{
+                  borderColor: 'var(--token-semantic-colors-border-subtle)',
+                  backgroundColor: 'var(--token-semantic-colors-surface-background)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="font-mono text-[10px] uppercase tracking-[0.15em]"
+                    style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
+                  >
+                    Recent Expenses ({visibleExpenses.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onViewAllExpenses}
+                    className="text-[11px] font-semibold cursor-pointer"
+                    style={{ color: 'var(--token-semantic-colors-interaction-primary-default)' }}
+                  >
+                    View all →
+                  </button>
+                </div>
+                {visibleExpenses.length > 0 ? (
+                  <div className="space-y-1">
+                    {visibleExpenses.slice(0, 2).map((exp) => (
+                      <button
+                        key={exp._id}
+                        type="button"
+                        onClick={() => onExpenseClick(exp)}
+                        className="flex w-full items-center justify-between gap-2 text-left text-xs hover:opacity-80 cursor-pointer"
+                      >
+                        <span className="truncate font-medium" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
+                          {exp.title || exp.description || 'Expense'}
+                        </span>
+                        <span className="shrink-0 font-bold tabular-nums" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                          {formatCurrency(amountInBase(exp), baseCurrency)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
+                    No expenses recorded yet.
                   </p>
                 )}
               </div>
