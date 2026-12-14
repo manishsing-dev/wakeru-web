@@ -65,7 +65,12 @@ export function TripExpenseTimeline({
           category: expense.category,
           categoryLabel,
           payerLabel: payerName,
-          splitCount: Array.isArray(expense.splits) ? expense.splits.length : undefined,
+          splitCount:
+            typeof expense.splitCount === 'number'
+              ? expense.splitCount
+              : Array.isArray(expense.splits)
+                ? expense.splits.length
+                : undefined,
           detail: `${payerName} · ${categoryLabel}`,
           statusLabel: expense.isSettled ? 'Settled' : 'Unsettled',
           statusVariant: (expense.isSettled ? 'success' : 'warning') as 'success' | 'warning',

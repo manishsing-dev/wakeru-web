@@ -161,17 +161,94 @@ export function NotificationsClient() {
   const unreadCount = data?.unreadCount ?? 0;
 
   const isActionableItem = (item: NotificationItem): boolean => {
+    if (item.isActionable === false) return false;
     const buttons = item.actionButtons;
-    return (
-      [
-        'TRIP_INVITATION',
-        'TRIP_JOIN_REQUEST',
-        'FRIEND_REQUEST',
-        'TRIP_FRIEND_INVITE',
-        'TRIP_INVITE',
-      ].includes(item.type) ||
-      Boolean(Array.isArray(buttons) && buttons.length > 0)
+    const hasButtons = Boolean(Array.isArray(buttons) && buttons.length > 0);
+    const actionableTypes = [
+      'TRIP_INVITATION',
+      'TRIP_JOIN_REQUEST',
+      'FRIEND_REQUEST',
+      'TRIP_FRIEND_INVITE',
+      'TRIP_INVITE',
+      'SETTLEMENT_REQUEST',
+    ];
+    if (item.isActionable === true) {
+      return hasButtons || actionableTypes.includes(item.type);
+    }
+    if (item.isRead) return false;
+    return hasButtons || actionableTypes.includes(item.type);
+  };
+
+  const resolveNotificationLocally = (
+    notificationId: string,
+    shouldMarkRead: boolean,
+  ) => {
+    let wasUnread = false;
+    queryClient.setQueriesData(
+      { queryKey: ['notifications', 'list'] },
+      (old: unknown) => {
+        if (!old || typeof old !== 'object') return old;
+        const patchList = (list: NotificationItem[]) =>
+          list.map((n) => {
+            if (n._id === notificationId || n.id === notificationId) {
+              if (!n.isRead) wasUnread = true;
+              return {
+                ...n,
+                isRead: true,
+                read: true,
+                isActionable: false,
+                actionButtons: [],
+              };
+            }
+            return n;
+          });
+        if (Array.isArray(old)) return patchList(old as NotificationItem[]);
+        if (
+          'notifications' in old &&
+          Array.isArray((old as { notifications?: NotificationItem[] }).notifications)
+        ) {
+          const typed = old as { notifications: NotificationItem[]; unreadCount?: number };
+          const patched = patchList(typed.notifications);
+          return {
+            ...typed,
+            notifications: patched,
+            ...(wasUnread && typeof typed.unreadCount === 'number'
+              ? { unreadCount: Math.max(0, typed.unreadCount - 1) }
+              : {}),
+          };
+        }
+        return old;
+      },
     );
+
+    if (wasUnread) {
+      queryClient.setQueryData(
+        queryKeys.notifications.unreadCount,
+        (prev: unknown) => {
+          const count =
+            typeof prev === 'number'
+              ? prev
+              : typeof prev === 'object' && prev !== null && 'unreadCount' in prev
+                ? Number((prev as { unreadCount?: number }).unreadCount ?? 1)
+                : 1;
+          return Math.max(0, count - 1);
+        },
+      );
+    }
+
+    if (shouldMarkRead) markAsRead(notificationId);
+    void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    void queryClient.invalidateQueries({ queryKey: ['friends'] });
+    void queryClient.invalidateQueries({ queryKey: ['settlements'] });
+    void queryClient.invalidateQueries({ queryKey: ['ledger'] });
+    void queryClient.invalidateQueries({ queryKey: ['trips'] });
+  };
+
+  const isAlreadyHandledError = (err: unknown): boolean => {
+    const status = (err as { response?: { status?: number }; status?: number })?.response?.status
+      ?? (err as { status?: number })?.status;
+    return status === 400 || status === 404 || status === 409;
   };
 
   const actionableCount = useMemo(
@@ -228,7 +305,9 @@ export function NotificationsClient() {
     const tripId = payload.tripId;
     const transactionId =
       payload.transactionId ||
-      (action === 'confirm_payment' || action === 'mark_paid'
+      (action === 'confirm_payment' ||
+      action === 'reject_payment' ||
+      action === 'mark_paid'
         ? buttonValue
         : undefined);
     const inviterUid =
@@ -270,14 +349,38 @@ export function NotificationsClient() {
       return;
     }
 
-    if (
-      normalizedAction === 'open_upi' ||
-      normalizedAction === 'view_settlement' ||
-      normalizedAction === 'reject_payment'
-    ) {
+    if (normalizedAction === 'open_upi' || normalizedAction === 'view_settlement') {
       if (!item.isRead) markAsRead(item._id);
       done();
       router.push(tripId ? `/settlements/${tripId}` : '/settlements');
+      return;
+    }
+
+    if (normalizedAction === 'reject_payment') {
+      if (!tripId || !transactionId) {
+        if (!item.isRead) markAsRead(item._id);
+        done();
+        router.push(tripId ? `/settlements/${tripId}` : '/settlements');
+        return;
+      }
+      try {
+        await settlementsApi.rejectPayment(
+          tripId,
+          transactionId,
+          'Payment not received',
+        );
+        resolveNotificationLocally(item._id, !item.isRead);
+        showToast.info('Payment Rejected', 'Payer notified to retry transfer.');
+      } catch (err) {
+        if (isAlreadyHandledError(err)) {
+          resolveNotificationLocally(item._id, !item.isRead);
+          showToast.info('Already Updated', 'This payment has already been processed.');
+        } else {
+          showToast.fromError(err, 'Reject Failed');
+        }
+      } finally {
+        done();
+      }
       return;
     }
 
@@ -289,14 +392,16 @@ export function NotificationsClient() {
       }
       try {
         await settlementsApi.confirmTransaction(tripId, transactionId);
-        if (!item.isRead) markAsRead(item._id);
-        void queryClient.invalidateQueries({ queryKey: ['settlements'] });
-        void queryClient.invalidateQueries({ queryKey: ['ledger'] });
-        void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        resolveNotificationLocally(item._id, !item.isRead);
         void queryClient.invalidateQueries({ queryKey: queryKeys.trips.detail(tripId) });
         showToast.success('Payment Confirmed', 'Transfer confirmed and settled.');
       } catch (err) {
-        showToast.fromError(err, 'Confirmation Failed');
+        if (isAlreadyHandledError(err)) {
+          resolveNotificationLocally(item._id, !item.isRead);
+          showToast.info('Already Updated', 'This payment has already been confirmed.');
+        } else {
+          showToast.fromError(err, 'Confirmation Failed');
+        }
       } finally {
         done();
       }
@@ -311,12 +416,12 @@ export function NotificationsClient() {
       }
       try {
         await settlementsApi.settleSingle(tripId, transactionId);
-        if (!item.isRead) markAsRead(item._id);
-        void queryClient.invalidateQueries({ queryKey: ['settlements'] });
-        void queryClient.invalidateQueries({ queryKey: ['ledger'] });
-        void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        resolveNotificationLocally(item._id, !item.isRead);
         showToast.success('Payment Marked Sent', 'Recipient notified to confirm.');
       } catch (err) {
+        if (isAlreadyHandledError(err)) {
+          resolveNotificationLocally(item._id, !item.isRead);
+        }
         showToast.fromError(err, 'Action Failed');
       } finally {
         done();
@@ -326,6 +431,7 @@ export function NotificationsClient() {
 
     if (item.type === 'FRIEND_REQUEST') {
       if (!requestId) {
+        resolveNotificationLocally(item._id, !item.isRead);
         showToast.warning('Notice', 'Request ID is missing.');
         done();
         return;
@@ -333,11 +439,13 @@ export function NotificationsClient() {
       if (isAccept) {
         acceptFriendRequest(requestId, {
           onSuccess: () => {
-            if (!item.isRead) markAsRead(item._id);
-            void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+            resolveNotificationLocally(item._id, !item.isRead);
             done();
           },
           onError: (err) => {
+            if (isAlreadyHandledError(err)) {
+              resolveNotificationLocally(item._id, !item.isRead);
+            }
             showToast.fromError(err, 'Failed to accept friend request');
             done();
           },
@@ -345,11 +453,13 @@ export function NotificationsClient() {
       } else if (isDecline) {
         declineFriendRequest(requestId, {
           onSuccess: () => {
-            if (!item.isRead) markAsRead(item._id);
-            void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+            resolveNotificationLocally(item._id, !item.isRead);
             done();
           },
           onError: (err) => {
+            if (isAlreadyHandledError(err)) {
+              resolveNotificationLocally(item._id, !item.isRead);
+            }
             showToast.fromError(err, 'Failed to decline friend request');
             done();
           },
@@ -378,9 +488,11 @@ export function NotificationsClient() {
           await joinRequestsApi.reject(tripId, requestId);
           showToast.info('Declined', 'Join request declined.');
         }
-        if (!item.isRead) markAsRead(item._id);
-        void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        resolveNotificationLocally(item._id, !item.isRead);
       } catch (err) {
+        if (isAlreadyHandledError(err)) {
+          resolveNotificationLocally(item._id, !item.isRead);
+        }
         showToast.fromError(err, 'Action Failed');
       } finally {
         done();
@@ -412,13 +524,13 @@ export function NotificationsClient() {
           response: responseChoice,
           inviterUid,
         });
-        if (!item.isRead) markAsRead(item._id);
-        void queryClient.invalidateQueries({ queryKey: ['friends'] });
-        void queryClient.invalidateQueries({ queryKey: ['notifications'] });
-        void queryClient.invalidateQueries({ queryKey: ['trips'] });
+        resolveNotificationLocally(item._id, !item.isRead);
         void queryClient.invalidateQueries({ queryKey: ['joinRequests'] });
         showToast.success('Response Saved', `Marked as ${responseChoice}.`);
       } catch (err) {
+        if (isAlreadyHandledError(err)) {
+          resolveNotificationLocally(item._id, !item.isRead);
+        }
         showToast.fromError(err, 'Could not respond to trip invite');
       } finally {
         done();
@@ -430,6 +542,7 @@ export function NotificationsClient() {
       const targetInvitationId =
         invitationId || (tripId ? await resolveInvitationId(tripId) : null);
       if (!targetInvitationId) {
+        resolveNotificationLocally(item._id, !item.isRead);
         done();
         router.push('/invitations');
         return;
@@ -437,10 +550,13 @@ export function NotificationsClient() {
       if (isAccept) {
         acceptInvitation(targetInvitationId, {
           onSuccess: () => {
-            if (!item.isRead) markAsRead(item._id);
+            resolveNotificationLocally(item._id, !item.isRead);
             done();
           },
           onError: (err) => {
+            if (isAlreadyHandledError(err)) {
+              resolveNotificationLocally(item._id, !item.isRead);
+            }
             showToast.fromError(err, 'Accept Failed');
             done();
           },
@@ -448,10 +564,13 @@ export function NotificationsClient() {
       } else if (isDecline) {
         declineInvitation(targetInvitationId, {
           onSuccess: () => {
-            if (!item.isRead) markAsRead(item._id);
+            resolveNotificationLocally(item._id, !item.isRead);
             done();
           },
           onError: (err) => {
+            if (isAlreadyHandledError(err)) {
+              resolveNotificationLocally(item._id, !item.isRead);
+            }
             showToast.fromError(err, 'Decline Failed');
             done();
           },
@@ -747,7 +866,9 @@ export function NotificationsClient() {
                   </div>
                 </div>
 
-                {Array.isArray(customButtons) && customButtons.length > 0 ? (
+                {isActionableItem(item) &&
+                Array.isArray(customButtons) &&
+                customButtons.length > 0 ? (
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     {customButtons.map((btn, idx) => (
                       <Button

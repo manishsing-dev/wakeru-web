@@ -25,9 +25,11 @@ function invalidateTripSettlementQueries(
   void queryClient.invalidateQueries({
     queryKey: queryKeys.settlements.mine,
   });
+  void queryClient.invalidateQueries({ queryKey: ['settlements'] });
   void queryClient.invalidateQueries({ queryKey: ['ledger'] });
   void queryClient.invalidateQueries({ queryKey: ['notifications'] });
   void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  void queryClient.invalidateQueries({ queryKey: ['friends'] });
 
   if (includeExpenseSync) {
     void queryClient.invalidateQueries({
@@ -42,14 +44,17 @@ function invalidateTripSettlementQueries(
   }
 }
 
-export function useSettlement(tripId: string) {
+export function useSettlement(
+  tripId: string,
+  options?: { enabled?: boolean },
+) {
   return useQuery({
     queryKey: queryKeys.settlements.detail(tripId),
     queryFn: async () => {
       const response = await settlementsApi.getSettlement(tripId);
       return response.data;
     },
-    enabled: Boolean(tripId),
+    enabled: Boolean(tripId) && (options?.enabled ?? true),
     staleTime: Infinity,
   });
 }

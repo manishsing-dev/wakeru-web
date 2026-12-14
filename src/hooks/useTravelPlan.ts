@@ -58,15 +58,49 @@ function syncPlanQueries(
   }
 }
 
-export function useTravelPlan(tripId: string) {
+export function useTravelPlan(
+  tripId: string,
+  options?: { enabled?: boolean; sections?: string },
+) {
+  const sections = options?.sections;
   return useQuery({
-    queryKey: planKey(tripId),
+    queryKey: sections ? [...planKey(tripId), sections] : planKey(tripId),
     queryFn: async (): Promise<ITravelPlan> => {
-      const response = await tripsApi.getTravelPlan(tripId);
+      const response = await tripsApi.getTravelPlan(
+        tripId,
+        sections ? { sections } : undefined,
+      );
       const unwrapped = unwrapTravelPlanPayload(response.data);
       return unwrapped ?? (response.data as ITravelPlan);
     },
-    enabled: Boolean(tripId),
+    enabled: Boolean(tripId) && (options?.enabled ?? true),
+    staleTime: 30_000,
+  });
+}
+
+export function useTravelPlanOverview(
+  tripId: string,
+  options?: { enabled?: boolean },
+) {
+  return useTravelPlan(tripId, {
+    enabled: options?.enabled,
+    sections: 'overview,budget',
+  });
+}
+
+export function useTravelPlanSection(
+  tripId: string,
+  section: string,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: [...planKey(tripId), 'section', section],
+    queryFn: async (): Promise<ITravelPlan> => {
+      const response = await tripsApi.getTravelPlanSection(tripId, section);
+      const unwrapped = unwrapTravelPlanPayload(response.data);
+      return unwrapped ?? (response.data as ITravelPlan);
+    },
+    enabled: Boolean(tripId && section) && (options?.enabled ?? true),
     staleTime: 30_000,
   });
 }

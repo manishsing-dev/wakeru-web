@@ -334,7 +334,11 @@ export function ReceiptsClient({ initialTripId }: { initialTripId?: string }) {
                         : receipt.createdAt
                           ? `Uploaded ${formatShortDate(receipt.createdAt)}`
                           : 'Pending scan'}{' '}
-                      · {(receipt.ocrData?.extractedItems ?? []).length} line items
+                      ·{' '}
+                      {receipt.lineItemCount ??
+                        receipt.ocrData?.lineItemCount ??
+                        (receipt.ocrData?.extractedItems ?? []).length}{' '}
+                      line items
                     </p>
                   </div>
                   {typeof total === 'number' ? (

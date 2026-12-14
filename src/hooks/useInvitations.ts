@@ -80,6 +80,9 @@ export function useAcceptInvitation() {
       void queryClient.invalidateQueries({ queryKey: ['invitations'] });
       void queryClient.invalidateQueries({ queryKey: ['trips'] });
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['ledger'] });
+      void queryClient.invalidateQueries({ queryKey: ['settlements'] });
     },
     onError: (error) => {
       showToast.fromError(error, 'Failed to Accept Invitation');
@@ -100,6 +103,7 @@ export function useDeclineInvitation() {
       showToast.info('Invitation Declined');
       void queryClient.invalidateQueries({ queryKey: ['invitations'] });
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
     onError: (error) => {
       showToast.fromError(error, 'Failed to Decline Invitation');

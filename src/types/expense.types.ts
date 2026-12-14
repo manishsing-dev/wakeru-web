@@ -82,7 +82,16 @@ export interface IExpense {
   payers?: IPayer[];
   splitMethod?: SplitMethod;
   splitType?: SplitType;
-  splits: ISplit[];
+  splits?: ISplit[];
+  splitCount?: number;
+  commentCount?: number;
+  attachmentCount?: number;
+  youArePayer?: boolean;
+  yourShare?: {
+    amountLocal: number;
+    amountBase: number;
+    isPaid: boolean;
+  } | null;
   lineItems?: IExpenseLineItem[];
   comments?: IExpenseComment[];
   isSettled?: boolean;

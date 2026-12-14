@@ -37,6 +37,7 @@ export interface ReceiptOcrData {
   taxAmount?: number;
   currency?: string;
   paymentMethod?: string;
+  lineItemCount?: number;
   error?: string;
 }
 
@@ -49,6 +50,7 @@ export interface ReceiptItem {
   expenseId?: string;
   image?: ReceiptImage;
   ocrData?: ReceiptOcrData;
+  lineItemCount?: number;
   status: ReceiptStatus;
   createdAt?: string;
   updatedAt?: string;
@@ -93,13 +95,14 @@ export const receiptsApi = {
     limit?: number;
     tripId?: string;
     status?: string;
+    view?: 'summary' | 'full';
   }): Promise<ApiResponse<{ receipts: ReceiptItem[]; pagination?: Record<string, unknown> }>> => {
     return apiClient.get('/receipts', { params });
   },
 
   getTripReceipts: async (
     tripId: string,
-    params?: { page?: number; limit?: number },
+    params?: { page?: number; limit?: number; view?: 'summary' | 'full' },
   ): Promise<ApiResponse<{ receipts: ReceiptItem[]; pagination?: Record<string, unknown> }>> => {
     return apiClient.get(`/receipts/trip/${tripId}`, { params });
   },

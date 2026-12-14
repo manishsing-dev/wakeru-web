@@ -106,8 +106,12 @@ export interface CommunityBlueprint {
   cloneCount: number;
   saveCount: number;
   hasWakeruVendors: boolean;
-  days: BlueprintDay[];
-  budgetBenchmarks: BlueprintBudgetBenchmark[];
+  days?: BlueprintDay[];
+  budgetBenchmarks?: BlueprintBudgetBenchmark[];
+  dayCount?: number;
+  stopCount?: number;
+  partnerCount?: number;
+  budgetBenchmarkCount?: number;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -123,6 +127,7 @@ export interface CommunityFeedFilters {
   sort?: 'popular' | 'newest' | 'budget_asc' | 'budget_desc';
   page?: number;
   limit?: number;
+  view?: 'summary' | 'full';
 }
 
 export interface PublishBlueprintInput {

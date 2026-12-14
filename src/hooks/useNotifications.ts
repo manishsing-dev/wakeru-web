@@ -98,32 +98,38 @@ export function useMarkAsRead() {
         queryKeys.notifications.all(),
       );
 
+      let wasUnread = false;
+
       queryClient.setQueriesData(
         { queryKey: ['notifications', 'list'] },
         (old: unknown) =>
           patchNotificationListCache(old, (list) =>
-            list.map((n) =>
-              n._id === notificationId || n.id === notificationId
-                ? { ...n, isRead: true, read: true }
-                : n,
-            ),
+            list.map((n) => {
+              if (n._id === notificationId || n.id === notificationId) {
+                if (!n.isRead) wasUnread = true;
+                return { ...n, isRead: true, read: true };
+              }
+              return n;
+            }),
           ),
       );
 
-      queryClient.setQueryData(
-        queryKeys.notifications.unreadCount,
-        (prev: unknown) => {
-          const count =
-            typeof prev === 'number'
-              ? prev
-              : typeof prev === 'object' &&
-                  prev !== null &&
-                  'unreadCount' in prev
-                ? Number((prev as { unreadCount?: number }).unreadCount ?? 1)
-                : 1;
-          return Math.max(0, count - 1);
-        },
-      );
+      if (wasUnread) {
+        queryClient.setQueryData(
+          queryKeys.notifications.unreadCount,
+          (prev: unknown) => {
+            const count =
+              typeof prev === 'number'
+                ? prev
+                : typeof prev === 'object' &&
+                    prev !== null &&
+                    'unreadCount' in prev
+                  ? Number((prev as { unreadCount?: number }).unreadCount ?? 1)
+                  : 1;
+            return Math.max(0, count - 1);
+          },
+        );
+      }
 
       return { previousData };
     },

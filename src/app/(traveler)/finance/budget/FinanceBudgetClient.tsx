@@ -6,7 +6,7 @@ import {
   useBudget,
   useBudgetCategories,
   useDeleteBudget,
-  useFinanceDashboard,
+  useFinanceBudgetSummary,
   useSetBudget,
   useUpdateBudgetEntry,
 } from '@/hooks/useFinance';
@@ -428,7 +428,7 @@ export function FinanceBudgetClient() {
     new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
   );
 
-  const { data: dashboardData, isLoading, isError, refetch } = useFinanceDashboard({
+  const { data: dashboardData, isLoading, isError, refetch } = useFinanceBudgetSummary({
     month: monthKey,
   });
   const { data: currentBudget, refetch: refetchBudget } = useBudget({ month: monthKey });

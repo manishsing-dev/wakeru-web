@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useDashboard } from '@/hooks/useDashboard';
-import { useInfiniteMyExpenses } from '@/hooks/useExpenses';
+import { useExpense, useInfiniteMyExpenses } from '@/hooks/useExpenses';
 import { formatCurrency, formatDate } from '@/lib/formatters';
 import { getExpenseSplitPresentation } from '@/lib/money';
 import { TripExpenseTimeline } from '../trips/[id]/TripExpenseTimeline';
@@ -297,6 +297,8 @@ export function ExpensesTabClient() {
   };
 
   const selectedId = selectedExpense?._id || selectedExpense?.id || '';
+  const { data: fullSelectedExpense, isLoading: isDetailLoading } = useExpense(selectedId);
+  const detailExpense = fullSelectedExpense ?? selectedExpense;
 
   const summaryCards: Array<{
     key: ExpenseFilterType;
@@ -714,8 +716,8 @@ export function ExpensesTabClient() {
       <Modal
         isOpen={Boolean(selectedExpense)}
         onClose={() => setSelectedExpense(null)}
-        title={selectedExpense?.title || selectedExpense?.description || 'Expense Details'}
-        description={selectedExpense ? getTripLabel(selectedExpense) : undefined}
+        title={detailExpense?.title || detailExpense?.description || 'Expense Details'}
+        description={detailExpense ? getTripLabel(detailExpense) : undefined}
         size="md"
         footer={
           <div className="flex justify-end gap-2">
@@ -738,7 +740,7 @@ export function ExpensesTabClient() {
           </div>
         }
       >
-        {selectedExpense ? (
+        {detailExpense ? (
           <div className="space-y-4">
             {/* Total & Settlement Banner */}
             <div
@@ -761,16 +763,16 @@ export function ExpensesTabClient() {
                   }}
                 >
                   {formatCurrency(
-                    selectedExpense.amountLocal ?? selectedExpense.amount,
-                    selectedExpense.localCurrency || selectedExpense.currency || baseCurrency,
+                    detailExpense.amountLocal ?? detailExpense.amount,
+                    detailExpense.localCurrency || detailExpense.currency || baseCurrency,
                   )}
                 </p>
               </div>
               <Badge
-                variant={selectedExpense.isSettled ? 'success' : 'warning'}
+                variant={detailExpense.isSettled ? 'success' : 'warning'}
                 size="sm"
               >
-                {selectedExpense.isSettled ? 'SETTLED' : 'UNSETTLED'}
+                {detailExpense.isSettled ? 'SETTLED' : 'UNSETTLED'}
               </Badge>
             </div>
 
@@ -794,7 +796,7 @@ export function ExpensesTabClient() {
                   className="mt-0.5 block truncate font-bold"
                   style={{ color: 'var(--token-semantic-colors-text-primary)' }}
                 >
-                  {getPayerName(selectedExpense) || 'Member'}
+                  {getPayerName(detailExpense) || 'Member'}
                 </span>
               </div>
 
@@ -816,11 +818,11 @@ export function ExpensesTabClient() {
                   className="mt-0.5 block font-bold tabular-nums"
                   style={{ color: 'var(--token-semantic-colors-text-primary)' }}
                 >
-                  {selectedExpense.date ? formatDate(selectedExpense.date) : '—'}
+                  {detailExpense.date ? formatDate(detailExpense.date) : '—'}
                 </span>
               </div>
 
-              {selectedExpense.category ? (
+              {detailExpense.category ? (
                 <div
                   className="border p-3"
                   style={{
@@ -839,12 +841,12 @@ export function ExpensesTabClient() {
                     className="mt-0.5 block font-bold"
                     style={{ color: 'var(--token-semantic-colors-text-primary)' }}
                   >
-                    {formatCategoryName(selectedExpense.category)}
+                    {formatCategoryName(detailExpense.category)}
                   </span>
                 </div>
               ) : null}
 
-              {getTripLabel(selectedExpense) ? (
+              {getTripLabel(detailExpense) ? (
                 <div
                   className="border p-3"
                   style={{
@@ -863,13 +865,20 @@ export function ExpensesTabClient() {
                     className="mt-0.5 block truncate font-bold"
                     style={{ color: 'var(--token-semantic-colors-text-primary)' }}
                   >
-                    {getTripLabel(selectedExpense)}
+                    {getTripLabel(detailExpense)}
                   </span>
                 </div>
               ) : null}
             </div>
 
-            {selectedExpense.notes ? (
+            {isDetailLoading && !fullSelectedExpense ? (
+              <div className="space-y-2 py-2">
+                <div className="h-3 w-32 animate-pulse rounded bg-[var(--token-semantic-colors-surface-sunken)]" />
+                <div className="h-12 w-full animate-pulse rounded bg-[var(--token-semantic-colors-surface-sunken)]" />
+              </div>
+            ) : null}
+
+            {detailExpense.notes ? (
               <div
                 className="border p-3 text-xs leading-relaxed"
                 style={{
@@ -882,15 +891,15 @@ export function ExpensesTabClient() {
                 <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
                   Notes:
                 </strong>{' '}
-                {selectedExpense.notes}
+                {detailExpense.notes}
               </div>
             ) : null}
 
-            {Array.isArray(selectedExpense.splits) &&
-            selectedExpense.splits.length > 0 ? (
+            {Array.isArray(detailExpense.splits) &&
+            detailExpense.splits.length > 0 ? (
               <div className="space-y-2">
                 <Typography variant="overline" weight="bold" color="textTertiary">
-                  SPLIT BREAKDOWN ({selectedExpense.splits.length})
+                  SPLIT BREAKDOWN ({detailExpense.splits.length})
                 </Typography>
                 <div
                   className="overflow-hidden border"
@@ -900,7 +909,7 @@ export function ExpensesTabClient() {
                     backgroundColor: 'var(--token-semantic-colors-surface-raised)',
                   }}
                 >
-                  {selectedExpense.splits.map((s, idx) => {
+                  {detailExpense.splits.map((s, idx) => {
                     const presentation = getExpenseSplitPresentation(s, idx);
                     return (
                       <div
@@ -930,8 +939,8 @@ export function ExpensesTabClient() {
                         >
                           {formatCurrency(
                             presentation.amount,
-                            selectedExpense.localCurrency ||
-                              selectedExpense.currency ||
+                            detailExpense.localCurrency ||
+                              detailExpense.currency ||
                               baseCurrency,
                           )}
                         </span>

@@ -18,6 +18,8 @@ export interface TripsQueryParams {
   status?: string;
   search?: string;
   archived?: boolean;
+  view?: 'summary' | 'full';
+  includeStats?: 'true' | 'false';
   [key: string]: string | number | boolean | undefined;
 }
 
@@ -52,7 +54,7 @@ export const tripsApi = {
         page: number;
         limit: number;
       };
-      stats: {
+      stats?: {
         activeTripsCount: number;
         totalSpentBase: number;
         totalCountries: number;
@@ -241,8 +243,22 @@ export const tripsApi = {
 
   getTravelPlan: async (
     tripId: string,
+    params?: { sections?: string },
   ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
-    return apiClient.get(`/trips/${tripId}/plan`);
+    return apiClient.get(`/trips/${tripId}/plan`, { params });
+  },
+
+  getTravelPlanSection: async (
+    tripId: string,
+    section: string,
+  ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
+    return apiClient.get(`/trips/${tripId}/plan/section/${section}`);
+  },
+
+  getTravelPlanOverview: async (
+    tripId: string,
+  ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
+    return apiClient.get(`/trips/${tripId}/plan/overview`);
   },
 
   updateTravelPlan: async (

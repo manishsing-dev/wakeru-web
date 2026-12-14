@@ -57,6 +57,7 @@ export function useMyTrips(filters?: {
         ...filters,
         page: pageParam,
         limit: 10,
+        includeStats: pageParam === 1 ? 'true' : 'false',
       };
       const response = await tripsApi.getMyTrips(params);
       return (
@@ -89,7 +90,10 @@ export function useLatestTrip() {
     queryKey: queryKeys.trips.latest,
     enabled: isInitialized && isAuthenticated,
     queryFn: async () => {
-      const response = await tripsApi.getMyTrips({ limit: 1 });
+      const response = await tripsApi.getMyTrips({
+        limit: 1,
+        includeStats: 'false',
+      });
       return response.data?.trips?.[0] || null;
     },
     staleTime: Infinity,
@@ -134,14 +138,17 @@ export function useTripStory(tripId: string) {
   });
 }
 
-export function useTripMembers(tripId: string) {
+export function useTripMembers(
+  tripId: string,
+  options?: { enabled?: boolean },
+) {
   return useQuery({
     queryKey: queryKeys.trips.members(tripId),
     queryFn: async () => {
       const response = await tripsApi.getMembers(tripId);
       return response.data;
     },
-    enabled: Boolean(tripId),
+    enabled: Boolean(tripId) && (options?.enabled ?? true),
     staleTime: 60_000,
   });
 }

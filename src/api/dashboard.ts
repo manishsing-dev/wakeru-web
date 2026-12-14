@@ -96,10 +96,46 @@ export interface DashboardData {
   user?: IUser;
 }
 
+export interface DashboardQueryParams {
+  sections?: string;
+  refresh?: '1' | 'true' | boolean;
+  tripStatus?: string;
+  [key: string]: string | number | boolean | undefined;
+}
+
 export const dashboardApi = {
   getDashboard: async (
-    params?: Record<string, string | number | boolean | undefined>,
+    params?: DashboardQueryParams,
   ): Promise<ApiResponse<DashboardData>> => {
     return apiClient.get('/dashboard', { params });
+  },
+  getSummary: async (
+    params?: DashboardQueryParams,
+  ): Promise<ApiResponse<Pick<DashboardData, 'quickStats' | 'stats' | 'user'>>> => {
+    return apiClient.get('/dashboard/summary', { params });
+  },
+  getBalances: async (
+    params?: DashboardQueryParams,
+  ): Promise<ApiResponse<Pick<DashboardData, 'balances'>>> => {
+    return apiClient.get('/dashboard/balances', { params });
+  },
+  getTrips: async (
+    params?: DashboardQueryParams,
+  ): Promise<
+    ApiResponse<Pick<DashboardData, 'activeTrips' | 'recentlyCompleted' | 'quickStats'>>
+  > => {
+    return apiClient.get('/dashboard/trips', { params });
+  },
+  getAnalytics: async (
+    params?: DashboardQueryParams,
+  ): Promise<
+    ApiResponse<Pick<DashboardData, 'monthlyTrend' | 'categories' | 'recentExpenses'>>
+  > => {
+    return apiClient.get('/dashboard/analytics', { params });
+  },
+  getActions: async (
+    params?: DashboardQueryParams,
+  ): Promise<ApiResponse<Pick<DashboardData, 'pendingActions' | 'pendingSettlements'>>> => {
+    return apiClient.get('/dashboard/actions', { params });
   },
 };

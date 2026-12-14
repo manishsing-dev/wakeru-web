@@ -14,8 +14,19 @@ export const financeApi = {
   getDashboard: (params?: {
     month?: string;
     includeTripExpenses?: boolean;
+    sections?: string;
   }): Promise<ApiResponse<DashboardData>> => {
     return apiClient.get('/finance/dashboard', { params });
+  },
+
+  getDashboardSection: (
+    section: 'summary' | 'budget' | 'goals' | 'bills' | 'transactions',
+    params?: {
+      month?: string;
+      includeTripExpenses?: boolean;
+    },
+  ): Promise<ApiResponse<DashboardData>> => {
+    return apiClient.get(`/finance/dashboard/${section}`, { params });
   },
 
   getOverview: (month?: string): Promise<ApiResponse<FinanceOverviewData>> => {

@@ -71,8 +71,10 @@ export interface ITrip {
   ownerId?: string;
   adminId?: string;
   members: ITripMember[];
+  memberCount?: number;
   stops: IStop[];
   stopCount?: number;
+  expenseCount?: number;
   totalSpentBase: number;
   spentBase?: number;
   inviteCode?: string | { code?: string; expiresAt?: string } | null;

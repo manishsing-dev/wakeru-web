@@ -234,3 +234,136 @@ test('TripSettlementClient excludes confirmed transactions from owed/receivable 
   assert.equal(source.includes('entry.timestamp || entry.createdAt'), true);
   assert.equal(source.includes('entry.notes || entry.metadata?.notes || entry.metadata?.reason'), true);
 });
+
+test('dashboardApi exposes modular section endpoints alongside getDashboard', async () => {
+  const { dashboardApi } = loadTsWithAliases<{
+    dashboardApi: {
+      getDashboard: (params?: Record<string, unknown>) => Promise<unknown>;
+      getSummary: () => Promise<unknown>;
+      getBalances: () => Promise<unknown>;
+      getTrips: () => Promise<unknown>;
+      getAnalytics: () => Promise<unknown>;
+      getActions: () => Promise<unknown>;
+    };
+  }>('src/api/dashboard.ts');
+
+  await withMockFetch(async (calls) => {
+    await dashboardApi.getDashboard({ sections: 'summary,balances', refresh: '1' });
+    await dashboardApi.getSummary();
+    await dashboardApi.getBalances();
+    await dashboardApi.getTrips();
+    await dashboardApi.getAnalytics();
+    await dashboardApi.getActions();
+
+    assert.equal(calls.length, 6);
+    assert.equal(calls[0].url, '/api/v1/dashboard?sections=summary%2Cbalances&refresh=1');
+    assert.equal(calls[1].url, '/api/v1/dashboard/summary');
+    assert.equal(calls[2].url, '/api/v1/dashboard/balances');
+    assert.equal(calls[3].url, '/api/v1/dashboard/trips');
+    assert.equal(calls[4].url, '/api/v1/dashboard/analytics');
+    assert.equal(calls[5].url, '/api/v1/dashboard/actions');
+  });
+});
+
+test('NotificationsClient respects isActionable === false and handles inline reject_payment', () => {
+  const clientSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/app/(traveler)/notifications/NotificationsClient.tsx'),
+    'utf-8',
+  );
+  assert.equal(clientSource.includes('if (item.isActionable === false) return false;'), true);
+  assert.equal(clientSource.includes("normalizedAction === 'reject_payment'"), true);
+  assert.equal(clientSource.includes('settlementsApi.rejectPayment'), true);
+  assert.equal(clientSource.includes('resolveNotificationLocally'), true);
+});
+
+test('tripsApi and financeApi support modular travelPlan & finance dashboard section endpoints', async () => {
+  const { tripsApi } = loadTsWithAliases<{
+    tripsApi: {
+      getTravelPlan: (tripId: string, params?: { sections?: string }) => Promise<unknown>;
+      getTravelPlanOverview: (tripId: string) => Promise<unknown>;
+      getTravelPlanSection: (tripId: string, section: string) => Promise<unknown>;
+    };
+  }>('src/api/trips.ts');
+  const { financeApi } = loadTsWithAliases<{
+    financeApi: {
+      getDashboard: (params?: { month?: string; sections?: string }) => Promise<unknown>;
+      getDashboardSection: (section: string, params?: { month?: string }) => Promise<unknown>;
+    };
+  }>('src/api/finance.ts');
+
+  await withMockFetch(async (calls) => {
+    await tripsApi.getTravelPlan('trip_1', { sections: 'overview,budget' });
+    await tripsApi.getTravelPlanOverview('trip_1');
+    await tripsApi.getTravelPlanSection('trip_1', 'itinerary');
+    await financeApi.getDashboard({ month: '2026-12', sections: 'budget,summary' });
+    await financeApi.getDashboardSection('budget', { month: '2026-12' });
+
+    assert.equal(calls.length, 5);
+    assert.equal(calls[0].url, '/api/v1/trips/trip_1/plan?sections=overview%2Cbudget');
+    assert.equal(calls[1].url, '/api/v1/trips/trip_1/plan/overview');
+    assert.equal(calls[2].url, '/api/v1/trips/trip_1/plan/section/itinerary');
+    assert.equal(calls[3].url, '/api/v1/finance/dashboard?month=2026-12&sections=budget%2Csummary');
+    assert.equal(calls[4].url, '/api/v1/finance/dashboard/budget?month=2026-12');
+  });
+});
+
+test('expensesApi supports summary/full view mode and ExpensesTabClient fetches full expense details on click', async () => {
+  const { expensesApi } = loadTsWithAliases<{
+    expensesApi: {
+      getMyExpenses: (params?: { view?: 'summary' | 'full' }) => Promise<unknown>;
+      getTripExpenses: (tripId: string, params?: { view?: 'summary' | 'full' }) => Promise<unknown>;
+      getExpense: (expenseId: string) => Promise<unknown>;
+    };
+  }>('src/api/expenses.ts');
+
+  await withMockFetch(async (calls) => {
+    await expensesApi.getMyExpenses({ view: 'summary' });
+    await expensesApi.getTripExpenses('trip_1', { view: 'full' });
+    await expensesApi.getExpense('exp_1');
+
+    assert.equal(calls.length, 3);
+    assert.equal(calls[0].url, '/api/v1/expenses/mine?view=summary');
+    assert.equal(calls[1].url, '/api/v1/expenses/trip/trip_1?view=full');
+    assert.equal(calls[2].url, '/api/v1/expenses/exp_1');
+  });
+
+  const tabSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/app/(traveler)/expenses/ExpensesTabClient.tsx'),
+    'utf-8',
+  );
+  assert.equal(tabSource.includes('useExpense(selectedId)'), true);
+
+  const timelineSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/app/(traveler)/trips/[id]/TripExpenseTimeline.tsx'),
+    'utf-8',
+  );
+  assert.equal(timelineSource.includes('expense.splitCount'), true);
+});
+
+test('tripsApi, useTrips, and receiptsApi pass summary/includeStats query params cleanly', async () => {
+  const { tripsApi } = loadTsWithAliases<{
+    tripsApi: {
+      getMyTrips: (params?: { view?: 'summary' | 'full'; includeStats?: 'true' | 'false'; limit?: number }) => Promise<unknown>;
+    };
+  }>('src/api/trips.ts');
+  const { receiptsApi } = loadTsWithAliases<{
+    receiptsApi: {
+      getReceipts: (params?: { view?: 'summary' | 'full' }) => Promise<unknown>;
+    };
+  }>('src/api/receipts.ts');
+
+  await withMockFetch(async (calls) => {
+    await tripsApi.getMyTrips({ limit: 1, includeStats: 'false' });
+    await receiptsApi.getReceipts({ view: 'summary' });
+
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].url, '/api/v1/trips?limit=1&includeStats=false');
+    assert.equal(calls[1].url, '/api/v1/receipts?view=summary');
+  });
+
+  const receiptClientSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/app/(traveler)/receipts/ReceiptsClient.tsx'),
+    'utf-8',
+  );
+  assert.equal(receiptClientSource.includes('receipt.lineItemCount'), true);
+});

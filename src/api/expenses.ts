@@ -13,6 +13,7 @@ export interface ExpensesQueryParams {
   search?: string;
   startDate?: string;
   endDate?: string;
+  view?: 'summary' | 'full';
   [key: string]: string | number | boolean | undefined;
 }
 

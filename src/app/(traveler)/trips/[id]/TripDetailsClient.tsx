@@ -13,7 +13,10 @@ import {
   useCalculateSettlement,
   useSettlement,
 } from '@/hooks/useSettlements';
-import { useTravelPlan } from '@/hooks/useTravelPlan';
+import {
+  useTravelPlan,
+  useTravelPlanOverview,
+} from '@/hooks/useTravelPlan';
 import {
   useAddTripMember,
   useArchiveTrip,
@@ -123,21 +126,24 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
     isError: settlementError,
     error: settlementErrObj,
     refetch: refetchSettlement,
-  } = useSettlement(tripId);
+  } = useSettlement(tripId, {
+    enabled: activeTab === 'Settle' || activeTab === 'Overview',
+  });
+  const { data: travelPlanOverview } = useTravelPlanOverview(tripId);
   const {
     data: travelPlan,
     isLoading: travelPlanLoading,
     isError: travelPlanError,
     error: travelPlanErrObj,
     refetch: refetchTravelPlan,
-  } = useTravelPlan(tripId);
+  } = useTravelPlan(tripId, { enabled: activeTab === 'Planner' });
   const {
     data: membersPayload,
     isLoading: membersLoading,
     isError: membersError,
     error: membersErrObj,
     refetch: refetchMembers,
-  } = useTripMembers(tripId);
+  } = useTripMembers(tripId, { enabled: activeTab === 'Members' });
   const { data: searchedUsers = [] } = useSearchUsers(debouncedQuery);
 
   const isAdmin = useMemo(() => isUserTripAdmin(trip, user), [trip, user]);
@@ -573,7 +579,10 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
           <TripOverviewDashboard
             tripId={tripId}
             trip={trip}
-            plannedBudget={travelPlan?.budgetOverview?.total}
+            plannedBudget={
+              travelPlan?.budgetOverview?.total ??
+              travelPlanOverview?.budgetOverview?.total
+            }
             expenses={expenses}
             members={members}
             onExpenseClick={(expense) =>

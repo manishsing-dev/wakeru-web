@@ -147,7 +147,7 @@ export function exportExpensesToCsv(trip: ITrip, expenses: IExpense[]): void {
     e.currency || trip.currency || 'INR',
     e.paidByName || e.paidBy || '',
     e.splitType || 'EQUAL',
-    e.splits.length,
+    e.splitCount ?? (Array.isArray(e.splits) ? e.splits.length : 0),
     e.notes || '',
   ]);
 

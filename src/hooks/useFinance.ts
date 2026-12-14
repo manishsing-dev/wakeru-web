@@ -59,6 +59,7 @@ function shouldRetryFinance(failureCount: number, error: Error): boolean {
 export function useFinanceDashboard(params?: {
   month?: string;
   includeTripExpenses?: boolean;
+  sections?: string;
 }) {
   return useQuery({
     queryKey: financeKeys.dashboard(params),
@@ -70,6 +71,13 @@ export function useFinanceDashboard(params?: {
     retry: shouldRetryFinance,
     staleTime: 1000 * 60 * 2,
   });
+}
+
+export function useFinanceBudgetSummary(params?: {
+  month?: string;
+  includeTripExpenses?: boolean;
+}) {
+  return useFinanceDashboard({ ...params, sections: 'budget,summary' });
 }
 
 export function useFinanceAnalytics(params?: {
