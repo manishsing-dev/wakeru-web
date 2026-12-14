@@ -575,12 +575,12 @@ export function ProfileClient() {
               <MenuRow
                 icon="help-circle"
                 title="Send Feedback"
-                sub="Report a bug or suggest a TripSplit feature"
+                sub="Report a bug or suggest a Wakeru feature"
                 onPress={() => router.push('/profile/feedback')}
               />
               <MenuRow
                 icon="info"
-                title="About TripSplit"
+                title="About Wakeru"
                 sub="App details & release information"
                 onPress={() => setShowAboutModal(true)}
               />
@@ -620,12 +620,12 @@ export function ProfileClient() {
       <Modal
         isOpen={showAboutModal}
         onClose={() => setShowAboutModal(false)}
-        title="About TripSplit"
+        title="About Wakeru"
         size="sm"
       >
         <div className="space-y-3">
           <Typography variant="bodySm" color="textSecondary">
-            TripSplit Web (Wakeru) brings faithful multi-currency travel splitting, deterministic minor-unit debt simplification, and integrated personal budgeting to the browser.
+            Wakeru Web brings faithful multi-currency travel splitting, deterministic minor-unit debt simplification, and integrated personal budgeting to the browser.
           </Typography>
           <Button variant="primary" fullWidth onClick={() => setShowAboutModal(false)}>
             Close

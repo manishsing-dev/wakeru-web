@@ -4,7 +4,7 @@ import { TripInsightsClient } from './TripInsightsClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Trip Insights | TripSplit',
+    title: 'Trip Insights | Wakeru',
     description:
       'Discover automated spending highlights, savings recommendations, and member participation insights.',
   };

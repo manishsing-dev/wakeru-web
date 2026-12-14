@@ -4,7 +4,7 @@ import { TwoFactorClient } from './TwoFactorClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Two-Factor Verification | TripSplit',
+    title: 'Two-Factor Verification | Wakeru',
     description:
       'Enter your 6-digit authenticator code or backup recovery code to finish signing in.',
   };

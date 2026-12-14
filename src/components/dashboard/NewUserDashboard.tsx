@@ -56,7 +56,7 @@ export function NewUserDashboard({
         <div className="grid md:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.9fr)]">
           <div className="flex flex-col justify-center gap-4 p-5 sm:p-6 lg:p-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Badge variant="secondary" size="sm" label="WELCOME TO TRIPSPLIT" />
+              <Badge variant="secondary" size="sm" label="WELCOME TO WAKERU" />
               {hasTrips && onDismiss ? (
                 <Button variant="ghost" size="sm" onClick={onDismiss}>
                   Switch to Full Dashboard

@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import { DevLogsClient } from './DevLogsClient';
 
 export const metadata: Metadata = {
-  title: 'Developer Diagnostics | TripSplit',
+  title: 'Developer Diagnostics | Wakeru',
   description: 'Runtime diagnostics for development and staging verification.',
 };
 

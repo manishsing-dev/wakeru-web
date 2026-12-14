@@ -4,7 +4,7 @@ import { ReceiptUploadClient } from './ReceiptUploadClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Upload Receipt | TripSplit',
+  title: 'Upload Receipt | Wakeru',
   description: 'Upload or capture a receipt photo to extract expense details.',
 };
 

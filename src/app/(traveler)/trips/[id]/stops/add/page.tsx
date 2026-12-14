@@ -4,7 +4,7 @@ import { StopFormClient } from '@/components/trips/StopFormClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Add Destination Stop | TripSplit',
+    title: 'Add Destination Stop | Wakeru',
     description:
       'Add a city or itinerary leg to your trip with custom local currency and interactive map pin.',
   };

@@ -617,6 +617,12 @@ function ExpenseFormInner({
     [activeMembers, sharesByMember],
   );
 
+  const canContinueStep1 =
+    (splitMethod !== 'equal' || equalMemberIds.length > 0) &&
+    (splitMethod !== 'percentage' || percentIsValid) &&
+    (splitMethod !== 'exact' || exactIsValid) &&
+    (splitMethod !== 'shares' || totalShares > 0);
+
   if (currentUserRole === 'viewer') {
     return (
       <Card variant="outlined" padding="lg">
@@ -626,6 +632,32 @@ function ExpenseFormInner({
           description="You do not have permission to add or edit expenses on this trip."
           actionLabel="Go Back"
           onAction={() => router.back()}
+        />
+      </Card>
+    );
+  }
+
+  const isSettledProtected = Boolean(
+    expenseToEdit &&
+      (expenseToEdit.isSettled ||
+        expenseToEdit.splits?.some(
+          (split) => split.isPaid && split.userId !== expenseToEdit.paidBy,
+        )),
+  );
+
+  if (isSettledProtected) {
+    return (
+      <Card variant="outlined" padding="lg">
+        <EmptyState
+          icon="shield"
+          title="Protected by Confirmed Settlement"
+          description="Settled expenses are locked to preserve reconciled balances. Submit a correction adjustment request from the expense details page instead."
+          actionLabel="Back to Expense"
+          onAction={() =>
+            router.push(
+              expenseToEdit ? `/expenses/${expenseToEdit._id}` : '/expenses',
+            )
+          }
         />
       </Card>
     );
@@ -1245,6 +1277,21 @@ function ExpenseFormInner({
                       className="w-full border px-3 py-2"
                       style={TOKEN_SELECT_STYLE}
                     >
+                      {!percentIsValid && parsedAmount > 0 ? (
+                        <div
+                          className="rounded-xl border px-3 py-2 text-xs font-medium"
+                          style={{
+                            borderColor: 'var(--token-semantic-colors-feedback-warning-border)',
+                            backgroundColor: 'var(--token-semantic-colors-feedback-warning-background)',
+                            color: 'var(--token-semantic-colors-feedback-warning-text)',
+                          }}
+                        >
+                          {remainingPercent > 0
+                            ? `${formatCurrency((parsedAmount * remainingPercent) / 100, currency)} unallocated (${remainingPercent.toFixed(2)}% remaining). Percentages must total 100% before continuing.`
+                            : `Allocated total exceeds ${formatCurrency(parsedAmount, currency)} by ${formatCurrency((parsedAmount * Math.abs(remainingPercent)) / 100, currency)} (${Math.abs(remainingPercent).toFixed(2)}% over). Percentages must total 100%.`}
+                        </div>
+                      ) : null}
+
                       {activeMembers.map((member) => (
                         <option key={member.userId} value={member.userId}>
                           {member.displayName}
@@ -1914,6 +1961,21 @@ function ExpenseFormInner({
                         </Button>
                       </div>
 
+                      {!percentIsValid && parsedAmount > 0 ? (
+                        <div
+                          className="rounded-xl border px-3 py-2 text-xs font-medium"
+                          style={{
+                            borderColor: 'var(--token-semantic-colors-feedback-warning-border)',
+                            backgroundColor: 'var(--token-semantic-colors-feedback-warning-background)',
+                            color: 'var(--token-semantic-colors-feedback-warning-text)',
+                          }}
+                        >
+                          {remainingPercent > 0
+                            ? `${formatCurrency((parsedAmount * remainingPercent) / 100, currency)} unallocated (${remainingPercent.toFixed(2)}% remaining). Percentages must total 100% before continuing.`
+                            : `Allocated total exceeds ${formatCurrency(parsedAmount, currency)} by ${formatCurrency((parsedAmount * Math.abs(remainingPercent)) / 100, currency)} (${Math.abs(remainingPercent).toFixed(2)}% over). Percentages must total 100%.`}
+                        </div>
+                      ) : null}
+
                       {activeMembers.map((member) => (
                         <div
                           key={member.userId}
@@ -1985,6 +2047,21 @@ function ExpenseFormInner({
                           Split evenly
                         </Button>
                       </div>
+
+                      {!percentIsValid && parsedAmount > 0 ? (
+                        <div
+                          className="rounded-xl border px-3 py-2 text-xs font-medium"
+                          style={{
+                            borderColor: 'var(--token-semantic-colors-feedback-warning-border)',
+                            backgroundColor: 'var(--token-semantic-colors-feedback-warning-background)',
+                            color: 'var(--token-semantic-colors-feedback-warning-text)',
+                          }}
+                        >
+                          {remainingPercent > 0
+                            ? `${formatCurrency((parsedAmount * remainingPercent) / 100, currency)} unallocated (${remainingPercent.toFixed(2)}% remaining). Percentages must total 100% before continuing.`
+                            : `Allocated total exceeds ${formatCurrency(parsedAmount, currency)} by ${formatCurrency((parsedAmount * Math.abs(remainingPercent)) / 100, currency)} (${Math.abs(remainingPercent).toFixed(2)}% over). Percentages must total 100%.`}
+                        </div>
+                      ) : null}
 
                       {activeMembers.map((member) => (
                         <div
@@ -2405,6 +2482,7 @@ function ExpenseFormInner({
             <Button
               variant="primary"
               className="w-full sm:w-auto"
+              disabled={currentStep === 1 && !canContinueStep1}
               onClick={handleNext}
               rightIcon={<AppIcon name="chevron-right" size={16} />}
             >

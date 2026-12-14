@@ -4,7 +4,7 @@ import { TripSettlementClient } from './TripSettlementClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Trip Settlement | TripSplit',
+  title: 'Trip Settlement | Wakeru',
   description: 'Inspect and settle balances for this trip.',
 };
 

@@ -4,7 +4,7 @@ import { TransactionEditClient } from './TransactionEditClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Edit Transaction | TripSplit',
+  title: 'Edit Transaction | Wakeru',
   description: 'Modify a personal finance transaction.',
 };
 

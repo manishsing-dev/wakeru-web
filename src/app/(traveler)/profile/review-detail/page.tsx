@@ -4,7 +4,7 @@ import { ReviewDetailClient } from './ReviewDetailClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Review Detail | TripSplit',
+  title: 'Review Detail | Wakeru',
   description: 'View complete details and attachments of a feedback item.',
 };
 

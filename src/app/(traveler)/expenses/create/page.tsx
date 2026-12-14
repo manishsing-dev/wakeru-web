@@ -4,7 +4,7 @@ import { ExpenseFormClient } from '@/components/expenses/ExpenseFormClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Create Expense | TripSplit',
+  title: 'Create Expense | Wakeru',
   description: 'Create an expense for any of your trips.',
 };
 

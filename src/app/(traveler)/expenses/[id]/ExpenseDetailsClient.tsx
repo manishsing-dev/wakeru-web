@@ -2,6 +2,8 @@
 
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { expensesApi } from '@/api/expenses';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
   useAddComment,
@@ -58,10 +60,14 @@ type ExtendedExpense = Omit<IExpense, 'comments'> & {
 
 export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
 
   const [commentText, setCommentText] = useState('');
   const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [correctionModalOpen, setCorrectionModalOpen] = useState(false);
+  const [proposedAmountInput, setProposedAmountInput] = useState('');
+  const [correctionReason, setCorrectionReason] = useState('');
 
   const {
     data: rawExpense,
@@ -78,6 +84,60 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
   const { mutate: markPaid, isPending: isMarkingPaid } = useMarkSplitPaid();
   const { mutate: addComment, isPending: isAddingComment } = useAddComment();
   const { mutate: deleteComment } = useDeleteComment();
+
+  const { data: correctionData, refetch: refetchCorrections } = useQuery({
+    queryKey: ['expense-corrections', expenseId],
+    queryFn: async () => {
+      const res = await expensesApi.listCorrectionRequests(expenseId);
+      return res.data ?? { isLockedBySettlement: false, requests: [], adjustments: [] };
+    },
+    enabled: Boolean(expenseId && expenseId !== 'new'),
+    staleTime: 15_000,
+  });
+
+  const createCorrectionMutation = useMutation({
+    mutationFn: async (payload: { proposedAmountLocal: number; reason: string }) => {
+      const res = await expensesApi.createCorrectionRequest(expenseId, payload);
+      return res.data;
+    },
+    onSuccess: () => {
+      showToast.success('Correction Requested', 'Affected participants have been notified.');
+      setCorrectionModalOpen(false);
+      setCorrectionReason('');
+      void refetchCorrections();
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+    onError: (err: unknown) => {
+      showToast.fromError(err, 'Request Failed');
+    },
+  });
+
+  const respondCorrectionMutation = useMutation({
+    mutationFn: async (params: { requestId: string; decision: 'approve' | 'reject' }) => {
+      const res = await expensesApi.respondToCorrectionRequest(
+        expenseId,
+        params.requestId,
+        params.decision,
+      );
+      return res.data;
+    },
+    onSuccess: (_data, vars) => {
+      showToast.success(
+        vars.decision === 'approve' ? 'Adjustment Recorded' : 'Request Declined',
+        vars.decision === 'approve'
+          ? 'Linked adjustment expense added without altering historical records.'
+          : 'Correction request declined.',
+      );
+      void refetchCorrections();
+      void refetch();
+      void queryClient.invalidateQueries({ queryKey: ['expenses'] });
+      void queryClient.invalidateQueries({ queryKey: ['settlements'] });
+      void queryClient.invalidateQueries({ queryKey: ['ledger'] });
+    },
+    onError: (err: unknown) => {
+      showToast.fromError(err, 'Action Failed');
+    },
+  });
 
   const resolvedTripId = useMemo(() => {
     const rawTripId = expense?.tripId as string | { _id?: string; title?: string } | undefined;
@@ -148,6 +208,14 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
   const isArchived = Boolean(expense.isArchived);
   const isSettled = Boolean(expense.isSettled);
   const splits = expense.splits || [];
+  const isSettledProtected = Boolean(
+    isSettled ||
+      correctionData?.isLockedBySettlement ||
+      splits.some((s) => s.userId !== expense.paidBy && Boolean(s.isPaid)),
+  );
+  const currentUserIds = new Set(
+    [user?._id, user?.id, user?.firebaseUid].filter(Boolean).map(String),
+  );
   const totalSplits = splits.length;
   const paidSplits = splits.filter((s) => s.isPaid).length;
   const settlementProgress = totalSplits > 0 ? Math.round((paidSplits / totalSplits) * 100) : 0;
@@ -333,6 +401,19 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
                 Delete
               </Button>
             </>
+          ) : isSettledProtected ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setProposedAmountInput(String(amountLocal));
+                setCorrectionReason('');
+                setCorrectionModalOpen(true);
+              }}
+              leftIcon={<AppIcon name="edit" size={16} />}
+            >
+              Request correction
+            </Button>
           ) : (
             <>
               <Button
@@ -880,63 +961,254 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
             </form>
           </GlassCard>
 
-          {/* Mobile Quick Management Bar (Edit / Archive / Delete) */}
-          <div className="grid grid-cols-3 gap-2.5 sm:hidden">
-            {resolvedTripId ? (
+          {isSettledProtected && (
+            <GlassCard variant="subtle" padding="md" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <Typography variant="bodySm" weight="bold" color="textPrimary">
+                    Protected by Confirmed Settlement
+                  </Typography>
+                  <Typography variant="caption" color="textSecondary">
+                    Original records stay intact in history. To fix an amount, request a mutually approved correction adjustment.
+                  </Typography>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setProposedAmountInput(String(amountLocal));
+                    setCorrectionReason('');
+                    setCorrectionModalOpen(true);
+                  }}
+                >
+                  Request correction
+                </Button>
+              </div>
+
+              {(correctionData?.requests ?? []).length > 0 && (
+                <div className="space-y-2 border-t pt-2.5" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
+                  <Typography variant="caption" weight="bold" color="textSecondary">
+                    CORRECTION REQUESTS
+                  </Typography>
+                  {(correctionData?.requests ?? []).map((req) => {
+                    const canReview =
+                      req.status === 'pending' &&
+                      !currentUserIds.has(req.requestedBy) &&
+                      (req.requiredApprovers.some((id) => currentUserIds.has(id)) || req.requiredApprovers.length === 0);
+                    return (
+                      <div
+                        key={req.requestId}
+                        className="rounded-xl border p-2.5 space-y-1.5"
+                        style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <Typography variant="caption" weight="semibold" color="textPrimary">
+                            {req.requestedByName}: {formatCurrency(req.originalAmountLocal, req.localCurrency)} →{' '}
+                            {formatCurrency(req.proposedAmountLocal, req.localCurrency)}
+                          </Typography>
+                          <Badge
+                            size="sm"
+                            variant={
+                              req.status === 'approved'
+                                ? 'success'
+                                : req.status === 'rejected'
+                                  ? 'danger'
+                                  : 'warning'
+                            }
+                            label={req.status}
+                          />
+                        </div>
+                        <Typography variant="caption" color="textSecondary">
+                          {req.reason}
+                        </Typography>
+                        {canReview && (
+                          <div className="flex gap-2 pt-1">
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              loading={respondCorrectionMutation.isPending}
+                              onClick={() =>
+                                respondCorrectionMutation.mutate({
+                                  requestId: req.requestId,
+                                  decision: 'approve',
+                                })
+                              }
+                            >
+                              Approve Adjustment
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              loading={respondCorrectionMutation.isPending}
+                              onClick={() =>
+                                respondCorrectionMutation.mutate({
+                                  requestId: req.requestId,
+                                  decision: 'reject',
+                                })
+                              }
+                            >
+                              Decline
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {(correctionData?.adjustments ?? []).length > 0 && (
+                <div className="space-y-1.5 border-t pt-2.5" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
+                  <Typography variant="caption" weight="bold" color="textSecondary">
+                    RECORDED ADJUSTMENTS
+                  </Typography>
+                  {(correctionData?.adjustments ?? []).map((adj) => (
+                    <div key={adj._id} className="flex items-center justify-between text-xs">
+                      <button
+                        type="button"
+                        onClick={() => router.push(`/expenses/${adj._id}`)}
+                        className="font-medium underline cursor-pointer"
+                        style={{ color: 'var(--token-semantic-colors-accent)' }}
+                      >
+                        {adj.title}
+                      </button>
+                      <span className="tabular-nums font-semibold">
+                        {formatCurrency(adj.amountLocal, adj.localCurrency)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </GlassCard>
+          )}
+
+          {/* Mobile Quick Management Bar (Edit / Archive / Delete OR Request Correction) */}
+          {isSettledProtected && !isArchived ? (
+            <div className="sm:hidden">
+              <Button
+                variant="outline"
+                fullWidth
+                size="sm"
+                onClick={() => {
+                  setProposedAmountInput(String(amountLocal));
+                  setCorrectionReason('');
+                  setCorrectionModalOpen(true);
+                }}
+                leftIcon={<AppIcon name="edit" size={16} />}
+              >
+                Request correction
+              </Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 gap-2.5 sm:hidden">
+              {resolvedTripId ? (
+                <GlassCard
+                  variant="subtle"
+                  padding="sm"
+                  interactive
+                  onPress={() =>
+                    router.push(
+                      `/trips/${resolvedTripId}/expenses/edit?expenseId=${encodeURIComponent(expense._id)}`,
+                    )
+                  }
+                  className="flex flex-col items-center justify-center gap-1 text-center"
+                >
+                  <AppIcon name="edit" size={16} color="var(--token-semantic-colors-text-secondary)" />
+                  <Typography variant="caption" weight="semibold" color="textSecondary">
+                    Edit
+                  </Typography>
+                </GlassCard>
+              ) : null}
+
               <GlassCard
                 variant="subtle"
                 padding="sm"
                 interactive
-                onPress={() =>
-                  router.push(
-                    `/trips/${resolvedTripId}/expenses/edit?expenseId=${encodeURIComponent(expense._id)}`,
-                  )
-                }
+                onPress={isArchived ? handleUnarchive : handleArchive}
                 className="flex flex-col items-center justify-center gap-1 text-center"
               >
-                <AppIcon name="edit" size={16} color="var(--token-semantic-colors-text-secondary)" />
+                <AppIcon
+                  name={isArchived ? 'refresh-cw' : 'package'}
+                  size={16}
+                  color="var(--token-semantic-colors-text-secondary)"
+                />
                 <Typography variant="caption" weight="semibold" color="textSecondary">
-                  Edit
+                  {isArchived ? 'Restore' : 'Archive'}
                 </Typography>
               </GlassCard>
-            ) : null}
 
-            <GlassCard
-              variant="subtle"
-              padding="sm"
-              interactive
-              onPress={isArchived ? handleUnarchive : handleArchive}
-              className="flex flex-col items-center justify-center gap-1 text-center"
-            >
-              <AppIcon
-                name={isArchived ? 'refresh-cw' : 'package'}
-                size={16}
-                color="var(--token-semantic-colors-text-secondary)"
-              />
-              <Typography variant="caption" weight="semibold" color="textSecondary">
-                {isArchived ? 'Restore' : 'Archive'}
-              </Typography>
-            </GlassCard>
-
-            <GlassCard
-              variant="subtle"
-              padding="sm"
-              interactive
-              onPress={handleDelete}
-              className="flex flex-col items-center justify-center gap-1 text-center"
-            >
-              <AppIcon
-                name="trash-2"
-                size={16}
-                color="var(--token-semantic-colors-feedback-danger)"
-              />
-              <Typography variant="caption" weight="semibold" color="danger">
-                Delete
-              </Typography>
-            </GlassCard>
-          </div>
+              <GlassCard
+                variant="subtle"
+                padding="sm"
+                interactive
+                onPress={handleDelete}
+                className="flex flex-col items-center justify-center gap-1 text-center"
+              >
+                <AppIcon
+                  name="trash-2"
+                  size={16}
+                  color="var(--token-semantic-colors-feedback-danger)"
+                />
+                <Typography variant="caption" weight="semibold" color="danger">
+                  Delete
+                </Typography>
+              </GlassCard>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Request Correction Modal for Settled Expenses */}
+      <Modal
+        isOpen={correctionModalOpen}
+        onClose={() => setCorrectionModalOpen(false)}
+        title="Request Expense Correction"
+        description="This expense is covered by a confirmed settlement. If participants approve, a separate linked adjustment will be recorded while keeping historical records intact."
+      >
+        <div className="space-y-4">
+          <Input
+            label={`Corrected Total Amount (${localCurrency})`}
+            type="number"
+            step="0.01"
+            min="0"
+            value={proposedAmountInput}
+            onChangeText={setProposedAmountInput}
+          />
+          <Input
+            label="Reason for Correction"
+            placeholder="e.g. Cab toll was actually ₹700 instead of ₹900"
+            value={correctionReason}
+            onChangeText={setCorrectionReason}
+            required
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setCorrectionModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              isLoading={createCorrectionMutation.isPending}
+              onClick={() => {
+                const numeric = Number.parseFloat(proposedAmountInput);
+                if (!Number.isFinite(numeric) || numeric < 0) {
+                  showToast.warning('Invalid Amount', 'Enter a valid proposed amount.');
+                  return;
+                }
+                if (!correctionReason.trim()) {
+                  showToast.warning('Reason Required', 'Explain why this settled expense needs an adjustment.');
+                  return;
+                }
+                createCorrectionMutation.mutate({
+                  proposedAmountLocal: numeric,
+                  reason: correctionReason.trim(),
+                });
+              }}
+            >
+              Submit Request
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Receipt Preview Modal */}
       {expense.receiptUrl && (

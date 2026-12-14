@@ -1,4 +1,5 @@
-  import { formatCurrency, formatDateRange } from '@/lib/formatters';
+  import { formatCurrency, formatDate, formatDateRange } from '@/lib/formatters';
+import type { IExpense } from '@/types/expense.types';
 import type { ITrip } from '@/types/trip.types';
 
 function escapeHtml(value: string): string {
@@ -15,9 +16,13 @@ function getSafeNum(value: unknown): number {
   return Number.isFinite(num) ? num : 0;
 }
 
-export function buildTripTextReport(trip: ITrip): string {
+export function buildTripTextReport(trip: ITrip, expenses: IExpense[] = []): string {
   const currency = trip.baseCurrency || trip.currency || 'INR';
-  const totalSpent = getSafeNum(trip.totalSpentBase ?? trip.spentBase);
+  const expensesSum = expenses.reduce(
+    (sum, e) => sum + getSafeNum(e.amountBase ?? e.convertedAmountBase ?? e.amount),
+    0,
+  );
+  const totalSpent = getSafeNum(trip.totalSpentBase ?? trip.spentBase) || expensesSum;
   const budget = trip.totalBudget ?? trip.budget;
 
   const lines: string[] = [
@@ -29,6 +34,25 @@ export function buildTripTextReport(trip: ITrip): string {
 
   if (budget && budget > 0) {
     lines.push(`BUDGET: ${formatCurrency(budget, currency)}`);
+  }
+
+  if (expenses.length > 0) {
+    lines.push('', `--- EXPENSES (${expenses.length}) ---`);
+    const categoryMap = new Map<string, number>();
+    for (const exp of expenses) {
+      const amt = getSafeNum(exp.amountBase ?? exp.convertedAmountBase ?? exp.amount);
+      const cat = exp.category || 'other';
+      categoryMap.set(cat, (categoryMap.get(cat) ?? 0) + amt);
+      lines.push(
+        `• ${exp.title} (${cat}) — ${formatCurrency(amt, currency)} · ${exp.date ? formatDate(exp.date) : ''}`,
+      );
+    }
+    const topCategories = [...categoryMap.entries()].sort((a, b) => b[1] - a[1]);
+    if (topCategories.length > 0) {
+      lines.push(
+        `Top Category: ${topCategories[0][0]} (${formatCurrency(topCategories[0][1], currency)})`,
+      );
+    }
   }
 
   lines.push('', '--- STOPS BREAKDOWN ---');
@@ -63,14 +87,40 @@ export function buildTripTextReport(trip: ITrip): string {
     );
   }
 
-  lines.push('', 'Generated with TripSplit');
+  lines.push('', 'Generated with Wakeru');
   return lines.join('\n');
 }
 
-export function buildTripHtmlReport(trip: ITrip): string {
+export function buildTripHtmlReport(trip: ITrip, expenses: IExpense[] = []): string {
   const currency = trip.baseCurrency || trip.currency || 'INR';
-  const totalSpent = getSafeNum(trip.totalSpentBase ?? trip.spentBase);
+  const expensesSum = expenses.reduce(
+    (sum, e) => sum + getSafeNum(e.amountBase ?? e.convertedAmountBase ?? e.amount),
+    0,
+  );
+  const totalSpent = getSafeNum(trip.totalSpentBase ?? trip.spentBase) || expensesSum;
   const budget = trip.totalBudget ?? trip.budget;
+
+  const expensesHtml = expenses.length
+    ? expenses
+        .map((exp) => {
+          const amt = getSafeNum(exp.amountBase ?? exp.convertedAmountBase ?? exp.amount);
+          const cat = escapeHtml(exp.category || 'other');
+          const paidBy = escapeHtml(exp.paidByName || 'Member');
+          return `
+            <div class="list-item">
+              <div class="item-left">
+                <div>
+                  <div class="item-title">${escapeHtml(exp.title || 'Expense')}</div>
+                  <div class="item-subtitle">${cat} &bull; Paid by ${paidBy}${exp.date ? ` &bull; ${escapeHtml(formatDate(exp.date))}` : ''}</div>
+                </div>
+              </div>
+              <div class="item-right">
+                <div class="item-amount">${escapeHtml(formatCurrency(amt, currency))}</div>
+              </div>
+            </div>`;
+        })
+        .join('')
+    : '<div class="empty">No expenses logged yet</div>';
 
   const stopsHtml = trip.stops?.length
     ? trip.stops
@@ -135,7 +185,7 @@ export function buildTripHtmlReport(trip: ITrip): string {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>${escapeHtml(trip.title)} — TripSplit Report</title>
+  <title>${escapeHtml(trip.title)} — Wakeru Report</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; padding: 32px; margin: 0; }
     .container { max-width: 780px; margin: 0 auto; }
@@ -182,6 +232,10 @@ export function buildTripHtmlReport(trip: ITrip): string {
       </div>
     </div>
     <div class="card">
+      <h2 class="section-title">Expenses (${expenses.length})</h2>
+      ${expensesHtml}
+    </div>
+    <div class="card">
       <h2 class="section-title">Stops Breakdown</h2>
       ${stopsHtml}
     </div>
@@ -189,21 +243,67 @@ export function buildTripHtmlReport(trip: ITrip): string {
       <h2 class="section-title">Member Balances</h2>
       ${membersHtml}
     </div>
-    <div class="footer">Generated with TripSplit</div>
+    <div class="footer">Generated with Wakeru</div>
   </div>
 </body>
 </html>`;
 }
 
-export function printTripReportPdf(trip: ITrip): boolean {
-  if (typeof window === 'undefined') return false;
-  const printWindow = window.open('', '_blank', 'noopener,noreferrer');
-  if (!printWindow) return false;
-  printWindow.document.write(buildTripHtmlReport(trip));
-  printWindow.document.close();
-  printWindow.focus();
-  window.setTimeout(() => {
-    printWindow.print();
-  }, 250);
-  return true;
+/**
+ * Same-tab hidden-iframe PDF print (WAK-15) so browser popup blockers never show a blank popup.
+ */
+export function printTripReportPdf(trip: ITrip, expenses: IExpense[] = []): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  const html = buildTripHtmlReport(trip, expenses);
+  try {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+
+    const frameDoc = iframe.contentDocument || iframe.contentWindow?.document;
+    const frameWin = iframe.contentWindow;
+    if (!frameDoc || !frameWin) {
+      document.body.removeChild(iframe);
+      return false;
+    }
+
+    frameDoc.open();
+    frameDoc.write(html);
+    frameDoc.close();
+
+    window.setTimeout(() => {
+      try {
+        frameWin.focus();
+        frameWin.print();
+      } finally {
+        window.setTimeout(() => {
+          if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+        }, 1_500);
+      }
+    }, 200);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function downloadTripReportFile(trip: ITrip, expenses: IExpense[] = []): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const html = buildTripHtmlReport(trip, expenses);
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const safeName = (trip.title || 'trip').toLowerCase().replace(/[^a-z0-9]+/g, '_');
+  link.href = url;
+  link.download = `${safeName}_report.html`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }

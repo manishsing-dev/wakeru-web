@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { ProfileDashboardClient } from './ProfileDashboardClient';
 
 export const metadata: Metadata = {
-  title: 'Executive Snapshot | TripSplit',
+  title: 'Executive Snapshot | Wakeru',
   description: 'Review net balances, category spending, and action items.',
 };
 

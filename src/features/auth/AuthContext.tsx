@@ -426,7 +426,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loadAuthPayload = useCallback(async () => {
-    return getPayload(await authApi.getProfile());
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return getPayload(await authApi.getProfile());
+      } catch (err) {
+        lastErr = err;
+        // Never retry 401/403 authentication rejections; only retry transient 5xx/network flakes (WAK-08)
+        if (err instanceof APIError && (err.status === 401 || err.status === 403)) {
+          throw err;
+        }
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+        }
+      }
+    }
+    throw lastErr;
   }, []);
 
   const initAuth = useCallback(

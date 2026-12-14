@@ -4,7 +4,7 @@ import { ExpenseDetailsClient } from './ExpenseDetailsClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Expense Details | TripSplit',
+  title: 'Expense Details | Wakeru',
   description: 'Inspect split balances, receipts, and comments for an expense.',
 };
 

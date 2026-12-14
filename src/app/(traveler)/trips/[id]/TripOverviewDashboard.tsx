@@ -19,7 +19,9 @@ interface AnalyticsCategory {
   _id?: string;
   category?: string;
   totalAmount?: number;
+  totalBase?: number;
   total?: number;
+  amount?: number;
 }
 
 interface AnalyticsDay {
@@ -27,7 +29,9 @@ interface AnalyticsDay {
   date?: string;
   label?: string;
   totalAmount?: number;
+  totalBase?: number;
   total?: number;
+  amount?: number;
 }
 
 interface TripAnalyticsPayload {
@@ -139,16 +143,25 @@ export function TripOverviewDashboard({
     [expenses, recentCutoff],
   );
 
+  const visibleExpenses = dateRange === 'recent' ? recentExpenses : expenses;
+  const visibleSpent = useMemo(
+    () =>
+      dateRange === 'recent'
+        ? visibleExpenses.reduce((sum, expense) => sum + amountInBase(expense), 0)
+        : totalSpent,
+    [dateRange, totalSpent, visibleExpenses],
+  );
+
   const allCategoryTotals = useMemo<CategoryTotal[]>(() => {
-    const apiCategories = analytics.byCategory ?? [];
+    const apiCategories = (analytics.byCategory ?? [])
+      .map((item) => ({
+        category: item._id || item.category || 'other',
+        amount: item.totalAmount ?? item.totalBase ?? item.total ?? item.amount ?? 0,
+      }))
+      .filter((item) => item.amount > 0)
+      .sort((a, b) => b.amount - a.amount);
     if (apiCategories.length > 0) {
-      return apiCategories
-        .map((item) => ({
-          category: item._id || item.category || 'other',
-          amount: item.totalAmount ?? item.total ?? 0,
-        }))
-        .filter((item) => item.amount > 0)
-        .sort((a, b) => b.amount - a.amount);
+      return apiCategories;
     }
 
     const totals = new Map<string, number>();
@@ -158,10 +171,10 @@ export function TripOverviewDashboard({
     }
     return [...totals.entries()]
       .map(([category, amount]) => ({ category, amount }))
+      .filter((item) => item.amount > 0)
       .sort((a, b) => b.amount - a.amount);
   }, [analytics.byCategory, expenses]);
 
-  const visibleExpenses = dateRange === 'recent' ? recentExpenses : expenses;
   const categoryTotals = useMemo<CategoryTotal[]>(() => {
     if (dateRange === 'all') return allCategoryTotals;
     const totals = new Map<string, number>();
@@ -171,16 +184,19 @@ export function TripOverviewDashboard({
     }
     return [...totals.entries()]
       .map(([category, amount]) => ({ category, amount }))
+      .filter((item) => item.amount > 0)
       .sort((a, b) => b.amount - a.amount);
   }, [allCategoryTotals, dateRange, visibleExpenses]);
 
   const categoryTotalAmount = categoryTotals.reduce((sum, item) => sum + item.amount, 0);
-  const topCategory = allCategoryTotals[0];
+  const topCategory = categoryTotals[0];
+  const topCategoryReferenceSpend =
+    dateRange === 'recent' ? visibleSpent || categoryTotalAmount : totalSpent || categoryTotalAmount;
   const topCategoryPercent =
-    totalSpent > 0 && topCategory
-      ? Math.round((topCategory.amount / totalSpent) * 100)
+    topCategoryReferenceSpend > 0 && topCategory
+      ? Math.round((topCategory.amount / topCategoryReferenceSpend) * 100)
       : 0;
-  const biggestExpense = expenses.reduce<IExpense | undefined>(
+  const biggestExpense = visibleExpenses.reduce<IExpense | undefined>(
     (largest, expense) =>
       !largest || amountInBase(expense) > amountInBase(largest)
         ? expense
@@ -188,15 +204,19 @@ export function TripOverviewDashboard({
     undefined,
   );
   const dailyTrend = useMemo(() => {
-    if (dateRange === 'all' && analytics.dailyTrend?.length) {
-      return analytics.dailyTrend.slice(-7).map((item, index) => ({
+    const apiDays = (analytics.dailyTrend ?? [])
+      .slice(-7)
+      .map((item, index) => ({
         label:
           item.label ||
           (item.date || item._id
             ? formatShortDate(item.date || item._id || '')
             : `D${index + 1}`),
-        value: item.totalAmount ?? item.total ?? 0,
-      }));
+        value: item.totalAmount ?? item.totalBase ?? item.total ?? item.amount ?? 0,
+      }))
+      .filter((item) => item.value > 0);
+    if (dateRange === 'all' && apiDays.length > 0) {
+      return apiDays;
     }
 
     const source = dateRange === 'recent' ? recentExpenses : expenses;
@@ -380,7 +400,7 @@ export function TripOverviewDashboard({
 
               <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <MetricTile
-                  label="Burn per day"
+                  label="Plan average"
                   value={formatCurrency(totalSpent / tripDays, baseCurrency)}
                   detail={`${tripDays} day${tripDays === 1 ? '' : 's'} planned`}
                 />

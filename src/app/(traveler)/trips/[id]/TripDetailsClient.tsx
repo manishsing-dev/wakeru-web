@@ -32,7 +32,11 @@ import { formatCurrency, formatDateRange, getInitials } from '@/lib/formatters';
 import { copyToClipboard, shareContent } from '@/lib/share';
 import { getTripCoverImage } from '@/lib/tripImage';
 import { isUserTripAdmin, isUserTripEditor } from '@/lib/tripPermissions';
-import { buildTripTextReport, printTripReportPdf } from '@/lib/tripReport';
+import {
+  buildTripTextReport,
+  downloadTripReportFile,
+  printTripReportPdf,
+} from '@/lib/tripReport';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import { BackgroundPattern } from '@/components/background-patterns';
@@ -240,10 +244,10 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
         ? `${window.location.origin}/trips/join/${inviteCodeStr}`
         : undefined;
     const res = await shareContent({
-      title: `Join ${trip.title} on TripSplit`,
+      title: `Join ${trip.title} on Wakeru`,
       text: inviteCodeStr
-        ? `Join my trip "${trip.title}" on TripSplit with code ${inviteCodeStr}`
-        : `Join my trip "${trip.title}" on TripSplit`,
+        ? `Join my trip "${trip.title}" on Wakeru with code ${inviteCodeStr}`
+        : `Join my trip "${trip.title}" on Wakeru`,
       url,
     });
     if (res.copied) {
@@ -252,29 +256,41 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   };
 
   const handlePrintPdfReport = () => {
-    const opened = printTripReportPdf(trip);
-    if (!opened) {
-      showToast.warning(
-        'Popup Blocked',
-        'Allow popups for this site to print or save the PDF report.',
+    const started = printTripReportPdf(trip, expenses);
+    if (!started) {
+      downloadTripReportFile(trip, expenses);
+      showToast.info(
+        'Report Downloaded',
+        'Browser print was unavailable, so the printable HTML report was downloaded instead.',
       );
       return;
     }
     setReportModalOpen(false);
   };
 
+  const handleDownloadReport = () => {
+    downloadTripReportFile(trip, expenses);
+    showToast.success('Report Downloaded', 'Open the downloaded file to print or archive.');
+    setReportModalOpen(false);
+  };
+
   const handleCopyTextReport = async () => {
-    const ok = await copyToClipboard(buildTripTextReport(trip));
+    const ok = await copyToClipboard(buildTripTextReport(trip, expenses));
     if (ok) {
       showToast.success('Report Copied', 'Trip text report copied to clipboard.');
       setReportModalOpen(false);
+    } else {
+      showToast.warning(
+        'Clipboard Blocked',
+        'Copy failed due to browser permissions. You can select and copy the text summary below.',
+      );
     }
   };
 
   const handleShareTextReport = async () => {
     const res = await shareContent({
       title: `${trip.title} — Trip Report`,
-      text: buildTripTextReport(trip),
+      text: buildTripTextReport(trip, expenses),
     });
     if (res.copied) {
       showToast.success('Report Copied', 'Trip text report copied to clipboard.');
@@ -436,9 +452,18 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                     Destinations
                   </Typography>
                   <Typography variant="caption" weight="bold" color="textPrimary" truncate>
-                    {stops.length
-                      ? stops.map((stop) => stop.city || stop.name).join(' · ')
-                      : trip.destination || 'Plan your route'}
+                    {(() => {
+                      const realStops = stops.filter(
+                        (s) =>
+                          s.name &&
+                          s.name.trim() !== (trip.title || '').trim() &&
+                          s.name.trim() !== 'Primary Stop',
+                      );
+                      if (realStops.length > 0) {
+                        return realStops.map((stop) => stop.city || stop.name).join(' · ');
+                      }
+                      return trip.destination?.trim() || 'Add a destination';
+                    })()}
                   </Typography>
                 </div>
               </div>
@@ -1212,29 +1237,52 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
 
       {activeTab === 'Explore' ? (
         <GlassCard padding="lg" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <Typography variant="subtitle" weight="bold" color="textPrimary">
-                Local Stays, Cafes &amp; Verified Experiences
-              </Typography>
-              <Typography variant="caption" color="textSecondary">
-                Browse vetted TripSplit local partners near {trip.destination || stops[0]?.name || 'your route'}.
-              </Typography>
-            </div>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() =>
-                router.push(
-                  trip.destination || stops[0]?.name
-                    ? `/discover?q=${encodeURIComponent(trip.destination || stops[0]?.name || '')}`
-                    : '/discover',
-                )
-              }
-            >
-              Browse Local Directory
-            </Button>
-          </div>
+          {(() => {
+            const realDestination =
+              trip.destination?.trim() ||
+              stops.find(
+                (s) =>
+                  s.name &&
+                  s.name.trim() !== (trip.title || '').trim() &&
+                  s.name.trim() !== 'Primary Stop' &&
+                  Boolean(s.city || s.country || s.location?.formattedAddress),
+              )?.name ||
+              '';
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <Typography variant="subtitle" weight="bold" color="textPrimary">
+                    Local Stays, Cafes &amp; Verified Experiences
+                  </Typography>
+                  <Typography variant="caption" color="textSecondary">
+                    {realDestination
+                      ? `Browse vetted Wakeru local partners near ${realDestination}.`
+                      : 'Add a destination to your trip to discover verified local partners.'}
+                  </Typography>
+                </div>
+                {realDestination ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() =>
+                      router.push(`/discover?q=${encodeURIComponent(realDestination)}`)
+                    }
+                  >
+                    Browse Local Directory
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => router.push(`/trips/${tripId}/stops/add`)}
+                    leftIcon={<AppIcon name="map-pin" size={14} />}
+                  >
+                    Add a destination
+                  </Button>
+                )}
+              </div>
+            );
+          })()}
         </GlassCard>
       ) : null}
 
@@ -1538,6 +1586,15 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             type="button"
             variant="outline"
             fullWidth
+            onClick={handleDownloadReport}
+            leftIcon={<AppIcon name="download" size={16} />}
+          >
+            Download Printable Report
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            fullWidth
             onClick={() => void handleShareTextReport()}
             leftIcon={<AppIcon name="share-2" size={16} />}
           >
@@ -1552,6 +1609,19 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
           >
             Copy Text Report
           </Button>
+          <textarea
+            readOnly
+            aria-label="Text report preview"
+            value={buildTripTextReport(trip, expenses)}
+            rows={5}
+            onFocus={(e) => e.currentTarget.select()}
+            className="w-full rounded-xl border p-2.5 text-xs font-mono"
+            style={{
+              borderColor: 'var(--token-semantic-colors-border-default)',
+              backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+              color: 'var(--token-semantic-colors-text-secondary)',
+            }}
+          />
         </div>
       </Modal>
 

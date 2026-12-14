@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { AchievementsClient } from './AchievementsClient';
 
 export const metadata: Metadata = {
-  title: 'Achievements | TripSplit',
+  title: 'Achievements | Wakeru',
   description: 'Track travel and expense settlement milestones and badges.',
 };
 

@@ -3,9 +3,13 @@ import apiClient, { ApiResponse } from './client';
 export interface TripInvitationItem {
   _id: string;
   id?: string;
-  tripId: string | { _id: string; name?: string; destination?: string };
+  tripId: string | { _id: string; title?: string; name?: string; destination?: string };
+  tripTitle?: string;
   fromUser?: { _id?: string; displayName?: string; name?: string; photoURL?: string };
+  toUser?: { _id?: string; displayName?: string; email?: string; photoURL?: string };
   toUserId?: string;
+  toName?: string;
+  toEmail?: string;
   email?: string;
   message?: string;
   status: 'pending' | 'accepted' | 'declined' | 'cancelled';

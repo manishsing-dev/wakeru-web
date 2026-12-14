@@ -159,6 +159,19 @@ export function splitByPercentage(
 ): SplitShare[] {
   if (members.length === 0) return [];
 
+  const totalPct = members.reduce((sum, m) => sum + (Number.isFinite(m.percentage) ? m.percentage : 0), 0);
+  const isBalanced = Math.abs(totalPct - 100) <= 0.05;
+
+  // WAK-11: Do not redistribute unallocated delta across members while entered percentages do not sum to 100%
+  if (!isBalanced) {
+    return members.map((member) => ({
+      userId: member.userId,
+      displayName: member.displayName,
+      percentage: member.percentage,
+      amountMinor: Math.max(0, Math.round((totalMinor * member.percentage) / 100)),
+    }));
+  }
+
   const shares = members.map((member) => {
     const exact = (totalMinor * member.percentage) / 100;
     return {

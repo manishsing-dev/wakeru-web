@@ -46,7 +46,7 @@ function invalidateTripSettlementQueries(
 
 export function useSettlement(
   tripId: string,
-  options?: { enabled?: boolean },
+  options?: { enabled?: boolean; refetchInterval?: number | false },
 ) {
   return useQuery({
     queryKey: queryKeys.settlements.detail(tripId),
@@ -55,7 +55,10 @@ export function useSettlement(
       return response.data;
     },
     enabled: Boolean(tripId) && (options?.enabled ?? true),
-    staleTime: Infinity,
+    staleTime: 8 * 1000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+    refetchInterval: options?.refetchInterval ?? false,
   });
 }
 
@@ -239,11 +242,18 @@ export function useSettleSingle() {
     mutationFn: async ({
       tripId,
       transactionId,
+      paymentMethod,
+      notes,
     }: {
       tripId: string;
       transactionId: string;
+      paymentMethod?: 'cash' | 'bank_transfer' | 'upi' | 'other';
+      notes?: string;
     }) => {
-      const response = await settlementsApi.settleSingle(tripId, transactionId);
+      const response = await settlementsApi.settleSingle(tripId, transactionId, {
+        paymentMethod,
+        notes,
+      });
       return response.data as typeof response.data & SettlementNotificationMeta;
     },
     onSuccess: (data, { tripId }) => {
@@ -407,18 +417,24 @@ export function useSettlementHistory(
   });
 }
 
-export function useMySettlements() {
+export function useMySettlements(options?: { refetchInterval?: number | false }) {
   return useQuery({
     queryKey: queryKeys.settlements.mine,
     queryFn: async () => {
       const response = await settlementsApi.getMySettlements();
       return response.data;
     },
-    staleTime: 10 * 1000,
+    staleTime: 8 * 1000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+    refetchInterval: options?.refetchInterval ?? false,
   });
 }
 
-export function useSettlementSummary(tripId: string) {
+export function useSettlementSummary(
+  tripId: string,
+  options?: { refetchInterval?: number | false },
+) {
   return useQuery({
     queryKey: queryKeys.settlements.summary(tripId),
     queryFn: async () => {
@@ -426,7 +442,10 @@ export function useSettlementSummary(tripId: string) {
       return response.data;
     },
     enabled: Boolean(tripId),
-    staleTime: 15 * 1000,
+    staleTime: 8 * 1000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+    refetchInterval: options?.refetchInterval ?? false,
   });
 }
 

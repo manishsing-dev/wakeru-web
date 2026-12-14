@@ -4,7 +4,7 @@ import { RemindersClient } from './RemindersClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Reminders | TripSplit',
+  title: 'Reminders | Wakeru',
   description: 'Manage active settlement, budget, and travel reminders.',
 };
 

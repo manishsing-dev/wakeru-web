@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { FinanceBudgetClient } from './FinanceBudgetClient';
 
 export const metadata: Metadata = {
-  title: 'Budget Planner | TripSplit',
+  title: 'Budget Planner | Wakeru',
   description: 'Set overall monthly and category budgets for personal finance.',
 };
 

@@ -39,19 +39,24 @@ function patchNotificationListCache(
   return old;
 }
 
-export function useNotifications(filters?: {
-  page?: number;
-  limit?: number;
-  unreadOnly?: boolean;
-  type?: string;
-}) {
+export function useNotifications(
+  filters?: {
+    page?: number;
+    limit?: number;
+    unreadOnly?: boolean;
+    type?: string;
+  },
+  options?: { refetchInterval?: number | false },
+) {
   const { isAuthenticated, isInitialized } = useAuth();
 
   return useQuery({
     queryKey: queryKeys.notifications.all(filters),
     enabled: isInitialized && isAuthenticated,
-    staleTime: 30_000,
-    refetchOnWindowFocus: false,
+    staleTime: 8_000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+    refetchInterval: options?.refetchInterval ?? false,
     retry: false,
     queryFn: async (): Promise<NotificationsListPayload> => {
       const response = await notificationsApi.getNotifications(filters);

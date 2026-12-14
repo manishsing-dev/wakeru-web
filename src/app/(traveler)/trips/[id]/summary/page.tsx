@@ -4,7 +4,7 @@ import { TripSummaryClient } from './TripSummaryClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Trip Summary Report | TripSplit',
+    title: 'Trip Summary Report | Wakeru',
     description:
       'Review complete trip totals, stop breakdown, member settlement shares, and printable summary.',
   };

@@ -125,8 +125,17 @@ export function CreateTripClient() {
   const { data: friends = [] } = useFriends();
   const { data: searchedUsers = [] } = useSearchUsers(debouncedMemberSearch);
   const createTripMutation = useCreateTrip();
-  const { getLimitStatus } = useEntitlements();
+  const {
+    entitlements,
+    isLoading: entitlementsLoading,
+    canUseFeature,
+    getLimitStatus,
+  } = useEntitlements();
   const tripsLimit = getLimitStatus('trips');
+  const [submitBlockedReason, setSubmitBlockedReason] = useState<string | null>(null);
+  const tripCreationPaused =
+    !entitlementsLoading && Boolean(entitlements) && !canUseFeature('trip_creation');
+  const wizardCreationDisabled = tripCreationPaused || tripsLimit.isReached;
 
   const quickBudgets = useMemo(
     () => getQuickBudgets(baseCurrency),
@@ -197,10 +206,17 @@ export function CreateTripClient() {
       setStep('details');
       return;
     }
+    if (tripCreationPaused) {
+      const msg =
+        'Trip creation is temporarily paused for maintenance or restricted on your plan. Try again later or check Plans & Billing.';
+      setSubmitBlockedReason(msg);
+      showToast.warning('Trip Creation Paused', msg);
+      return;
+    }
     if (tripsLimit.isReached) {
       showToast.warning(
         'Plan Limit Reached',
-        'Upgrade your TripSplit plan to create additional active trips.',
+        'Upgrade your Wakeru plan to create additional active trips.',
       );
       router.push('/plans');
       return;
@@ -236,6 +252,7 @@ export function CreateTripClient() {
     };
 
     try {
+      setSubmitBlockedReason(null);
       const created = await createTripMutation.mutateAsync({
         template,
         data: payload,
@@ -243,6 +260,14 @@ export function CreateTripClient() {
       const id = created._id || created.id;
       router.replace(id ? `/trips/${id}` : '/trips');
     } catch (err) {
+      const status = (err as { status?: number; response?: { status?: number } })?.status
+        ?? (err as { response?: { status?: number } })?.response?.status;
+      const msg = err instanceof Error ? err.message : 'Unable to create trip.';
+      if (status === 403 || status === 503) {
+        setSubmitBlockedReason(
+          msg || 'Trip creation is currently paused or temporarily unavailable. Existing trips remain accessible.',
+        );
+      }
       showToast.fromError(err, 'Unable to Create Trip');
     }
   };
@@ -278,6 +303,32 @@ export function CreateTripClient() {
           size="sm"
         />
       </div>
+
+      {(tripCreationPaused || tripsLimit.isReached || submitBlockedReason) && (
+        <div
+          role="alert"
+          className="rounded-2xl border p-4 space-y-1.5"
+          style={{
+            borderColor: 'var(--token-semantic-colors-feedback-warning-border)',
+            backgroundColor: 'var(--token-semantic-colors-feedback-warning-background)',
+            color: 'var(--token-semantic-colors-feedback-warning-text)',
+          }}
+        >
+          <p className="text-sm font-bold">
+            {tripCreationPaused
+              ? 'Trip Creation Currently Paused'
+              : tripsLimit.isReached
+                ? 'Active Trip Limit Reached'
+                : 'Unable to Create Trip'}
+          </p>
+          <p className="text-xs leading-relaxed">
+            {submitBlockedReason ||
+              (tripCreationPaused
+                ? 'Creating new trips is temporarily paused by maintenance or plan access. Existing trips remain readable.'
+                : `Your current plan allows ${tripsLimit.total ?? 0} active trips. Archive a completed trip or upgrade your plan to create another.`)}
+          </p>
+        </div>
+      )}
 
       {step === 'template' ? (
         <div className="space-y-4">
@@ -752,6 +803,7 @@ export function CreateTripClient() {
             <Button
               variant="primary"
               size="lg"
+              disabled={wizardCreationDisabled}
               loading={createTripMutation.isPending}
               onClick={() => void handleSubmit()}
               leftIcon={<AppIcon name="check-circle" size={18} />}

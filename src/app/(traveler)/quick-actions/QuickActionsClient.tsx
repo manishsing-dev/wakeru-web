@@ -32,8 +32,8 @@ export function QuickActionsClient() {
 
   const handleShare = async () => {
     const res = await shareContent({
-      title: 'Join me on TripSplit',
-      text: 'Join me on TripSplit — the simplest way to track shared trip expenses and settle fairly!',
+      title: 'Join me on Wakeru',
+      text: 'Join me on Wakeru — the simplest way to track shared trip expenses and settle fairly!',
       url: typeof window !== 'undefined' ? window.location.origin : undefined,
     });
     if (res.copied) {

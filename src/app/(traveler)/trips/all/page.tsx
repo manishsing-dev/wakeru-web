@@ -4,7 +4,7 @@ import { AllTripsClient } from './AllTripsClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'All Trips | TripSplit',
+    title: 'All Trips | Wakeru',
     description:
       'Filter all trips across active, planning, completed, and archived expeditions.',
   };

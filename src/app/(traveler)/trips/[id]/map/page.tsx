@@ -4,7 +4,7 @@ import { TripMapClient } from './TripMapClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Trip Route & Expense Map | TripSplit',
+    title: 'Trip Route & Expense Map | Wakeru',
     description:
       'Interactive Leaflet map visualizing all itinerary stops, route lines, and geocoded expenses.',
   };

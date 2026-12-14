@@ -34,7 +34,7 @@ import { Avatar } from '@/design-system/components/Primitives';
 import { SegmentedTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
 
-type InviteTab = 'received' | 'sent';
+type InviteTab = 'received' | 'sent' | 'join_requests';
 
 export function InvitationsClient() {
   const router = useRouter();
@@ -219,9 +219,16 @@ export function InvitationsClient() {
         tabs={[
           { key: 'received', label: 'Received', count: pendingInvites.length },
           { key: 'sent', label: 'Sent', count: sentInvitations.length },
+          { key: 'join_requests', label: 'Join Requests' },
         ]}
         activeKey={activeTab}
-        onChange={setActiveTab}
+        onChange={(tab) => {
+          if (tab === 'join_requests') {
+            router.push('/requests');
+            return;
+          }
+          setActiveTab(tab);
+        }}
         size="sm"
       />
 
@@ -263,7 +270,7 @@ export function InvitationsClient() {
                 inv.fromUser?.name ||
                 'Travel Organizer';
               const inviterPhoto = inv.fromUser?.photoURL;
-              const tripTitle = tripRef?.name || 'Group Trip';
+              const tripTitle = inv.tripTitle || tripRef?.title || tripRef?.name || 'Untitled Trip';
 
               return (
                 <GlassCard key={inv._id} padding="lg" className="space-y-4">
@@ -349,15 +356,24 @@ export function InvitationsClient() {
               typeof inv.tripId === 'object' && inv.tripId !== null
                 ? inv.tripId
                 : undefined;
+            const resolvedTripTitle =
+              inv.tripTitle || tripRef?.title || tripRef?.name || 'Untitled Trip';
+            const resolvedRecipient =
+              inv.toName ||
+              inv.toUser?.displayName ||
+              inv.toEmail ||
+              inv.toUser?.email ||
+              inv.email ||
+              'Invited Traveler';
             return (
               <GlassCard key={inv._id} padding="md" className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <Typography variant="subtitle" weight="bold" color="textPrimary">
-                      {tripRef?.name || 'Group Trip'}
+                      {resolvedTripTitle}
                     </Typography>
                     <Typography variant="caption" color="textSecondary">
-                      To: {inv.email || inv.toUserId || 'Traveler'}
+                      To: {resolvedRecipient}
                     </Typography>
                   </div>
                   <Badge variant="neutral" size="sm" label={inv.status} />

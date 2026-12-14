@@ -4,7 +4,7 @@ import { FinanceAddClient } from './FinanceAddClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Add Finance Entry | TripSplit',
+  title: 'Add Finance Entry | Wakeru',
   description: 'Record a personal expense, income, lending, or borrowing entry.',
 };
 

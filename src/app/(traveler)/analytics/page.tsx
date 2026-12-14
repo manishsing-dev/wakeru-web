@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { AnalyticsClient } from './AnalyticsClient';
 
 export const metadata: Metadata = {
-  title: 'Analytics | TripSplit',
+  title: 'Analytics | Wakeru',
   description: 'Explore detailed personal and trip spending analytics.',
 };
 

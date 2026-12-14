@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { TokensShowcaseClient } from './TokensShowcaseClient';
 
 export const metadata: Metadata = {
-  title: 'Design System & Tokens Showcase | TripSplit Dev',
+  title: 'Design System & Tokens Showcase | Wakeru Dev',
   description: 'Interactive showcase of all 14 theme presets and design system components.',
 };
 

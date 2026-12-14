@@ -4,7 +4,7 @@ import { ReceiptConfirmClient } from './ReceiptConfirmClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Confirm Receipt | TripSplit',
+  title: 'Confirm Receipt | Wakeru',
   description: 'Review and save extracted receipt details as an expense.',
 };
 

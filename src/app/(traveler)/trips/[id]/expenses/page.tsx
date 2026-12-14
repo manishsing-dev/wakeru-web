@@ -4,7 +4,7 @@ import { TripExpensesClient } from './TripExpensesClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Trip Expenses | TripSplit',
+    title: 'Trip Expenses | Wakeru',
     description:
       'Browse and filter all expenses logged across this group trip, or add a new split.',
   };

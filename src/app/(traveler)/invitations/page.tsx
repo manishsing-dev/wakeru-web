@@ -4,7 +4,7 @@ import { InvitationsClient } from './InvitationsClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Trip Invitations | TripSplit',
+    title: 'Trip Invitations | Wakeru',
     description:
       'Accept or decline pending trip invitations from your friends and travel organizers.',
   };

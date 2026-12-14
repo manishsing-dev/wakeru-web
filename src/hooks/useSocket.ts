@@ -21,14 +21,29 @@ export function useSocket() {
         void queryClient.invalidateQueries({
           queryKey: queryKeys.notifications.unreadCount,
         });
+        void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        void queryClient.invalidateQueries({ queryKey: ['settlements'] });
+        void queryClient.invalidateQueries({ queryKey: ['ledger'] });
+        void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       }
     };
 
+    const handleOnline = () => {
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      void queryClient.invalidateQueries({ queryKey: ['settlements'] });
+      void queryClient.invalidateQueries({ queryKey: ['ledger'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    };
+
     document.addEventListener('visibilitychange', refreshLiveFeeds);
-    const interval = window.setInterval(refreshLiveFeeds, 60_000);
+    window.addEventListener('focus', refreshLiveFeeds);
+    window.addEventListener('online', handleOnline);
+    const interval = window.setInterval(refreshLiveFeeds, 20_000);
 
     return () => {
       document.removeEventListener('visibilitychange', refreshLiveFeeds);
+      window.removeEventListener('focus', refreshLiveFeeds);
+      window.removeEventListener('online', handleOnline);
       window.clearInterval(interval);
     };
   }, [isAuthenticated, isInitialized, queryClient]);

@@ -4,7 +4,7 @@ import { VerifyEmailClient } from './VerifyEmailClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Verify Your Email | TripSplit',
+    title: 'Verify Your Email | Wakeru',
     description:
       'Confirm your email address to activate your TripSplit account and unlock group expense tracking.',
   };

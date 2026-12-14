@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Splits | TripSplit',
+  title: 'Splits | Wakeru',
   description: 'View and manage your shared trip expense splits.',
 };
 

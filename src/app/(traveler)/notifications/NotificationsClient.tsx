@@ -140,7 +140,7 @@ export function NotificationsClient() {
   const [actionInProgressId, setActionInProgressId] = useState<string | null>(null);
 
   const { data, isLoading, isError, error, refetch, isFetching } =
-    useNotifications({ limit: 50 });
+    useNotifications({ limit: 50 }, { refetchInterval: 8_000 });
   const { data: statsData } = useNotificationStats();
   const { mutate: markAsRead } = useMarkAsRead();
   const { mutate: markAllAsRead, isPending: isMarkingAllRead } = useMarkAllAsRead();
@@ -161,16 +161,30 @@ export function NotificationsClient() {
   const unreadCount = data?.unreadCount ?? 0;
 
   const isActionableItem = (item: NotificationItem): boolean => {
+    const claimStatus = String(
+      (item.data as Record<string, unknown> | undefined)?.claimStatus || '',
+    ).toLowerCase();
+    if (
+      claimStatus === 'confirmed' ||
+      claimStatus === 'withdrawn' ||
+      claimStatus === 'rejected' ||
+      claimStatus === 'superseded' ||
+      claimStatus === 'disputed'
+    ) {
+      return false;
+    }
     if (item.isActionable === false) return false;
     const buttons = item.actionButtons;
     const hasButtons = Boolean(Array.isArray(buttons) && buttons.length > 0);
+    if (item.type === 'SETTLEMENT_REQUEST' || item.type === 'PAYMENT_REMINDER') {
+      return Boolean(item.isActionable) && hasButtons;
+    }
     const actionableTypes = [
       'TRIP_INVITATION',
       'TRIP_JOIN_REQUEST',
       'FRIEND_REQUEST',
       'TRIP_FRIEND_INVITE',
       'TRIP_INVITE',
-      'SETTLEMENT_REQUEST',
     ];
     if (item.isActionable === true) {
       return hasButtons || actionableTypes.includes(item.type);
@@ -182,6 +196,7 @@ export function NotificationsClient() {
   const resolveNotificationLocally = (
     notificationId: string,
     shouldMarkRead: boolean,
+    claimStatusUpdate?: string,
   ) => {
     let wasUnread = false;
     queryClient.setQueriesData(
@@ -198,6 +213,10 @@ export function NotificationsClient() {
                 read: true,
                 isActionable: false,
                 actionButtons: [],
+                data: {
+                  ...(n.data || {}),
+                  ...(claimStatusUpdate ? { claimStatus: claimStatusUpdate } : {}),
+                },
               };
             }
             return n;
@@ -368,13 +387,14 @@ export function NotificationsClient() {
           tripId,
           transactionId,
           'Payment not received',
+          payload.claimId,
         );
-        resolveNotificationLocally(item._id, !item.isRead);
+        resolveNotificationLocally(item._id, !item.isRead, 'rejected');
         showToast.info('Payment Rejected', 'Payer notified to retry transfer.');
       } catch (err) {
         if (isAlreadyHandledError(err)) {
-          resolveNotificationLocally(item._id, !item.isRead);
-          showToast.info('Already Updated', 'This payment has already been processed.');
+          resolveNotificationLocally(item._id, !item.isRead, 'withdrawn');
+          showToast.info('Already Updated', 'This payment claim is no longer active.');
         } else {
           showToast.fromError(err, 'Reject Failed');
         }
@@ -391,14 +411,19 @@ export function NotificationsClient() {
         return;
       }
       try {
-        await settlementsApi.confirmTransaction(tripId, transactionId);
-        resolveNotificationLocally(item._id, !item.isRead);
+        await settlementsApi.confirmTransaction(
+          tripId,
+          transactionId,
+          undefined,
+          payload.claimId,
+        );
+        resolveNotificationLocally(item._id, !item.isRead, 'confirmed');
         void queryClient.invalidateQueries({ queryKey: queryKeys.trips.detail(tripId) });
         showToast.success('Payment Confirmed', 'Transfer confirmed and settled.');
       } catch (err) {
         if (isAlreadyHandledError(err)) {
-          resolveNotificationLocally(item._id, !item.isRead);
-          showToast.info('Already Updated', 'This payment has already been confirmed.');
+          resolveNotificationLocally(item._id, !item.isRead, 'withdrawn');
+          showToast.info('Already Updated', 'This payment claim was already confirmed, withdrawn, or superseded.');
         } else {
           showToast.fromError(err, 'Confirmation Failed');
         }
@@ -832,6 +857,16 @@ export function NotificationsClient() {
                           {item.title}
                         </Typography>
                         {!item.isRead ? <Badge variant="info" label="New" /> : null}
+                        {(() => {
+                          const cs = String(
+                            (item.data as Record<string, unknown> | undefined)?.claimStatus || '',
+                          ).toLowerCase();
+                          if (cs === 'withdrawn') return <Badge variant="neutral" label="Withdrawn" />;
+                          if (cs === 'confirmed') return <Badge variant="success" label="Confirmed" />;
+                          if (cs === 'rejected') return <Badge variant="danger" label="Rejected" />;
+                          if (cs === 'superseded') return <Badge variant="neutral" label="Superseded" />;
+                          return null;
+                        })()}
                       </div>
                       <Typography variant="caption" color="textSecondary">
                         {item.message}

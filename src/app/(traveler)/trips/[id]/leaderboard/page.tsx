@@ -4,7 +4,7 @@ import { TripLeaderboardClient } from './TripLeaderboardClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Trip Leaderboard | TripSplit',
+    title: 'Trip Leaderboard | Wakeru',
     description:
       'See who funded the most trip expenses, top contributors, and group podium rankings.',
   };

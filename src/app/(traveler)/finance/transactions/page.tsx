@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { FinanceTransactionsClient } from './FinanceTransactionsClient';
 
 export const metadata: Metadata = {
-  title: 'Transactions | TripSplit',
+  title: 'Transactions | Wakeru',
   description: 'Filter and search all personal and trip transactions.',
 };
 

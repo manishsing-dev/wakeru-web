@@ -4,7 +4,7 @@ import { TripSettingsClient } from './TripSettingsClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Trip Settings | TripSplit',
+    title: 'Trip Settings | Wakeru',
     description:
       'Edit trip title, dates, budget, split rules, member permissions, archive state, or permanently delete a trip.',
   };

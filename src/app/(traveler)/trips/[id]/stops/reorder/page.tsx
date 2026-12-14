@@ -4,7 +4,7 @@ import { ReorderStopsClient } from './ReorderStopsClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Reorder Itinerary Stops | TripSplit',
+    title: 'Reorder Itinerary Stops | Wakeru',
     description:
       'Adjust the sequence of stops in your trip itinerary and save order cleanly.',
   };

@@ -4,7 +4,7 @@ import { ReceiptsClient } from './ReceiptsClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Receipts | TripSplit',
+  title: 'Receipts | Wakeru',
   description: 'Review uploaded receipts, re-run OCR, edit extracted totals, or convert receipts to trip expenses.',
 };
 

@@ -4,7 +4,7 @@ import { SettlementsListClient } from './SettlementsListClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Settlements | TripSplit',
+  title: 'Settlements | Wakeru',
   description: 'Track receivable and payable balances across all your trips.',
 };
 

@@ -4,7 +4,7 @@ import { TripDetailsClient } from './TripDetailsClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Trip Workspace | TripSplit',
+    title: 'Trip Workspace | Wakeru',
     description:
       'Collaborate on trip itinerary, shared expenses, multi-currency stops, member balances, and settlements.',
   };

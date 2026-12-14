@@ -4,7 +4,7 @@ import { ExpenseFormClient } from '@/components/expenses/ExpenseFormClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Add Expense | TripSplit',
+  title: 'Add Expense | Wakeru',
   description: 'Log a shared or personal expense into a trip ledger.',
 };
 

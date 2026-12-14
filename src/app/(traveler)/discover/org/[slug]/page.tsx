@@ -4,7 +4,7 @@ import { OrganizationPortfolioClient } from './OrganizationPortfolioClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Operator Portfolio | TripSplit',
+  title: 'Operator Portfolio | Wakeru',
   description: 'View verified hospitality group properties and ratings.',
 };
 

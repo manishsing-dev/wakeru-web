@@ -118,7 +118,7 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
     isFetching: isFetchingSettlements,
     isError,
     refetch,
-  } = useMySettlements();
+  } = useMySettlements({ refetchInterval: 10_000 });
   const {
     data: ledgerBalances,
     isLoading: isLoadingLedger,
@@ -218,6 +218,19 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
           pay.push(row);
         } else if (cp.direction === 'settled' || cp.status === 'paid') {
           set.push(row);
+        }
+
+        // Also surface historically cleared volume under Settled even if new open trip expenses exist (WAK-16)
+        const clearedVolume = Math.max(cp.settledReceived || 0, cp.settledPaid || 0);
+        if (cp.direction !== 'settled' && cp.status !== 'paid' && clearedVolume >= 0.01) {
+          set.push({
+            ...row,
+            key: `${row.key}-settled-history`,
+            subtitle: `${row.subtitle} · Previously settled`,
+            amount: clearedVolume,
+            direction: 'settled',
+            statusKey: 'confirmed',
+          });
         }
       }
 

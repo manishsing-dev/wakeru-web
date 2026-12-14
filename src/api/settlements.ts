@@ -33,11 +33,13 @@ export const settlementsApi = {
   confirmPayment: async (
     tripId: string,
     transactionId: string,
+    claimId?: string,
   ): Promise<
     ApiResponse<{ settlement: ISettlement; isFullySettled: boolean }>
   > => {
     return apiClient.post(`/settlements/trip/${tripId}/confirm`, {
       transactionId,
+      ...(claimId ? { claimId } : {}),
     });
   },
 
@@ -45,12 +47,13 @@ export const settlementsApi = {
     tripId: string,
     transactionId: string,
     notes?: string,
+    claimId?: string,
   ): Promise<
     ApiResponse<{ settlement: ISettlement; isFullySettled: boolean }>
   > => {
     return apiClient.post(
       `/settlements/trip/${tripId}/transactions/${transactionId}/confirm`,
-      { notes },
+      { notes, ...(claimId ? { claimId } : {}) },
     );
   },
 
@@ -68,11 +71,13 @@ export const settlementsApi = {
   settleSingle: async (
     tripId: string,
     transactionId: string,
+    options?: { paymentMethod?: 'cash' | 'bank_transfer' | 'upi' | 'other'; notes?: string },
   ): Promise<
     ApiResponse<{ transaction: ISettlementTransaction; settlement: ISettlement }>
   > => {
     return apiClient.post(
       `/settlements/trip/${tripId}/transactions/${transactionId}/settle`,
+      options ?? {},
     );
   },
 
@@ -80,10 +85,11 @@ export const settlementsApi = {
     tripId: string,
     transactionId: string,
     reason: string,
+    claimId?: string,
   ): Promise<ApiResponse<{ settlement: ISettlement }>> => {
     return apiClient.post(
       `/settlements/trip/${tripId}/transactions/${transactionId}/reject`,
-      { reason },
+      { reason, ...(claimId ? { claimId } : {}) },
     );
   },
 

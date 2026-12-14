@@ -321,7 +321,7 @@ export function ExecutiveBalanceCard({
       >
         <div className="space-y-3 text-xs leading-relaxed" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
           <p>
-            TripSplit calculates your financial status using an authoritative double-entry balance ledger combined with a greedy min-cash-flow optimization engine:
+            Wakeru calculates your financial status using an authoritative double-entry balance ledger combined with a greedy min-cash-flow optimization engine:
           </p>
           <div
             className="p-3 rounded-xl border font-mono text-xs space-y-1"

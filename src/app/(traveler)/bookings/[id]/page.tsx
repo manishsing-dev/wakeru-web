@@ -4,7 +4,7 @@ import { BookingDetailClient } from './BookingDetailClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Booking Details | TripSplit',
+  title: 'Booking Details | Wakeru',
   description: 'Review your booking status, quote breakdown, and venue arrival info.',
 };
 

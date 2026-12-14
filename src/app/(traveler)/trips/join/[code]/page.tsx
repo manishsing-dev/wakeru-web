@@ -4,7 +4,7 @@ import { JoinTripClient } from '../JoinTripClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Join Trip | TripSplit',
+    title: 'Join Trip | Wakeru',
     description:
       'Review trip details from your invite link and join the travel group.',
   };

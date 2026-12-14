@@ -4,7 +4,7 @@ import { TripStoryClient } from './TripStoryClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Trip Story Recap | TripSplit',
+    title: 'Trip Story Recap | Wakeru',
     description:
       'Step through an interactive slide story of your trip highlights, spending numbers, and crew roles.',
   };

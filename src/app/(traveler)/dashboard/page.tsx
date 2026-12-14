@@ -4,7 +4,7 @@ import { DashboardClient } from './DashboardClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Home Dashboard | TripSplit',
+    title: 'Home Dashboard | Wakeru',
     description:
       'View your net group balances, active expeditions, monthly spending trends, and category breakdown.',
   };

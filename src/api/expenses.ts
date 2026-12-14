@@ -106,4 +106,57 @@ export const expensesApi = {
   ): Promise<ApiResponse<Record<string, unknown>>> => {
     return apiClient.delete(`/expenses/${expenseId}/comments/${commentId}`);
   },
+
+  listCorrectionRequests: async (
+    expenseId: string,
+  ): Promise<
+    ApiResponse<{
+      isLockedBySettlement: boolean;
+      requests: Array<{
+        requestId: string;
+        expenseId: string;
+        status: 'pending' | 'approved' | 'rejected';
+        originalAmountLocal: number;
+        proposedAmountLocal: number;
+        deltaLocal: number;
+        localCurrency: string;
+        reason: string;
+        requestedBy: string;
+        requestedByName: string;
+        requestedAt: string;
+        requiredApprovers: string[];
+        approvals: string[];
+        adjustmentExpenseIds?: string[];
+      }>;
+      adjustments: Array<{
+        _id: string;
+        title: string;
+        amountLocal: number;
+        localCurrency: string;
+        paidByName: string;
+        createdAt: string;
+      }>;
+    }>
+  > => {
+    return apiClient.get(`/expenses/${expenseId}/correction-requests`);
+  },
+
+  createCorrectionRequest: async (
+    expenseId: string,
+    payload: { proposedAmountLocal: number; reason: string },
+  ): Promise<ApiResponse<{ request: Record<string, unknown> }>> => {
+    return apiClient.post(`/expenses/${expenseId}/correction-requests`, payload);
+  },
+
+  respondToCorrectionRequest: async (
+    expenseId: string,
+    requestId: string,
+    decision: 'approve' | 'reject',
+    note?: string,
+  ): Promise<ApiResponse<{ request: Record<string, unknown> }>> => {
+    return apiClient.post(
+      `/expenses/${expenseId}/correction-requests/${requestId}/respond`,
+      { decision, note },
+    );
+  },
 };

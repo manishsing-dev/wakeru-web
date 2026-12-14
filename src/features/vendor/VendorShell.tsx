@@ -125,7 +125,7 @@ export function VendorShell({ children }: { children: React.ReactNode }) {
                     }}
                   >
                     <AppIcon name="briefcase" size={18} />
-                    <span className="truncate">TripSplit Partner Portal</span>
+                    <span className="truncate">Wakeru Partner Portal</span>
                   </Link>
                 ) : null}
                 <button

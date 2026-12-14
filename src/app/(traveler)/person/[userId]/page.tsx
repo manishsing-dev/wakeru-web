@@ -4,7 +4,7 @@ import { PersonProfileClient } from './PersonProfileClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Companion Ledger | TripSplit',
+  title: 'Companion Ledger | Wakeru',
   description: 'Inspect shared trips, expenses, and net balance with a companion.',
 };
 

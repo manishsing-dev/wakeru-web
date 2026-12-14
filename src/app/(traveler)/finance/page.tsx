@@ -4,7 +4,7 @@ import { FinanceClient } from './FinanceClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Personal Finance & Daily Budget | TripSplit',
+    title: 'Personal Finance & Daily Budget | Wakeru',
     description:
       'Manage monthly budgets, personal transactions, recurring bills, savings goals, lending IOUs, and trip spending trends.',
   };

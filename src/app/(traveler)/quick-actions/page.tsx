@@ -4,7 +4,7 @@ import { QuickActionsClient } from './QuickActionsClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Quick Actions | TripSplit',
+    title: 'Quick Actions | Wakeru',
     description:
       'Jump straight into adding an expense, creating a trip, scanning a receipt, settling debts, or opening discovery.',
   };

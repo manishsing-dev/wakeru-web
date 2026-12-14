@@ -4,7 +4,7 @@ import { TransactionDetailsClient } from './TransactionDetailsClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Transaction Details | TripSplit',
+  title: 'Transaction Details | Wakeru',
   description: 'Inspect transaction metadata, lending repayments, and actions.',
 };
 

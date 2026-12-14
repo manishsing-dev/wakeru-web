@@ -4,7 +4,7 @@ import { StopFormClient } from '@/components/trips/StopFormClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Edit Destination Stop | TripSplit',
+    title: 'Edit Destination Stop | Wakeru',
     description:
       'Update destination details, map location, dates, budget, and local currency exchange rate.',
   };

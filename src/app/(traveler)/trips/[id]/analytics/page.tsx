@@ -4,7 +4,7 @@ import { TripAnalyticsClient } from './TripAnalyticsClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Trip Analytics | TripSplit',
+    title: 'Trip Analytics | Wakeru',
     description:
       'Analyze spending breakdown by category, member contributions, and daily trip totals.',
   };

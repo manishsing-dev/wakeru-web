@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { ReviewsClient } from './ReviewsClient';
 
 export const metadata: Metadata = {
-  title: 'Reviews & Feedback | TripSplit',
+  title: 'Reviews & Feedback | Wakeru',
   description: 'Review submitted product feedback and ratings.',
 };
 

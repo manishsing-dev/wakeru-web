@@ -4,7 +4,7 @@ import { StopDetailsClient } from './StopDetailsClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Destination Stop Details | TripSplit',
+    title: 'Destination Stop Details | Wakeru',
     description:
       'Inspect local expenses, map pin, contributor totals, and exchange rate for a trip stop.',
   };

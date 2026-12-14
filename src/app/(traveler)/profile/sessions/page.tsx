@@ -4,7 +4,7 @@ import { SessionsClient } from './SessionsClient';
 
 export function generateMetadata(): Metadata {
   return {
-    title: 'Active Sessions | TripSplit',
+    title: 'Active Sessions | Wakeru',
     description:
       'Review signed-in browsers and devices and revoke remote sessions safely.',
   };

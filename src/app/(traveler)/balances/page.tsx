@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Balances | TripSplit',
+  title: 'Balances | Wakeru',
   description: 'Review your payable and receivable balances.',
 };
 

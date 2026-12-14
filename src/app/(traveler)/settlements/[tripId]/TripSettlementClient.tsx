@@ -52,6 +52,9 @@ interface TripSettlementTx {
   toName?: string;
   amountBase: number;
   status?: string;
+  paymentMethod?: string;
+  claimId?: string;
+  settledExpenseIds?: string[];
   initiatedAt?: string;
   confirmedAt?: string;
 }
@@ -95,6 +98,9 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   const [disputeTxnId, setDisputeTxnId] = useState<string | null>(null);
   const [disputeReason, setDisputeReason] = useState('');
   const [selectedTxnIds, setSelectedTxnIds] = useState<string[]>([]);
+  const [claimModalTxn, setClaimModalTxn] = useState<TripSettlementTx | null>(null);
+  const [claimMethod, setClaimMethod] = useState<'cash' | 'bank_transfer' | 'upi' | 'other'>('cash');
+  const [claimNote, setClaimNote] = useState('');
 
   const { data: trip } = useTrip(tripId);
   const {
@@ -102,12 +108,10 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     isLoading,
     isError,
     refetch: refetchSettlement,
-  } = useSettlement(tripId);
+  } = useSettlement(tripId, { refetchInterval: 8_000 });
   const { data: settlementSummary, refetch: refetchSummary } =
-    useSettlementSummary(tripId);
-  const { data: expensesData, refetch: refetchExpenses } = useInfiniteTripExpenses(tripId, {
-    isSettled: false,
-  });
+    useSettlementSummary(tripId, { refetchInterval: 8_000 });
+  const { data: expensesData, refetch: refetchExpenses } = useInfiniteTripExpenses(tripId);
   const { data: historyRaw, isLoading: historyLoading } = useSettlementHistory(tripId);
 
   const { mutate: calculateSettlement, isPending: isCalculating } = useCalculateSettlement();
@@ -137,13 +141,35 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   const currentNameLower = (user?.displayName || '').trim().toLowerCase();
 
   const settlementRecord = (settlementData as
-    | { settlement?: { transactions?: TripSettlementTx[]; baseCurrency?: string } }
+    | {
+        settlement?: {
+          transactions?: TripSettlementTx[];
+          baseCurrency?: string;
+          totalTransactions?: number;
+          pendingCount?: number;
+          initiatedCount?: number;
+          confirmedCount?: number;
+          disputedCount?: number;
+          isFullySettled?: boolean;
+        };
+      }
     | undefined)?.settlement;
   const transactions = useMemo(
     () => settlementRecord?.transactions ?? [],
     [settlementRecord],
   );
   const baseCurrency = settlementRecord?.baseCurrency || trip?.baseCurrency || 'INR';
+
+  // Derive single-snapshot status counters directly from transactions so summary, cards, and headers always agree (WAK-02)
+  const snapshotCounts = useMemo(() => {
+    const total = transactions.length;
+    const confirmed = transactions.filter((t) => (t.status || '').toLowerCase() === 'confirmed').length;
+    const initiated = transactions.filter((t) => (t.status || '').toLowerCase() === 'initiated').length;
+    const disputed = transactions.filter((t) => (t.status || '').toLowerCase() === 'disputed').length;
+    const pending = transactions.filter((t) => (t.status || 'pending').toLowerCase() === 'pending').length;
+    const isFullySettled = total > 0 && confirmed === total;
+    return { total, confirmed, initiated, disputed, pending, isFullySettled };
+  }, [transactions]);
 
   const allExpenses = useMemo<IExpense[]>(
     () => expensesData?.pages.flatMap((p) => p?.expenses ?? p?.items ?? []) ?? [],
@@ -182,11 +208,14 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   const youReceive = transactions.filter((t) => isToMe(t));
   const otherTransfers = transactions.filter((t) => !isFromMe(t) && !isToMe(t));
 
-  const totalYouPay = youPay
-    .filter((t) => (t.status || 'pending').toLowerCase() !== 'confirmed')
+  const activeYouPay = youPay.filter((t) => (t.status || 'pending').toLowerCase() !== 'confirmed');
+  const activeYouReceive = youReceive.filter((t) => (t.status || 'pending').toLowerCase() !== 'confirmed');
+  const activeOtherTransfers = otherTransfers.filter((t) => (t.status || 'pending').toLowerCase() !== 'confirmed');
+  const confirmedTransfers = transactions.filter((t) => (t.status || '').toLowerCase() === 'confirmed');
+
+  const totalYouPay = activeYouPay
     .reduce((sum, t) => sum + (t.amountBase || 0), 0);
-  const totalYouReceive = youReceive
-    .filter((t) => (t.status || 'pending').toLowerCase() !== 'confirmed')
+  const totalYouReceive = activeYouReceive
     .reduce((sum, t) => sum + (t.amountBase || 0), 0);
   const netBalance = totalYouReceive - totalYouPay;
 
@@ -257,22 +286,37 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     );
   };
 
-  const handleMarkSent = (txnId: string) => {
+  const handleMarkSent = (tx: TripSettlementTx) => {
+    setClaimMethod('cash');
+    setClaimNote('');
+    setClaimModalTxn(tx);
+  };
+
+  const handleConfirmSendClaim = () => {
+    if (!claimModalTxn) return;
     settleSingle(
-      { tripId, transactionId: txnId },
-      { onSuccess: refreshAll },
+      {
+        tripId,
+        transactionId: claimModalTxn._id,
+        paymentMethod: claimMethod,
+        notes: claimNote.trim() || undefined,
+      },
+      {
+        onSuccess: () => {
+          setClaimModalTxn(null);
+          setClaimNote('');
+          refreshAll();
+        },
+      },
     );
   };
 
-  const handleRevert = (txnId: string, currentStatus?: string) => {
+  const handleRevert = (txnId: string) => {
     showConfirmDialog({
-      title:
-        currentStatus === 'confirmed'
-          ? 'Undo Confirmed Settlement?'
-          : 'Undo Payment Claim?',
+      title: 'Undo Payment Claim?',
       message:
-        'This resets the transfer back to pending and restores unsettled balances.',
-      confirmLabel: 'Revert',
+        'This withdraws your unconfirmed payment claim and resets the transfer back to pending.',
+      confirmLabel: 'Withdraw Claim',
       destructive: true,
       onConfirm: () => {
         revertPayment(
@@ -405,12 +449,20 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     showToast.success('Export Ready', `Downloaded ${format.toUpperCase()} settlement export.`);
   };
   const getBreakdownExpenses = (tx: TripSettlementTx) => {
+    const linkedIds = Array.isArray(tx.settledExpenseIds) ? tx.settledExpenseIds : [];
+    if (linkedIds.length > 0) {
+      const idSet = new Set(linkedIds.map(String));
+      const matched = allExpenses.filter((exp) => idSet.has(String(exp._id || exp.id || '')));
+      if (matched.length > 0) return matched;
+    }
+
     const fromId = getParticipantId(tx.from);
     const toId = getParticipantId(tx.to);
+    const isConfirmed = (tx.status || '').toLowerCase() === 'confirmed';
     return allExpenses.filter((exp) => {
       const isPayer = exp.paidBy === toId;
       const isDebtor = (exp.splits || []).some(
-        (s) => s.userId === fromId && !s.isPaid,
+        (s) => s.userId === fromId && (isConfirmed ? s.isPaid : !s.isPaid),
       );
       return isPayer && isDebtor;
     });
@@ -444,6 +496,24 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     const toName = tx.toName || 'Recipient';
     const expanded = expandedTxnId === tx._id;
     const breakdown = getBreakdownExpenses(tx);
+    const linkedCount =
+      breakdown.length > 0
+        ? breakdown.length
+        : Array.isArray(tx.settledExpenseIds)
+          ? tx.settledExpenseIds.length
+          : 0;
+    const statusLabel =
+      status === 'confirmed'
+        ? 'Confirmed'
+        : status === 'initiated'
+          ? role === 'receiver'
+            ? 'Awaiting your confirmation'
+            : 'Awaiting recipient confirmation'
+          : status === 'disputed'
+            ? 'Disputed'
+            : status === 'rejected'
+              ? 'Rejected · Retry Needed'
+              : 'Pending';
 
     return (
       <Card key={tx._id} variant="outlined" padding="md" className="space-y-3">
@@ -471,7 +541,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               <Typography variant="body" weight="bold" color="textPrimary">
                 {fromName} → {toName}
               </Typography>
-              <div className="mt-0.5 flex items-center gap-2">
+              <div className="mt-0.5 flex flex-wrap items-center gap-2">
                 <Badge
                   variant={
                     status === 'confirmed'
@@ -484,7 +554,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
                   }
                   size="sm"
                 >
-                  {status.toUpperCase()}
+                  {statusLabel}
                 </Badge>
                 <button
                   type="button"
@@ -492,7 +562,9 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
                   className="text-xs font-medium underline"
                   style={{ color: 'var(--token-semantic-colors-accent)' }}
                 >
-                  {expanded ? 'Hide breakdown' : `${breakdown.length} linked expenses`}
+                  {expanded
+                    ? 'Hide breakdown'
+                    : `${linkedCount} linked ${linkedCount === 1 ? 'expense' : 'expenses'}`}
                 </button>
               </div>
             </div>
@@ -519,7 +591,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
                 variant="outline"
                 size="sm"
                 isLoading={isSettlingSingle}
-                onClick={() => handleMarkSent(tx._id)}
+                onClick={() => handleMarkSent(tx)}
               >
                 Mark Paid (Cash/Bank)
               </Button>
@@ -582,15 +654,16 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               </Button>
             )}
 
+          {/* WAK-10: Never show Revert after both sides confirm (status === 'confirmed') */}
           {(isTripAdmin || role === 'payer' || role === 'receiver') &&
-            (status === 'initiated' || status === 'confirmed' || status === 'disputed') && (
+            (status === 'initiated' || status === 'disputed') && (
               <Button
                 variant="ghost"
                 size="sm"
                 isLoading={isReverting}
-                onClick={() => handleRevert(tx._id, status)}
+                onClick={() => handleRevert(tx._id)}
               >
-                Revert
+                {status === 'initiated' ? 'Withdraw Claim' : 'Revert'}
               </Button>
             )}
         </div>
@@ -692,7 +765,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               Settle Selected ({selectedTxnIds.length})
             </Button>
           )}
-          {youPay.some((t) => (t.status || 'pending') === 'pending') && (
+          {activeYouPay.some((t) => (t.status || 'pending') === 'pending') && (
             <Button
               variant="primary"
               size="sm"
@@ -750,23 +823,21 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         </div>
       </GlassCard>
 
-      {settlementSummary ? (
+      {transactions.length > 0 || settlementSummary ? (
         <Card variant="outlined" padding="md" className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Badge
-              variant={settlementSummary.isFullySettled ? 'success' : 'info'}
+              variant={snapshotCounts.isFullySettled ? 'success' : 'info'}
               size="sm"
-              label={settlementSummary.isFullySettled ? 'Fully settled' : 'In progress'}
+              label={snapshotCounts.isFullySettled ? 'Fully settled' : 'In progress'}
             />
             <Typography variant="caption" color="textSecondary">
-              Confirmed {settlementSummary.confirmedCount ?? 0} of{' '}
-              {settlementSummary.totalTransactions ?? transactions.length} · Pending{' '}
-              {settlementSummary.pendingCount ?? 0} · Initiated{' '}
-              {settlementSummary.initiatedCount ?? 0} · Disputed{' '}
-              {settlementSummary.disputedCount ?? 0}
+              Confirmed {snapshotCounts.confirmed} of {snapshotCounts.total} · Pending{' '}
+              {snapshotCounts.pending} · Awaiting confirmation {snapshotCounts.initiated} · Disputed{' '}
+              {snapshotCounts.disputed}
             </Typography>
           </div>
-          {typeof settlementSummary.totalSpent === 'number' ? (
+          {typeof settlementSummary?.totalSpent === 'number' ? (
             <Typography variant="caption" weight="semibold" color="textPrimary">
               Total trip spend: {formatCurrency(settlementSummary.totalSpent, baseCurrency)}
             </Typography>
@@ -808,34 +879,134 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         </Card>
       ) : (
         <div className="space-y-6">
-          {youPay.length > 0 && (
+          {activeYouPay.length > 0 && (
             <section className="space-y-3">
               <Typography variant="h3" weight="bold" color="textPrimary">
-                Payments You Owe ({youPay.length})
+                Payments You Owe ({activeYouPay.length})
               </Typography>
-              {youPay.map((t) => renderTransferCard(t, 'payer'))}
+              {activeYouPay.map((t) => renderTransferCard(t, 'payer'))}
             </section>
           )}
 
-          {youReceive.length > 0 && (
+          {activeYouReceive.length > 0 && (
             <section className="space-y-3">
               <Typography variant="h3" weight="bold" color="textPrimary">
-                Payments To Receive ({youReceive.length})
+                Payments To Receive ({activeYouReceive.length})
               </Typography>
-              {youReceive.map((t) => renderTransferCard(t, 'receiver'))}
+              {activeYouReceive.map((t) => renderTransferCard(t, 'receiver'))}
             </section>
           )}
 
-          {otherTransfers.length > 0 && (
+          {activeOtherTransfers.length > 0 && (
             <section className="space-y-3">
               <Typography variant="h3" weight="bold" color="textPrimary">
-                Other Group Transfers ({otherTransfers.length})
+                Other Group Transfers ({activeOtherTransfers.length})
               </Typography>
-              {otherTransfers.map((t) => renderTransferCard(t, 'observer'))}
+              {activeOtherTransfers.map((t) => renderTransferCard(t, 'observer'))}
+            </section>
+          )}
+
+          {confirmedTransfers.length > 0 && (
+            <section className="space-y-3">
+              <Typography variant="h3" weight="bold" color="textPrimary">
+                Settlement History · Completed ({confirmedTransfers.length})
+              </Typography>
+              {confirmedTransfers.map((t) =>
+                renderTransferCard(t, isFromMe(t) ? 'payer' : isToMe(t) ? 'receiver' : 'observer'),
+              )}
             </section>
           )}
         </div>
       )}
+
+      {/* WAK-12: Offline Payment Claim Confirmation Modal */}
+      <Modal
+        isOpen={Boolean(claimModalTxn)}
+        onClose={() => setClaimModalTxn(null)}
+        title="Confirm Offline Payment Claim"
+        description="This only records an offline payment you have already made. No money is moved inside Wakeru."
+      >
+        {claimModalTxn ? (
+          <div className="space-y-4">
+            <div
+              className="rounded-xl border p-3.5 space-y-1.5"
+              style={{
+                borderColor: 'var(--token-semantic-colors-border-light)',
+                backgroundColor: 'var(--token-semantic-colors-surface-muted)',
+              }}
+            >
+              <div className="flex items-center justify-between">
+                <Typography variant="caption" color="textSecondary">
+                  Payee
+                </Typography>
+                <Typography variant="bodySm" weight="bold" color="textPrimary">
+                  {claimModalTxn.toName || 'Recipient'}
+                </Typography>
+              </div>
+              <div className="flex items-center justify-between">
+                <Typography variant="caption" color="textSecondary">
+                  Amount
+                </Typography>
+                <Typography variant="bodySm" weight="bold" color="textPrimary" className="tabular-nums">
+                  {formatCurrency(claimModalTxn.amountBase, baseCurrency)}
+                </Typography>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Typography variant="caption" weight="semibold" color="textSecondary">
+                Payment Method
+              </Typography>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { key: 'cash', label: 'Cash' },
+                    { key: 'bank_transfer', label: 'Bank Transfer' },
+                    { key: 'upi', label: 'UPI' },
+                    { key: 'other', label: 'Other' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setClaimMethod(opt.key)}
+                    className="rounded-xl border px-3 py-2 text-xs font-semibold text-left cursor-pointer"
+                    style={{
+                      borderColor:
+                        claimMethod === opt.key
+                          ? 'var(--token-semantic-colors-accent)'
+                          : 'var(--token-semantic-colors-border-default)',
+                      backgroundColor:
+                        claimMethod === opt.key
+                          ? 'var(--token-semantic-colors-accent-soft)'
+                          : 'var(--token-semantic-colors-surface-raised)',
+                      color: 'var(--token-semantic-colors-text-primary)',
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <Input
+              label="Reference Note (Optional)"
+              placeholder="e.g. Paid in cash after dinner"
+              value={claimNote}
+              onChangeText={setClaimNote}
+            />
+
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setClaimModalTxn(null)}>
+                Cancel
+              </Button>
+              <Button variant="primary" isLoading={isSettlingSingle} onClick={handleConfirmSendClaim}>
+                Send payment claim
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
 
       {/* UPI Deep Link Modal */}
       <Modal

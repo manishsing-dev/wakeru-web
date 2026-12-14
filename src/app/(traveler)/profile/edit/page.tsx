@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { ProfileEditClient } from './ProfileEditClient';
 
 export const metadata: Metadata = {
-  title: 'Edit Profile | TripSplit',
+  title: 'Edit Profile | Wakeru',
   description: 'Update your display name, avatar, phone number, and bio.',
 };
 

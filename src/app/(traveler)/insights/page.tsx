@@ -4,7 +4,7 @@ import { InsightsClient } from './InsightsClient';
 import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export const metadata: Metadata = {
-  title: 'Insights | TripSplit',
+  title: 'Insights | Wakeru',
   description: 'Review spending trends, category mix, and group comparisons.',
 };
 

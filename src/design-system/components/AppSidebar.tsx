@@ -62,11 +62,10 @@ const TRAVELER_SECTIONS: NavSection[] = [
   {
     id: 'finance',
     title: 'Finance',
-    count: 3,
+    count: 2,
     defaultOpen: true,
     items: [
       { id: 'balances', label: 'Settlements', icon: 'check-circle', route: '/settlements' },
-      { id: 'requests', label: 'Requests', icon: 'arrow-left-right', route: '/requests' },
       { id: 'transactions', label: 'Transactions', icon: 'banknote', route: '/finance/transactions' },
     ],
   },
@@ -77,7 +76,13 @@ const TRAVELER_SECTIONS: NavSection[] = [
     defaultOpen: true,
     items: [
       { id: 'friends', label: 'Friends', icon: 'users', route: '/friends' },
-      { id: 'invites', label: 'Invitations', icon: 'mail', route: '/invitations' },
+      {
+        id: 'invites',
+        label: 'Invitations & Requests',
+        icon: 'mail',
+        route: '/invitations',
+        match: ['/invitations', '/requests'],
+      },
       { id: 'achievements', label: 'Achievements', icon: 'award', route: '/achievements' },
     ],
   },
