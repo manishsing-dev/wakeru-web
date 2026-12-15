@@ -56,11 +56,47 @@ export const authApi = {
     return apiClient.get('/auth/sessions');
   },
 
-  getProfile: async (): Promise<ApiResponse<{ user: IUser; vendor?: Record<string, unknown> | null; hasVendorAccount?: boolean; regionCode?: string }>> => {
+  getProfile: async (options?: {
+    signal?: AbortSignal;
+  }): Promise<ApiResponse<{ user: IUser; vendor?: Record<string, unknown> | null; hasVendorAccount?: boolean; regionCode?: string }>> => {
     return apiClient.get('/auth/me', {
-      signal: AbortSignal.timeout(24_000),
+      signal: options?.signal ?? AbortSignal.timeout(8_000),
       skipRetry: true,
     });
+  },
+
+  checkReadiness: async (options?: {
+    signal?: AbortSignal;
+  }): Promise<{ ready: boolean; status: number; detail?: string }> => {
+    const response = await fetch('/api/readiness', {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      signal: options?.signal ?? AbortSignal.timeout(4_000),
+    });
+    let payload: Record<string, unknown> | null = null;
+    try {
+      const parsed: unknown = await response.json();
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        payload = parsed as Record<string, unknown>;
+      }
+    } catch {
+      payload = null;
+    }
+    const statusText = typeof payload?.status === 'string' ? payload.status : undefined;
+    const ready =
+      response.ok && statusText !== 'not_ready' && statusText !== 'unreachable';
+    const errorObj =
+      payload?.error && typeof payload.error === 'object'
+        ? (payload.error as Record<string, unknown>)
+        : null;
+    const detail =
+      typeof errorObj?.message === 'string'
+        ? errorObj.message
+        : statusText && !ready
+          ? `Server status: ${statusText}`
+          : undefined;
+    return { ready, status: response.status, detail };
   },
 
   updateProfile: async (

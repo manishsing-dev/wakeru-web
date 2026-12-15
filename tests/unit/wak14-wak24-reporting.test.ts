@@ -1,0 +1,325 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
+import ts from 'typescript';
+
+const nodeRequire = createRequire(import.meta.url);
+const moduleCache = new Map<string, Record<string, unknown>>();
+
+function loadTsModule<T>(relPathFromRoot: string): T {
+  const normalized = path.normalize(relPathFromRoot);
+  const cached = moduleCache.get(normalized);
+  if (cached) return cached as unknown as T;
+
+  const absPath = path.resolve(process.cwd(), normalized);
+  const source = fs.readFileSync(absPath, 'utf-8');
+  const transpiled = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      esModuleInterop: true,
+    },
+    fileName: absPath,
+  });
+
+  const mod: { exports: Record<string, unknown> } = { exports: {} };
+  moduleCache.set(normalized, mod.exports);
+
+  const localRequire = (specifier: string) => {
+    if (specifier.startsWith('.')) {
+      const candidate = path.resolve(path.dirname(absPath), `${specifier}.ts`);
+      if (fs.existsSync(candidate)) {
+        return loadTsModule<Record<string, unknown>>(
+          path.relative(process.cwd(), candidate),
+        );
+      }
+    }
+    if (specifier.startsWith('@/')) {
+      const candidate = path.resolve(
+        process.cwd(),
+        'src',
+        `${specifier.slice(2)}.ts`,
+      );
+      if (fs.existsSync(candidate)) {
+        return loadTsModule<Record<string, unknown>>(
+          path.relative(process.cwd(), candidate),
+        );
+      }
+    }
+    return nodeRequire(specifier);
+  };
+
+  const wrapper = new vm.Script(
+    `(function(exports, require, module, __filename, __dirname) { ${transpiled.outputText} })`,
+  );
+  const fn = wrapper.runInThisContext();
+  fn(mod.exports, localRequire, mod, absPath, path.dirname(absPath));
+  return mod.exports as unknown as T;
+}
+
+const { computeTripOverviewSnapshot } = loadTsModule<{
+  computeTripOverviewSnapshot: (params: Record<string, unknown>) => {
+    totalSpent: number;
+    visibleExpenses: Array<{ _id: string; amountBase?: number }>;
+    categoryTotals: Array<{ category: string; amount: number }>;
+    topCategory?: { category: string; amount: number };
+    topCategoryPercent: number;
+    biggestExpense?: { _id: string; amountBase?: number };
+    dailyTrend: Array<{ label: string; value: number }>;
+    isInitialLoading: boolean;
+    isExpensesPending: boolean;
+    hasConfirmedEmptyData: boolean;
+  };
+}>('src/app/(traveler)/trips/[id]/tripOverviewSnapshot.ts');
+
+const {
+  resolveTripReportMemberBalances,
+  buildTripTextReport,
+  buildTripHtmlReport,
+} = loadTsModule<{
+  resolveTripReportMemberBalances: (
+    trip: Record<string, unknown>,
+    settlement?: Record<string, unknown> | null,
+  ) => Array<{
+    userId: string;
+    name: string;
+    paidBase: number;
+    shareBase: number;
+    preSettlementNet: number;
+    outstandingNet: number;
+    balanceSource: 'settlement' | 'expense_fallback';
+  }>;
+  buildTripTextReport: (
+    trip: Record<string, unknown>,
+    expenses?: Array<Record<string, unknown>>,
+    options?: { settlement?: Record<string, unknown> | null },
+  ) => string;
+  buildTripHtmlReport: (
+    trip: Record<string, unknown>,
+    expenses?: Array<Record<string, unknown>>,
+    options?: { settlement?: Record<string, unknown> | null },
+  ) => string;
+}>('src/lib/tripReport.ts');
+
+const GOA_EXPENSES = [
+  {
+    _id: 'exp_flight',
+    title: 'manish testing',
+    category: 'transport',
+    amountLocal: 50000,
+    amountBase: 50000,
+    date: '2026-12-14T10:00:00.000Z',
+    paidByName: 'Manish',
+  },
+  {
+    _id: 'exp_cab',
+    title: 'Airport Cab',
+    category: 'transport',
+    amountLocal: 1000,
+    amountBase: 1000,
+    date: '2026-12-14T12:00:00.000Z',
+    paidByName: 'Manish',
+  },
+  {
+    _id: 'exp_ferry',
+    title: 'Ferry Pass',
+    category: 'transport',
+    amountLocal: 800,
+    amountBase: 800,
+    date: '2026-12-14T16:00:00.000Z',
+    paidByName: 'Trip Split',
+  },
+];
+
+const GOA_TRIP = {
+  _id: 'trip_goa_1',
+  title: 'QA Demo: Goa Weekend',
+  baseCurrency: 'INR',
+  totalSpentBase: 51800,
+  startDate: '2026-12-14T00:00:00.000Z',
+  endDate: '2026-12-19T00:00:00.000Z',
+  members: [
+    {
+      userId: 'usr_manish',
+      displayName: 'Manish',
+      role: 'owner',
+      totalPaidBase: 31800,
+      totalOwesBase: 20720,
+      isActive: true,
+    },
+    {
+      userId: 'usr_friend',
+      displayName: 'Trip Split',
+      role: 'member',
+      totalPaidBase: 1800,
+      totalOwesBase: 31080,
+      isActive: true,
+    },
+  ],
+  stops: [],
+};
+
+const GOA_SETTLEMENT = {
+  _id: 'stl_goa_1',
+  tripId: 'trip_goa_1',
+  baseCurrency: 'INR',
+  transactions: [
+    {
+      id: 'tx_conf_1',
+      fromUserId: 'usr_friend',
+      fromUserName: 'Trip Split',
+      toUserId: 'usr_manish',
+      toUserName: 'Manish',
+      amount: 500,
+      amountBase: 500,
+      currency: 'INR',
+      status: 'confirmed',
+    },
+    {
+      id: 'tx_conf_2',
+      fromUserId: 'usr_friend',
+      fromUserName: 'Trip Split',
+      toUserId: 'usr_manish',
+      toUserName: 'Manish',
+      amount: 220,
+      amountBase: 220,
+      currency: 'INR',
+      status: 'confirmed',
+    },
+    {
+      id: 'tx_pending_1',
+      fromUserId: 'usr_friend',
+      fromUserName: 'Trip Split',
+      toUserId: 'usr_manish',
+      toUserName: 'Manish',
+      amount: 30000,
+      amountBase: 30000,
+      currency: 'INR',
+      status: 'pending',
+    },
+  ],
+};
+
+test('WAK-14 snapshot never shows empty breakdowns while expenses/analytics are still loading', () => {
+  const initialPending = computeTripOverviewSnapshot({
+    tripTotalSpentBase: 51800,
+    tripStartDate: '2026-12-14T00:00:00.000Z',
+    expenses: [],
+    analyticsData: undefined,
+    dateRange: 'all',
+    recentCutoffMs: null,
+    expensesLoading: true,
+    analyticsLoading: true,
+    expensesError: false,
+    analyticsError: false,
+  });
+
+  assert.equal(initialPending.totalSpent, 51800);
+  assert.equal(initialPending.isInitialLoading, true);
+  assert.equal(initialPending.isExpensesPending, true);
+  assert.equal(initialPending.hasConfirmedEmptyData, false);
+});
+
+test('WAK-14 snapshot unifies All trip & Last 3 days across KPIs, daily chart, and errors', () => {
+  const loadedAll = computeTripOverviewSnapshot({
+    tripTotalSpentBase: 51800,
+    tripStartDate: '2026-12-14T00:00:00.000Z',
+    expenses: GOA_EXPENSES,
+    analyticsData: {
+      overall: { totalSpent: 51800, expenseCount: 3 },
+      byCategory: [{ category: 'transport', totalAmount: 51800 }],
+      dailyTrend: [{ date: '2026-12-14', totalAmount: 51800 }],
+    },
+    dateRange: 'all',
+    recentCutoffMs: null,
+    expensesLoading: false,
+    analyticsLoading: false,
+    expensesError: false,
+    analyticsError: false,
+  });
+
+  assert.equal(loadedAll.isInitialLoading, false);
+  assert.equal(loadedAll.hasConfirmedEmptyData, false);
+  assert.equal(loadedAll.visibleExpenses.length, 3);
+  assert.deepEqual(loadedAll.topCategory, { category: 'transport', amount: 51800 });
+  assert.equal(loadedAll.topCategoryPercent, 100);
+  assert.equal(loadedAll.biggestExpense?._id, 'exp_flight');
+  assert.equal(loadedAll.dailyTrend.length, 1);
+  assert.equal(loadedAll.dailyTrend[0].value, 51800);
+
+  const recentEmpty = computeTripOverviewSnapshot({
+    tripTotalSpentBase: 51800,
+    tripStartDate: '2026-12-14T00:00:00.000Z',
+    expenses: GOA_EXPENSES,
+    analyticsData: undefined,
+    dateRange: 'recent',
+    recentCutoffMs: new Date('2026-12-20T00:00:00.000Z').getTime(),
+    expensesLoading: false,
+    analyticsLoading: false,
+    expensesError: false,
+    analyticsError: false,
+  });
+  assert.equal(recentEmpty.visibleExpenses.length, 0);
+  assert.equal(recentEmpty.hasConfirmedEmptyData, true);
+
+  const errored = computeTripOverviewSnapshot({
+    tripTotalSpentBase: 51800,
+    tripStartDate: '2026-12-14T00:00:00.000Z',
+    expenses: [],
+    analyticsData: undefined,
+    dateRange: 'all',
+    recentCutoffMs: null,
+    expensesLoading: false,
+    analyticsLoading: false,
+    expensesError: true,
+    analyticsError: true,
+  });
+  assert.equal(errored.hasConfirmedEmptyData, false);
+});
+
+test('WAK-24 text and HTML trip reports match Settle Up outstanding balance without ₹720 discrepancy', () => {
+  const balances = resolveTripReportMemberBalances(GOA_TRIP, GOA_SETTLEMENT);
+  assert.equal(balances.length, 2);
+  assert.equal(balances[0].balanceSource, 'settlement');
+  assert.equal(balances[0].outstandingNet, 30000);
+  assert.equal(balances[0].preSettlementNet, 11080);
+  assert.equal(balances[1].outstandingNet, -30000);
+  assert.equal(balances[1].preSettlementNet, -29280);
+
+  const textReport = buildTripTextReport(GOA_TRIP, GOA_EXPENSES, {
+    settlement: GOA_SETTLEMENT,
+  });
+  assert.match(textReport, /SETTLE UP OUTSTANDING/);
+  assert.match(textReport, /Manish: Gets back ₹30,000\.00/);
+  assert.match(textReport, /Trip Split: Owes ₹30,000\.00/);
+  assert.match(textReport, /Net before settlements: -₹29,280\.00/);
+  assert.doesNotMatch(textReport, /Trip Split: Owes ₹29,280\.00/);
+
+  const htmlReport = buildTripHtmlReport(GOA_TRIP, GOA_EXPENSES, {
+    settlement: GOA_SETTLEMENT,
+  });
+  assert.match(htmlReport, /Gets back ₹30,000\.00/);
+  assert.match(htmlReport, /Owes ₹30,000\.00/);
+  assert.match(htmlReport, /Net before settlements/);
+
+  // Fully settled trip (no unconfirmed pending transfers)
+  const settledTrip = {
+    ...GOA_SETTLEMENT,
+    transactions: GOA_SETTLEMENT.transactions.slice(0, 2),
+  };
+  const settledBalances = resolveTripReportMemberBalances(GOA_TRIP, settledTrip);
+  assert.equal(settledBalances[0].outstandingNet, 0);
+  assert.equal(settledBalances[1].outstandingNet, 0);
+  assert.match(
+    buildTripTextReport(GOA_TRIP, GOA_EXPENSES, { settlement: settledTrip }),
+    /Trip Split: Settled/,
+  );
+
+  // Fallback when settlement hasn't loaded yet is explicitly labeled pre-settlement
+  const fallbackText = buildTripTextReport(GOA_TRIP, GOA_EXPENSES);
+  assert.match(fallbackText, /NET BEFORE SETTLEMENTS/);
+  assert.match(fallbackText, /Trip Split: Owes ₹29,280\.00/);
+});

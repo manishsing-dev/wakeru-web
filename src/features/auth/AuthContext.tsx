@@ -48,6 +48,13 @@ import { clearClientSessionData } from '@/lib/sessionCleanup';
 import { useThemeStore, cancelThemePreferenceSync, type ThemeMode } from '@/stores/theme.store';
 import { useRegionStore } from '@/stores/region.store';
 import { useWishlistStore } from '@/stores/wishlist.store';
+import {
+  DEFAULT_STARTUP_TIMEOUTS,
+  MANUAL_RETRY_TIMEOUTS,
+  resolveStartupSession,
+  type StartupFailedStep,
+  type StartupPhase,
+} from './startupSession';
 
 export interface PendingTwoFactorState {
   token: string;
@@ -85,6 +92,9 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isInitialized: boolean;
   loading: boolean;
+  isRetrying: boolean;
+  startupPhase: StartupPhase;
+  startupErrorStep: StartupFailedStep | null;
   error: string | null;
   setUser: (user: IUser | null) => void;
   clearError: () => void;
@@ -323,6 +333,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const authEpochRef = useRef(0);
   const lastUserIdRef = useRef<string | null>(null);
+  const startupControllerRef = useRef<AbortController | null>(null);
+  const retryPromiseRef = useRef<Promise<void> | null>(null);
   const [user, setUserState] = useState<IUser | null>(null);
   const [vendor, setVendor] = useState<VendorContextData | null>(null);
   const [hasVendorAccount, setHasVendorAccount] = useState(false);
@@ -330,7 +342,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     getRegionCode(),
   );
   const [loading, setLoading] = useState(true);
+  const [isRetrying, setIsRetrying] = useState(false);
   const [isInitialized, setIsInitialized] = useState(false);
+  const [startupPhase, setStartupPhase] =
+    useState<StartupPhase>('checking_session');
+  const [startupErrorStep, setStartupErrorStep] =
+    useState<StartupFailedStep | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingFirebaseUid, setPendingFirebaseUid] = useState<
     string | undefined
@@ -412,6 +429,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const capturedEpoch = authEpochRef.current;
       const capturedUserId = resolvedUser._id;
       setError(null);
+      setStartupErrorStep(null);
+      setStartupPhase('ready');
       if (!resolvedUser.preferences) {
         syncPreferencesFromBackend(
           capturedUserId,
@@ -425,62 +444,96 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [queryClient],
   );
 
-  const loadAuthPayload = useCallback(async () => {
-    let lastErr: unknown;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        return getPayload(await authApi.getProfile());
-      } catch (err) {
-        lastErr = err;
-        // Never retry 401/403 authentication rejections; only retry transient 5xx/network flakes (WAK-08)
-        if (err instanceof APIError && (err.status === 401 || err.status === 403)) {
-          throw err;
-        }
-        if (attempt < 2) {
-          await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
-        }
-      }
-    }
-    throw lastErr;
-  }, []);
+  const runStartupCheck = useCallback(
+    async (
+      mode: 'initial' | 'retry',
+      isActive: () => boolean = () => true,
+    ) => {
+      startupControllerRef.current?.abort();
+      const controller = new AbortController();
+      startupControllerRef.current = controller;
 
-  const initAuth = useCallback(
-    async (isActive: () => boolean = () => true) => {
       const startEpoch = authEpochRef.current;
+      const isCurrent = () =>
+        isActive() &&
+        !controller.signal.aborted &&
+        startEpoch === authEpochRef.current;
+
       try {
-        const payload = await loadAuthPayload();
-        if (!isActive() || startEpoch !== authEpochRef.current) return;
+        const outcome = await resolveStartupSession({
+          loadProfile: async (signal) =>
+            getPayload(await authApi.getProfile({ signal })),
+          probeReadiness: (signal) => authApi.checkReadiness({ signal }),
+          onPhaseChange: (phase) => {
+            if (isCurrent()) {
+              setStartupPhase(phase);
+            }
+          },
+          signal: controller.signal,
+          timeouts:
+            mode === 'retry' ? MANUAL_RETRY_TIMEOUTS : DEFAULT_STARTUP_TIMEOUTS,
+        });
 
-        if (!payload.user) {
-          teardownLocalSession();
+        if (!isCurrent() || outcome.kind === 'aborted') {
           return;
         }
 
-        applyAuthenticatedPayload(payload);
+        if (outcome.kind === 'authenticated') {
+          if (!outcome.payload.user) {
+            teardownLocalSession();
+            setStartupErrorStep(null);
+            setStartupPhase('unauthenticated');
+            return;
+          }
+          applyAuthenticatedPayload(outcome.payload);
+          return;
+        }
+
+        if (outcome.kind === 'unauthenticated') {
+          teardownLocalSession();
+          setStartupErrorStep(null);
+          setStartupPhase('unauthenticated');
+          return;
+        }
+
+        setStartupPhase('error');
+        setStartupErrorStep(outcome.failedStep);
+        setError(outcome.message);
       } catch (authError) {
-        if (!isActive() || startEpoch !== authEpochRef.current) return;
-        if (authError instanceof APIError && authError.status === 401) {
+        if (!isCurrent()) return;
+        if (authError instanceof APIError && (authError.status === 401 || authError.status === 403)) {
           teardownLocalSession();
+          setStartupErrorStep(null);
+          setStartupPhase('unauthenticated');
           return;
         }
+        setStartupPhase('error');
+        setStartupErrorStep('session');
         setError(
           authError instanceof Error
             ? authError.message
             : 'Unable to load the current session.',
         );
       } finally {
-        if (isActive() && startEpoch === authEpochRef.current) {
+        const wasCurrentController = startupControllerRef.current === controller;
+        if (wasCurrentController) {
+          startupControllerRef.current = null;
+        }
+        if (isActive() && !controller.signal.aborted && wasCurrentController) {
           setLoading(false);
           setIsInitialized(true);
         }
       }
     },
-    [applyAuthenticatedPayload, loadAuthPayload, teardownLocalSession],
+    [applyAuthenticatedPayload, teardownLocalSession],
   );
 
   useEffect(() => {
     return subscribeSessionExpired(() => {
+      startupControllerRef.current?.abort();
       teardownLocalSession();
+      setStartupErrorStep(null);
+      setStartupPhase('unauthenticated');
       setLoading(false);
       setIsInitialized(true);
       void authApi.logout().catch(() => {});
@@ -489,11 +542,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.resolve().then(() => initAuth(() => !cancelled));
+    void Promise.resolve().then(() =>
+      runStartupCheck('initial', () => !cancelled),
+    );
     return () => {
       cancelled = true;
+      startupControllerRef.current?.abort();
     };
-  }, [initAuth]);
+  }, [runStartupCheck]);
 
   useEffect(() => {
     if (!isFirebaseConfigured()) return;
@@ -969,11 +1025,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const refreshUser = async () => {
-    setLoading(true);
+  const refreshUser = useCallback(async () => {
+    if (retryPromiseRef.current) {
+      return retryPromiseRef.current;
+    }
+    setIsRetrying(true);
     setError(null);
-    await initAuth();
-  };
+    setStartupErrorStep(null);
+    const pending = runStartupCheck('retry').finally(() => {
+      if (retryPromiseRef.current === pending) {
+        retryPromiseRef.current = null;
+      }
+      setIsRetrying(false);
+    });
+    retryPromiseRef.current = pending;
+    return pending;
+  }, [runStartupCheck]);
 
   const updateProfile = async (data: Partial<IUser>) => {
     const response = await authApi.updateProfile(data);
@@ -1046,7 +1113,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const verifyUpi = async () => {
     const response = await authApi.verifyUpi();
     if (response.success) {
-      await initAuth();
+      await runStartupCheck('retry');
       return Boolean(response.data?.upiVerified);
     }
     return false;
@@ -1124,6 +1191,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: Boolean(user),
         isInitialized,
         loading,
+        isRetrying,
+        startupPhase,
+        startupErrorStep,
         error,
         setUser,
         clearError,

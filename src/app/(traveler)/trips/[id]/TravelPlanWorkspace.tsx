@@ -12,6 +12,7 @@ import { SegmentedTabs, type SegmentedTabItem } from '@/design-system/components
 import { TripItineraryTimeline } from './TripItineraryTimeline';
 import { TravelPlanOverviewBar } from './TravelPlanOverviewBar';
 import { TravelPlanLogisticsSections } from './TravelPlanLogisticsSections';
+import { partitionTravelPlanContacts } from './travelPlanContactUtils';
 import {
   TravelPlanChecklistPanel,
   TravelPlanContactsPanel,
@@ -72,10 +73,7 @@ export function TravelPlanWorkspace({
     [plan.emergencyContacts, plan.importantContacts],
   );
   const savedContactsCount = useMemo(
-    () =>
-      rawContacts.filter((c) =>
-        Boolean(c.phone?.trim() || c.email?.trim() || c.address?.trim()),
-      ).length,
+    () => partitionTravelPlanContacts(rawContacts).savedContacts.length,
     [rawContacts],
   );
 

@@ -23,6 +23,13 @@ import {
 import { formatShortDate } from '@/lib/formatters';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
+import {
+  cleanContactField,
+  getContactDirectionsHref,
+  getContactMailHref,
+  getContactTelHref,
+  partitionTravelPlanContacts,
+} from './travelPlanContactUtils';
 import type {
   IChecklistItem,
   IContact,
@@ -1153,18 +1160,8 @@ export function TravelPlanContactsPanel({
   const setPrimaryMutation = useSetPrimaryContact(tripId);
 
   const rawContacts = fetchedContacts.length > 0 ? fetchedContacts : planContacts;
-  const savedContacts = useMemo(
-    () =>
-      rawContacts.filter((c) =>
-        Boolean(c.phone?.trim() || c.email?.trim() || c.address?.trim()),
-      ),
-    [rawContacts],
-  );
-  const suggestedContacts = useMemo(
-    () =>
-      rawContacts.filter(
-        (c) => !c.phone?.trim() && !c.email?.trim() && !c.address?.trim(),
-      ),
+  const { savedContacts, suggestedContacts } = useMemo(
+    () => partitionTravelPlanContacts(rawContacts),
     [rawContacts],
   );
 
@@ -1187,13 +1184,13 @@ export function TravelPlanContactsPanel({
     setDraft({
       type: contact?.type ?? 'emergency',
       name: contact?.name ?? '',
-      phone: contact?.phone ?? '',
-      email: contact?.email ?? '',
-      relation: contact?.relation ?? '',
-      provider: contact?.provider ?? '',
-      policyNo: contact?.policyNo ?? '',
-      address: contact?.address ?? '',
-      notes: contact?.notes ?? '',
+      phone: cleanContactField(contact?.phone),
+      email: cleanContactField(contact?.email),
+      relation: cleanContactField(contact?.relation),
+      provider: cleanContactField(contact?.provider),
+      policyNo: cleanContactField(contact?.policyNo),
+      address: cleanContactField(contact?.address),
+      notes: cleanContactField(contact?.notes),
     });
     setModalOpen(true);
   };
@@ -1201,16 +1198,27 @@ export function TravelPlanContactsPanel({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draft.name.trim()) return;
+    const cleanedPhone = cleanContactField(draft.phone);
+    const cleanedEmail = cleanContactField(draft.email);
+    const cleanedAddress = cleanContactField(draft.address);
     const payload: Partial<IContact> = {
       type: draft.type,
       name: draft.name.trim(),
-      phone: draft.phone.trim(),
-      ...(draft.email.trim() ? { email: draft.email.trim() } : {}),
-      ...(draft.relation.trim() ? { relation: draft.relation.trim() } : {}),
-      ...(draft.provider.trim() ? { provider: draft.provider.trim() } : {}),
-      ...(draft.policyNo.trim() ? { policyNo: draft.policyNo.trim() } : {}),
-      ...(draft.address.trim() ? { address: draft.address.trim() } : {}),
-      ...(draft.notes.trim() ? { notes: draft.notes.trim() } : {}),
+      phone: cleanedPhone,
+      ...(cleanedEmail ? { email: cleanedEmail } : {}),
+      ...(cleanContactField(draft.relation)
+        ? { relation: cleanContactField(draft.relation) }
+        : {}),
+      ...(cleanContactField(draft.provider)
+        ? { provider: cleanContactField(draft.provider) }
+        : {}),
+      ...(cleanContactField(draft.policyNo)
+        ? { policyNo: cleanContactField(draft.policyNo) }
+        : {}),
+      ...(cleanedAddress ? { address: cleanedAddress } : {}),
+      ...(cleanContactField(draft.notes)
+        ? { notes: cleanContactField(draft.notes) }
+        : {}),
     };
 
     try {
@@ -1280,8 +1288,12 @@ export function TravelPlanContactsPanel({
           {savedContacts.map((contact, idx) => {
             const cid = contact._id || contact.id || '';
             const cType = contact.type || 'emergency';
-            const cleanPhone = contact.phone?.trim();
-            const cleanAddress = contact.address?.trim();
+            const cleanPhone = cleanContactField(contact.phone);
+            const cleanEmail = cleanContactField(contact.email);
+            const cleanAddress = cleanContactField(contact.address);
+            const telHref = getContactTelHref(contact.phone);
+            const mailHref = getContactMailHref(contact.email);
+            const directionsHref = getContactDirectionsHref(contact.address);
 
             return (
               <article
@@ -1309,7 +1321,7 @@ export function TravelPlanContactsPanel({
                       className="text-xs"
                       style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
                     >
-                      {[cType, contact.relation, contact.provider]
+                      {[cType, cleanContactField(contact.relation), cleanContactField(contact.provider)]
                         .filter(Boolean)
                         .join(' · ')}
                     </p>
@@ -1324,12 +1336,12 @@ export function TravelPlanContactsPanel({
                     {cleanPhone}
                   </p>
                 ) : null}
-                {contact.email ? (
+                {cleanEmail ? (
                   <p
                     className="text-xs"
                     style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
                   >
-                    {contact.email}
+                    {cleanEmail}
                   </p>
                 ) : null}
                 {cleanAddress ? (
@@ -1342,9 +1354,9 @@ export function TravelPlanContactsPanel({
                 ) : null}
 
                 <div className="flex flex-wrap items-center gap-2 border-t pt-2" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
-                  {cleanPhone ? (
+                  {telHref ? (
                     <a
-                      href={`tel:${cleanPhone}`}
+                      href={telHref}
                       className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold hover:bg-surface-muted"
                       style={{
                         borderColor: 'var(--token-semantic-colors-border-default)',
@@ -1355,9 +1367,22 @@ export function TravelPlanContactsPanel({
                       Call
                     </a>
                   ) : null}
-                  {cleanAddress ? (
+                  {mailHref ? (
                     <a
-                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanAddress)}`}
+                      href={mailHref}
+                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold hover:bg-surface-muted"
+                      style={{
+                        borderColor: 'var(--token-semantic-colors-border-default)',
+                        color: 'var(--token-semantic-colors-text-primary)',
+                      }}
+                    >
+                      <AppIcon name="mail" size={12} />
+                      Email
+                    </a>
+                  ) : null}
+                  {directionsHref ? (
+                    <a
+                      href={directionsHref}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold hover:bg-surface-muted"

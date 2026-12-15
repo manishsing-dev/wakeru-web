@@ -14,7 +14,16 @@ import { CustomBottomTabBar } from '@/design-system/components/CustomBottomTabBa
 function TravelerShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { isAuthenticated, isInitialized, loading, error, refreshUser } = useAuth();
+  const {
+    isAuthenticated,
+    isInitialized,
+    loading,
+    isRetrying,
+    startupPhase,
+    startupErrorStep,
+    error,
+    refreshUser,
+  } = useAuth();
   const { data: unreadCount = 0 } = useUnreadCount();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -37,14 +46,14 @@ function TravelerShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isPublicJoinRoute) return;
-    if (isInitialized && !loading && !error && !isAuthenticated) {
+    if (isInitialized && !loading && !isRetrying && !error && !isAuthenticated) {
       const params = new URLSearchParams({ force: '1' });
       if (pathname && pathname !== '/dashboard') {
         params.set('next', pathname);
       }
       router.replace(`/login?${params.toString()}`);
     }
-  }, [isInitialized, isAuthenticated, loading, error, isPublicJoinRoute, pathname, router]);
+  }, [isInitialized, isAuthenticated, loading, isRetrying, error, isPublicJoinRoute, pathname, router]);
 
   useEffect(() => {
     if (isPublicJoinRoute || typeof window === 'undefined') return;
@@ -79,21 +88,25 @@ function TravelerShell({ children }: { children: React.ReactNode }) {
             >
               <AppIcon name="circle-alert" size={26} />
             </div>
-            <h1 className="text-xl font-bold">We couldn&apos;t verify your session</h1>
+            <h1 className="text-xl font-bold">
+              {startupErrorStep === 'readiness'
+                ? 'Wakeru server did not respond in time'
+                : "We couldn't verify your session"}
+            </h1>
             <p
               className="mt-2 text-sm leading-relaxed"
               style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
             >
-              Check your connection and try again. Your dashboard will open once we confirm your account.
+              {error}
             </p>
             <Button
               className="mt-6"
               variant="primary"
-              loading={loading}
+              loading={isRetrying}
               onClick={() => void refreshUser()}
               leftIcon={<AppIcon name="refresh-cw" size={16} />}
             >
-              Try again
+              Check again
             </Button>
           </section>
         </div>
@@ -103,6 +116,18 @@ function TravelerShell({ children }: { children: React.ReactNode }) {
 
   if (!isPublicJoinRoute && (!isInitialized || !isAuthenticated)) {
     const activeWaitStage = isWaitingForSession ? waitStage : 'initial';
+    const statusTitle =
+      startupPhase === 'verifying_session'
+        ? 'Server is ready'
+        : startupPhase === 'waiting_for_server' || activeWaitStage !== 'initial'
+          ? 'Waking up Wakeru server'
+          : 'Preparing your dashboard';
+    const statusDescription =
+      startupPhase === 'verifying_session'
+        ? 'The backend is awake. Verifying your session and opening your dashboard.'
+        : startupPhase === 'waiting_for_server' || activeWaitStage !== 'initial'
+          ? 'Waiting for the backend server to become ready. Your dashboard will open automatically once it responds.'
+          : 'Checking your session and loading your travel space.';
     return (
       <GlobalBackground>
         <div className="flex min-h-dvh items-center justify-center p-6">
@@ -125,27 +150,23 @@ function TravelerShell({ children }: { children: React.ReactNode }) {
             >
               <span className="h-6 w-6 animate-spin rounded-full border-2 border-current border-t-transparent" />
             </div>
-            <p className="text-lg font-bold">
-              {activeWaitStage === 'initial' ? 'Preparing your dashboard' : 'Waking up Wakeru server'}
-            </p>
+            <p className="text-lg font-bold">{statusTitle}</p>
             <p
               className="mt-2 text-sm"
               style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
             >
-              {activeWaitStage === 'initial'
-                ? 'Checking your session and loading your travel space.'
-                : 'The backend server is waking up from inactivity. Your dashboard will open automatically in a moment.'}
+              {statusDescription}
             </p>
             <div className="mt-6 space-y-2.5" aria-hidden="true">
               <div className="mx-auto h-2 w-3/4 animate-pulse rounded-full bg-current opacity-10" />
               <div className="mx-auto h-2 w-1/2 animate-pulse rounded-full bg-current opacity-10" />
             </div>
-            {activeWaitStage === 'extended' ? (
+            {activeWaitStage === 'extended' || isRetrying ? (
               <Button
                 className="mt-5"
                 variant="outline"
                 size="sm"
-                loading={loading}
+                loading={isRetrying}
                 onClick={() => void refreshUser()}
                 leftIcon={<AppIcon name="refresh-cw" size={14} />}
               >

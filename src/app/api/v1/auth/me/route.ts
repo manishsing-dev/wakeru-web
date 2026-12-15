@@ -8,12 +8,28 @@ import {
   buildCookieHeader,
 } from '@/server/auth';
 import {
+  UpstreamApiError,
+  type UpstreamCallResult,
   callWakeruUpstream,
   getUpstreamPayload,
   isRecord,
   refreshSessionTokens,
 } from '@/server/wakeruApiClient';
 import { jsonError } from '@/server/response';
+
+function buildUpstreamUnavailableResponse(err: unknown, resHeaders: Headers): Response {
+  const status = err instanceof UpstreamApiError ? err.status : 503;
+  const code = err instanceof UpstreamApiError ? err.code : 'SERVICE_UNAVAILABLE';
+  const message =
+    err instanceof Error ? err.message : 'Unable to reach Wakeru backend.';
+  return new Response(
+    JSON.stringify({
+      success: false,
+      error: { code, message },
+    }),
+    { status, headers: resHeaders },
+  );
+}
 
 export async function GET(req: NextRequest) {
   const { accessToken: initialAccessToken, refreshToken, vendorToken, regionCode } =
@@ -33,7 +49,13 @@ export async function GET(req: NextRequest) {
   let activeRefreshToken = refreshToken;
 
   if (!accessToken && !vendorToken && refreshToken) {
-    const refreshed = await refreshSessionTokens(refreshToken, regionCode);
+    let refreshed: Awaited<ReturnType<typeof refreshSessionTokens>>;
+    try {
+      refreshed = await refreshSessionTokens(refreshToken, regionCode);
+    } catch (err) {
+      return buildUpstreamUnavailableResponse(err, resHeaders);
+    }
+
     if (refreshed.tokens) {
       accessToken = refreshed.tokens.accessToken;
       activeRefreshToken = refreshed.tokens.refreshToken || refreshToken;
@@ -45,17 +67,26 @@ export async function GET(req: NextRequest) {
         );
       }
     } else {
-      if (refreshed.status === 401) {
+      const isAuthFailure = refreshed.status === 401 || refreshed.status === 403;
+      if (isAuthFailure) {
         for (const c of clearAllSessionCookieHeaders()) {
           resHeaders.append('Set-Cookie', c);
         }
       }
+      const responseStatus = isAuthFailure ? 401 : refreshed.status || 503;
       return new Response(
-        JSON.stringify({
-          success: false,
-          error: { code: 'UNAUTHORIZED', message: 'Session expired' },
-        }),
-        { status: 401, headers: resHeaders },
+        JSON.stringify(
+          refreshed.data || {
+            success: false,
+            error: {
+              code: isAuthFailure ? 'UNAUTHORIZED' : 'SERVICE_UNAVAILABLE',
+              message: isAuthFailure
+                ? 'Session expired'
+                : 'Backend session refresh temporarily unavailable.',
+            },
+          },
+        ),
+        { status: responseStatus, headers: resHeaders },
       );
     }
   }
@@ -66,7 +97,7 @@ export async function GET(req: NextRequest) {
       accessToken,
       refreshToken: activeRefreshToken,
       regionCode,
-      timeoutMs: 22_000,
+      timeoutMs: 8_000,
     });
     const vsPromise = callWakeruUpstream('/vendor/session', {
       method: 'GET',
@@ -76,18 +107,35 @@ export async function GET(req: NextRequest) {
       timeoutMs: 3_000,
     }).catch(() => null);
 
-    const meRes = await mePromise;
+    let meRes: UpstreamCallResult;
+    try {
+      meRes = await mePromise;
+    } catch (err) {
+      return buildUpstreamUnavailableResponse(err, resHeaders);
+    }
+
     for (const cookie of meRes.setCookieHeaders) {
       resHeaders.append('Set-Cookie', cookie);
     }
 
     if (meRes.status >= 400 || !meRes.data?.success) {
-      for (const c of clearAllSessionCookieHeaders()) {
-        resHeaders.append('Set-Cookie', c);
+      const isAuthFailure = meRes.status === 401 || meRes.status === 403;
+      if (isAuthFailure) {
+        for (const c of clearAllSessionCookieHeaders()) {
+          resHeaders.append('Set-Cookie', c);
+        }
       }
       return new Response(
-        JSON.stringify(meRes.data || { success: false, error: { code: 'UNAUTHORIZED', message: 'Session expired' } }),
-        { status: meRes.status || 401, headers: resHeaders },
+        JSON.stringify(
+          meRes.data || {
+            success: false,
+            error: {
+              code: isAuthFailure ? 'UNAUTHORIZED' : 'SERVICE_UNAVAILABLE',
+              message: isAuthFailure ? 'Session expired' : 'Backend temporarily unavailable.',
+            },
+          },
+        ),
+        { status: meRes.status || 503, headers: resHeaders },
       );
     }
 
@@ -136,19 +184,38 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const vendorMe = await callWakeruUpstream('/vendor/me', {
-    method: 'GET',
-    vendorToken,
-    regionCode,
-  });
+  let vendorMe: UpstreamCallResult;
+  try {
+    vendorMe = await callWakeruUpstream('/vendor/me', {
+      method: 'GET',
+      vendorToken,
+      regionCode,
+      timeoutMs: 8_000,
+    });
+  } catch (err) {
+    return buildUpstreamUnavailableResponse(err, resHeaders);
+  }
 
   if (vendorMe.status >= 400 || !vendorMe.data?.success) {
-    for (const c of clearAllSessionCookieHeaders()) {
-      resHeaders.append('Set-Cookie', c);
+    const isAuthFailure = vendorMe.status === 401 || vendorMe.status === 403;
+    if (isAuthFailure) {
+      for (const c of clearAllSessionCookieHeaders()) {
+        resHeaders.append('Set-Cookie', c);
+      }
     }
     return new Response(
-      JSON.stringify(vendorMe.data || { success: false, error: { code: 'UNAUTHORIZED', message: 'Vendor session expired' } }),
-      { status: vendorMe.status || 401, headers: resHeaders },
+      JSON.stringify(
+        vendorMe.data || {
+          success: false,
+          error: {
+            code: isAuthFailure ? 'UNAUTHORIZED' : 'SERVICE_UNAVAILABLE',
+            message: isAuthFailure
+              ? 'Vendor session expired'
+              : 'Backend temporarily unavailable.',
+          },
+        },
+      ),
+      { status: vendorMe.status || 503, headers: resHeaders },
     );
   }
 

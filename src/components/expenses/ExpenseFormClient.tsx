@@ -24,6 +24,13 @@ import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/component
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
+import {
+  buildExpenseSplitPayload,
+  isExactSplitBalanced,
+  isPercentageSplitBalanced,
+  validateExpenseFormState,
+  type ExpenseFormBlocker,
+} from './expenseFormValidation';
 
 type SplitMethod = 'equal' | 'percentage' | 'exact' | 'shares' | 'personal';
 type IconName = React.ComponentProps<typeof AppIcon>['name'];
@@ -347,7 +354,7 @@ function ExpenseFormInner({
     return equalMemberIdsState;
   }, [equalMemberIdsState, activeMembers]);
 
-  const [percentageByMember, setPercentageByMember] = useState<Record<string, string>>(() => {
+  const [percentageByMemberState, setPercentageByMember] = useState<Record<string, string>>(() => {
     const map: Record<string, string> = {};
     const existing = new Map(
       (expenseToEdit?.splits || []).map((s) => [s.userId, s.percentage]),
@@ -361,7 +368,7 @@ function ExpenseFormInner({
     return map;
   });
 
-  const [exactByMember, setExactByMember] = useState<Record<string, string>>(() => {
+  const [exactByMemberState, setExactByMember] = useState<Record<string, string>>(() => {
     const map: Record<string, string> = {};
     const existing = new Map(
       (expenseToEdit?.splits || []).map((s) => [s.userId, s.amountLocal]),
@@ -373,7 +380,7 @@ function ExpenseFormInner({
     return map;
   });
 
-  const [sharesByMember, setSharesByMember] = useState<Record<string, string>>(() => {
+  const [sharesByMemberState, setSharesByMember] = useState<Record<string, string>>(() => {
     const map: Record<string, string> = {};
     const existing = new Map(
       (expenseToEdit?.splits || []).map((s) => [s.userId, s.shares]),
@@ -384,6 +391,61 @@ function ExpenseFormInner({
     });
     return map;
   });
+
+  const percentageByMember = useMemo<Record<string, string>>(() => {
+    if (
+      activeMembers.length === 0 ||
+      activeMembers.every((m) =>
+        Object.prototype.hasOwnProperty.call(percentageByMemberState, m.userId),
+      )
+    ) {
+      return percentageByMemberState;
+    }
+    const evenPct = (100 / activeMembers.length).toFixed(2);
+    const next = { ...percentageByMemberState };
+    activeMembers.forEach((m) => {
+      if (!Object.prototype.hasOwnProperty.call(next, m.userId)) {
+        next[m.userId] = expenseToEdit ? '0' : evenPct;
+      }
+    });
+    return next;
+  }, [activeMembers, expenseToEdit, percentageByMemberState]);
+
+  const exactByMember = useMemo<Record<string, string>>(() => {
+    if (
+      activeMembers.length === 0 ||
+      activeMembers.every((m) =>
+        Object.prototype.hasOwnProperty.call(exactByMemberState, m.userId),
+      )
+    ) {
+      return exactByMemberState;
+    }
+    const next = { ...exactByMemberState };
+    activeMembers.forEach((m) => {
+      if (!Object.prototype.hasOwnProperty.call(next, m.userId)) {
+        next[m.userId] = '0';
+      }
+    });
+    return next;
+  }, [activeMembers, exactByMemberState]);
+
+  const sharesByMember = useMemo<Record<string, string>>(() => {
+    if (
+      activeMembers.length === 0 ||
+      activeMembers.every((m) =>
+        Object.prototype.hasOwnProperty.call(sharesByMemberState, m.userId),
+      )
+    ) {
+      return sharesByMemberState;
+    }
+    const next = { ...sharesByMemberState };
+    activeMembers.forEach((m) => {
+      if (!Object.prototype.hasOwnProperty.call(next, m.userId)) {
+        next[m.userId] = '1';
+      }
+    });
+    return next;
+  }, [activeMembers, sharesByMemberState]);
 
   // Safe derived fallbacks when stops or members hydrate after mount
   const effectiveStopId = useMemo(() => {
@@ -617,7 +679,7 @@ function ExpenseFormInner({
     [activeMembers, percentageByMember],
   );
   const remainingPercent = 100 - totalPercent;
-  const percentIsValid = Math.abs(remainingPercent) <= 0.05;
+  const percentIsValid = isPercentageSplitBalanced(totalPercent);
 
   const totalExact = useMemo(
     () =>
@@ -628,7 +690,7 @@ function ExpenseFormInner({
     [activeMembers, exactByMember],
   );
   const remainingExact = parsedAmount - totalExact;
-  const exactIsValid = Math.abs(remainingExact) <= 0.05;
+  const exactIsValid = isExactSplitBalanced(parsedAmount, totalExact);
 
   const totalShares = useMemo(
     () =>
@@ -644,6 +706,48 @@ function ExpenseFormInner({
     (splitMethod !== 'percentage' || percentIsValid) &&
     (splitMethod !== 'exact' || exactIsValid) &&
     (splitMethod !== 'shares' || totalShares > 0);
+
+  const saveBlockers = useMemo(
+    () =>
+      validateExpenseFormState({
+        selectedTripId,
+        parsedAmount,
+        title,
+        stopsCount: stops.length,
+        effectiveStopId,
+        splitMethod,
+        equalMemberIds,
+        totalPercent,
+        totalExact,
+        totalShares,
+      }),
+    [
+      selectedTripId,
+      parsedAmount,
+      title,
+      stops.length,
+      effectiveStopId,
+      splitMethod,
+      equalMemberIds,
+      totalPercent,
+      totalExact,
+      totalShares,
+    ],
+  );
+  const primarySaveBlocker = saveBlockers[0] ?? null;
+
+  const focusBlockerField = useCallback((blocker: ExpenseFormBlocker) => {
+    setCurrentStep(blocker.step);
+    setTimeout(() => {
+      if (blocker.field === 'amount') {
+        amountInputRef.current?.focus();
+      } else if (blocker.field === 'title') {
+        titleInputRef.current?.focus();
+      } else if (blocker.field === 'stop') {
+        document.getElementById(stopSelectId)?.focus();
+      }
+    }, 60);
+  }, [stopSelectId]);
 
   if (currentUserRole === 'viewer') {
     return (
@@ -1017,39 +1121,14 @@ function ExpenseFormInner({
       return;
     }
 
-    let splitPayload: Record<string, unknown>;
-    if (splitMethod === 'equal') {
-      splitPayload = { method: 'equal', memberIds: equalMemberIds };
-    } else if (splitMethod === 'personal') {
-      splitPayload = { method: 'personal' };
-    } else if (splitMethod === 'percentage') {
-      splitPayload = {
-        method: 'percentage',
-        members: activeMembers.map((m) => ({
-          userId: m.userId,
-          displayName: m.displayName,
-          percentage: Number.parseFloat(percentageByMember[m.userId] || '0') || 0,
-        })),
-      };
-    } else if (splitMethod === 'exact') {
-      splitPayload = {
-        method: 'exact',
-        members: activeMembers.map((m) => ({
-          userId: m.userId,
-          displayName: m.displayName,
-          amountLocal: Number.parseFloat(exactByMember[m.userId] || '0') || 0,
-        })),
-      };
-    } else {
-      splitPayload = {
-        method: 'shares',
-        members: activeMembers.map((m) => ({
-          userId: m.userId,
-          displayName: m.displayName,
-          shares: Math.max(0, Number.parseInt(sharesByMember[m.userId] || '1', 10) || 0),
-        })),
-      };
-    }
+    const splitPayload = buildExpenseSplitPayload({
+      splitMethod,
+      equalMemberIds,
+      activeMembers,
+      percentageByMember,
+      exactByMember,
+      sharesByMember,
+    });
 
     const parsedLat = Number.parseFloat(latitude);
     const parsedLng = Number.parseFloat(longitude);
@@ -2795,6 +2874,28 @@ function ExpenseFormInner({
 
       {/* Solid Footer Action Bar */}
       <Card variant="outlined" padding="sm">
+        {(currentStep === 2 || submitAttempted) && primarySaveBlocker ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium"
+            style={{
+              borderColor: 'var(--token-semantic-colors-feedback-warning-border)',
+              backgroundColor: 'var(--token-semantic-colors-feedback-warning-background)',
+              color: 'var(--token-semantic-colors-feedback-warning-text)',
+            }}
+          >
+            <span>Required before saving: {primarySaveBlocker.message}</span>
+            <button
+              type="button"
+              onClick={() => focusBlockerField(primarySaveBlocker)}
+              className="cursor-pointer font-semibold underline"
+            >
+              Fix now
+            </button>
+          </div>
+        ) : null}
+
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
           <Button
             type="button"
@@ -2810,6 +2911,7 @@ function ExpenseFormInner({
             {currentStep === 0 ? (
               <>
                 <Button
+                  key="customize-split-btn"
                   type="button"
                   variant="outline"
                   className="w-full sm:w-auto"
@@ -2819,6 +2921,7 @@ function ExpenseFormInner({
                   Customize Split
                 </Button>
                 <Button
+                  key="details-save-expense-btn"
                   type="submit"
                   variant="primary"
                   className="w-full sm:w-auto"
@@ -2831,6 +2934,7 @@ function ExpenseFormInner({
               </>
             ) : currentStep < 2 ? (
               <Button
+                key="continue-step-btn"
                 type="button"
                 variant="primary"
                 className="w-full sm:w-auto"
@@ -2842,6 +2946,7 @@ function ExpenseFormInner({
               </Button>
             ) : (
               <Button
+                key="review-save-expense-btn"
                 type="submit"
                 variant="primary"
                 className="w-full sm:w-auto"

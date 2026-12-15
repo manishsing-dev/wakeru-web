@@ -11,6 +11,7 @@ import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { GlassCard } from '@/design-system/components/GlassCard';
 import { Typography } from '@/design-system/components/Typography';
+import { partitionTravelPlanContacts } from './travelPlanContactUtils';
 
 function formatBookingDate(date?: string, time?: string): string {
   if (!date) return 'Date not set';
@@ -277,7 +278,9 @@ export function TripPlanningHighlights({
   const transport = plan.transportDetails ?? [];
   const checklist = plan.checklist ?? [];
   const documents = plan.documents ?? [];
-  const contacts = plan.importantContacts ?? [];
+  const contacts = partitionTravelPlanContacts(
+    plan.importantContacts ?? plan.emergencyContacts ?? [],
+  ).savedContacts;
   const packingCount = (plan.packingList ?? []).reduce(
     (count, item) =>
       count + ('items' in item ? item.items.length : 1),

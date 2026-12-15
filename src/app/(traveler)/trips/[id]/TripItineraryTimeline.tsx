@@ -18,6 +18,7 @@ import type {
   ITransportDetail,
 } from '@/types/travelPlan.types';
 import type { IStop } from '@/types/trip.types';
+import { getStopDisplayLabel, isPlaceholderStop } from './tripDestinationUtils';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -1278,7 +1279,11 @@ export function TripItineraryTimeline({
                         (s) => (s._id || s.id) === event.target.value,
                       );
                       if (selected) {
-                        setDestination(selected.city || selected.name);
+                        setDestination(
+                          isPlaceholderStop(selected, tripTitle)
+                            ? ''
+                            : getStopDisplayLabel(selected, tripTitle),
+                        );
                       }
                     }}
                     className="w-full border px-3 py-2 font-medium"
@@ -1287,7 +1292,7 @@ export function TripItineraryTimeline({
                     <option value="">No destination yet</option>
                     {orderedStops.map((stop) => (
                       <option key={stop._id || stop.id} value={stop._id || stop.id}>
-                        {stop.city || stop.name}
+                        {getStopDisplayLabel(stop, tripTitle)}
                       </option>
                     ))}
                   </select>
@@ -1401,7 +1406,7 @@ export function TripItineraryTimeline({
             >
               <div>
                 <p className="font-bold" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
-                  Stop {idx + 1}: {stop.city || stop.name}
+                  Stop {idx + 1}: {getStopDisplayLabel(stop, tripTitle)}
                 </p>
                 <p style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
                   {stop.startDate ? formatDayPillParts(stop.startDate).full : 'Auto-assigned date'}

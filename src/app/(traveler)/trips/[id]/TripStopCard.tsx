@@ -2,21 +2,26 @@ import Link from 'next/link';
 import { formatCurrency, formatDateRange } from '@/lib/formatters';
 import type { IStop } from '@/types/trip.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
+import { getStopDisplayLabel, isPlaceholderStop } from './tripDestinationUtils';
 
 export function TripStopCard({
   stop,
   index,
   tripId,
+  tripTitle,
   baseCurrency,
 }: {
   stop: IStop;
   index: number;
   tripId: string;
+  tripTitle?: string;
   baseCurrency: string;
 }) {
   const spentLocal = stop.totalSpentLocal ?? 0;
   const budget = stop.budget ?? 0;
   const spentRatio = budget > 0 ? spentLocal / budget : 0;
+  const isPlaceholder = isPlaceholderStop(stop, tripTitle);
+  const displayLabel = getStopDisplayLabel(stop, tripTitle);
 
   return (
     <Link
@@ -123,9 +128,13 @@ export function TripStopCard({
       <div className="mt-4">
         <h3
           className="truncate text-lg font-bold"
-          style={{ color: 'var(--token-semantic-colors-text-primary)' }}
+          style={{
+            color: isPlaceholder
+              ? 'var(--token-semantic-colors-text-secondary)'
+              : 'var(--token-semantic-colors-text-primary)',
+          }}
         >
-          {stop.city || stop.name}
+          {displayLabel}
         </h3>
         <p
           className="mt-1 flex items-center gap-1.5 truncate text-xs"
@@ -134,7 +143,9 @@ export function TripStopCard({
           <AppIcon name="calendar" size={13} />
           {formatDateRange(stop.startDate, stop.endDate)}
           <span aria-hidden="true">·</span>
-          {stop.country || stop.currency || baseCurrency}
+          {isPlaceholder
+            ? `Unpinned · ${stop.currency || baseCurrency}`
+            : stop.country || stop.currency || baseCurrency}
         </p>
       </div>
 

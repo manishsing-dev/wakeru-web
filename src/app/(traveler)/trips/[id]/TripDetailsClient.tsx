@@ -50,6 +50,12 @@ import { TravelPlanWorkspace } from './TravelPlanWorkspace';
 import { TripExpenseTimeline } from './TripExpenseTimeline';
 import { TripOverviewDashboard } from './TripOverviewDashboard';
 import { TripStopCard } from './TripStopCard';
+import {
+  formatTripHeaderDestinations,
+  getRealDestinationStops,
+  getStopDisplayLabel,
+  isPlaceholderStop,
+} from './tripDestinationUtils';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -136,7 +142,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
     error: settlementErrObj,
     refetch: refetchSettlement,
   } = useSettlement(tripId, {
-    enabled: activeTab === 'Settle' || activeTab === 'Overview',
+    enabled: activeTab === 'Settle' || activeTab === 'Overview' || reportModalOpen,
   });
   const { data: travelPlanOverview } = useTravelPlanOverview(tripId);
   const {
@@ -271,10 +277,12 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
     }
   };
 
+  const reportOptions = { settlement: settlementData?.settlement };
+
   const handlePrintPdfReport = () => {
-    const started = printTripReportPdf(trip, expenses);
+    const started = printTripReportPdf(trip, expenses, reportOptions);
     if (!started) {
-      downloadTripReportFile(trip, expenses);
+      downloadTripReportFile(trip, expenses, reportOptions);
       showToast.info(
         'Report Downloaded',
         'Browser print was unavailable, so the printable HTML report was downloaded instead.',
@@ -285,13 +293,13 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   };
 
   const handleDownloadReport = () => {
-    downloadTripReportFile(trip, expenses);
+    downloadTripReportFile(trip, expenses, reportOptions);
     showToast.success('Report Downloaded', 'Open the downloaded file to print or archive.');
     setReportModalOpen(false);
   };
 
   const handleCopyTextReport = async () => {
-    const ok = await copyToClipboard(buildTripTextReport(trip, expenses));
+    const ok = await copyToClipboard(buildTripTextReport(trip, expenses, reportOptions));
     if (ok) {
       showToast.success('Report Copied', 'Trip text report copied to clipboard.');
       setReportModalOpen(false);
@@ -306,7 +314,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   const handleShareTextReport = async () => {
     const res = await shareContent({
       title: `${trip.title} — Trip Report`,
-      text: buildTripTextReport(trip, expenses),
+      text: buildTripTextReport(trip, expenses, reportOptions),
     });
     if (res.copied) {
       showToast.success('Report Copied', 'Trip text report copied to clipboard.');
@@ -474,18 +482,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                     Destinations
                   </Typography>
                   <Typography variant="caption" weight="bold" color="textPrimary" truncate>
-                    {(() => {
-                      const realStops = stops.filter(
-                        (s) =>
-                          s.name &&
-                          s.name.trim() !== (trip.title || '').trim() &&
-                          s.name.trim() !== 'Primary Stop',
-                      );
-                      if (realStops.length > 0) {
-                        return realStops.map((stop) => stop.city || stop.name).join(' · ');
-                      }
-                      return trip.destination?.trim() || 'Add a destination';
-                    })()}
+                    {formatTripHeaderDestinations(stops, trip.destination, trip.title)}
                   </Typography>
                 </div>
               </div>
@@ -636,6 +633,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
       {activeTab === 'Overview' ? (
         <div className="space-y-5">
           <TripOverviewDashboard
+            key={tripId}
             tripId={tripId}
             trip={trip}
             plannedBudget={
@@ -649,6 +647,9 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             pendingSettlementsCount={pendingSettlementsCount}
             pendingSettlementAmount={pendingSettlementAmount}
             expenses={expenses}
+            expensesLoading={expensesLoading}
+            expensesError={expensesError}
+            onRetryExpenses={() => void refetchExpenses()}
             members={members}
             onExpenseClick={(expense) =>
               router.push(`/expenses/${expense._id || expense.id}`)
@@ -672,7 +673,10 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                   Your route
                 </Typography>
                 <Typography variant="caption" color="textSecondary">
-                  {stops.length} destination{stops.length === 1 ? '' : 's'} · {members.length} crew member{members.length === 1 ? '' : 's'}
+                  {(() => {
+                    const realDestinations = getRealDestinationStops(stops, trip.title);
+                    return `${realDestinations.length} destination${realDestinations.length === 1 ? '' : 's'} · ${members.length} crew member${members.length === 1 ? '' : 's'}`;
+                  })()}
                 </Typography>
               </div>
               <Button
@@ -694,51 +698,61 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               />
             ) : (
               <div className="flex gap-3 overflow-x-auto pb-1">
-                {stops.map((stop, index) => (
-                  <button
-                    key={stop._id || stop.id || index}
-                    type="button"
-                    onClick={() =>
-                      router.push(
-                        `/trips/${tripId}/stops/${stop._id || stop.id}`,
-                      )
-                    }
-                    className="flex min-w-[210px] flex-1 items-center gap-3 rounded-2xl border p-3 text-left transition-transform hover:-translate-y-0.5"
-                    style={{
-                      borderColor: 'var(--token-semantic-colors-border-subtle)',
-                      backgroundColor: 'var(--token-semantic-colors-surface-background)',
-                    }}
-                  >
-                    <span
-                      className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-lg"
+                {stops.map((stop, index) => {
+                  const placeholder = isPlaceholderStop(stop, trip.title);
+                  const stopLabel = getStopDisplayLabel(stop, trip.title);
+                  return (
+                    <button
+                      key={stop._id || stop.id || index}
+                      type="button"
+                      onClick={() =>
+                        router.push(
+                          `/trips/${tripId}/stops/${stop._id || stop.id}`,
+                        )
+                      }
+                      className="flex min-w-[210px] flex-1 items-center gap-3 rounded-2xl border p-3 text-left transition-transform hover:-translate-y-0.5"
                       style={{
-                        backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+                        borderColor: 'var(--token-semantic-colors-border-subtle)',
+                        backgroundColor: 'var(--token-semantic-colors-surface-background)',
                       }}
                     >
-                      {stop.emoji || '📍'}
-                    </span>
-                    <span className="min-w-0 flex-1">
                       <span
-                        className="block truncate text-sm font-bold"
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-lg"
+                        style={{
+                          backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+                        }}
+                      >
+                        {stop.emoji || '📍'}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span
+                          className="block truncate text-sm font-bold"
+                          style={{
+                            color: placeholder
+                              ? 'var(--token-semantic-colors-text-secondary)'
+                              : 'var(--token-semantic-colors-text-primary)',
+                          }}
+                        >
+                          {placeholder ? stopLabel : `${index + 1}. ${stopLabel}`}
+                        </span>
+                        <span
+                          className="block truncate text-xs"
+                          style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+                        >
+                          {placeholder
+                            ? `Tap to add destination · ${stop.currency || baseCurrency}`
+                            : stop.country || stop.currency || baseCurrency}
+                        </span>
+                      </span>
+                      <span
+                        className="shrink-0 text-xs font-bold"
                         style={{ color: 'var(--token-semantic-colors-text-primary)' }}
                       >
-                        {index + 1}. {stop.city || stop.name}
+                        {formatCurrency(stop.totalSpentBase ?? 0, baseCurrency)}
                       </span>
-                      <span
-                        className="block truncate text-xs"
-                        style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
-                      >
-                        {stop.country || stop.currency || baseCurrency}
-                      </span>
-                    </span>
-                    <span
-                      className="shrink-0 text-xs font-bold"
-                      style={{ color: 'var(--token-semantic-colors-text-primary)' }}
-                    >
-                      {formatCurrency(stop.totalSpentBase ?? 0, baseCurrency)}
-                    </span>
-                  </button>
-                ))}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </GlassCard>
@@ -858,7 +872,13 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Typography variant="subtitle" weight="bold" color="textPrimary">
-              Itinerary Stops ({stops.length})
+              {(() => {
+                const realDestinations = getRealDestinationStops(stops, trip.title);
+                if (realDestinations.length === stops.length) {
+                  return `Itinerary Stops (${stops.length})`;
+                }
+                return `Itinerary Stops (${realDestinations.length} destination${realDestinations.length === 1 ? '' : 's'})`;
+              })()}
             </Typography>
             <div className="flex gap-2">
               {stops.length > 1 ? (
@@ -897,6 +917,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                   stop={stop}
                   index={idx}
                   tripId={tripId}
+                  tripTitle={trip.title}
                   baseCurrency={baseCurrency}
                 />
               ))}
@@ -1297,15 +1318,10 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
       {activeTab === 'Explore' ? (
         <GlassCard padding="lg" className="space-y-4">
           {(() => {
+            const firstRealStop = getRealDestinationStops(stops, trip.title)[0];
             const realDestination =
               trip.destination?.trim() ||
-              stops.find(
-                (s) =>
-                  s.name &&
-                  s.name.trim() !== (trip.title || '').trim() &&
-                  s.name.trim() !== 'Primary Stop' &&
-                  Boolean(s.city || s.country || s.location?.formattedAddress),
-              )?.name ||
+              (firstRealStop ? getStopDisplayLabel(firstRealStop, trip.title) : '') ||
               '';
             return (
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1673,10 +1689,27 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
           >
             Copy Text Report
           </Button>
+          {settlementLoading && !settlementData ? (
+            <p
+              className="text-xs"
+              style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
+              role="status"
+            >
+              Syncing Settle Up balances…
+            </p>
+          ) : settlementError && !settlementData ? (
+            <p
+              className="text-xs"
+              style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
+              role="status"
+            >
+              Settle Up unavailable; showing net before settlements.
+            </p>
+          ) : null}
           <textarea
             readOnly
             aria-label="Text report preview"
-            value={buildTripTextReport(trip, expenses)}
+            value={buildTripTextReport(trip, expenses, reportOptions)}
             rows={5}
             onFocus={(e) => e.currentTarget.select()}
             className="w-full rounded-xl border p-2.5 text-xs font-mono"

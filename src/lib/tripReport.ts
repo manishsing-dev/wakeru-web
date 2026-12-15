@@ -1,6 +1,159 @@
   import { formatCurrency, formatDate, formatDateRange } from '@/lib/formatters';
 import type { IExpense } from '@/types/expense.types';
-import type { ITrip } from '@/types/trip.types';
+import type { ISettlement } from '@/types/settlement.types';
+import type { ITrip, ITripMember } from '@/types/trip.types';
+
+export interface TripReportOptions {
+  settlement?: ISettlement | null;
+}
+
+export interface TripReportMemberBalanceRow {
+  userId: string;
+  name: string;
+  paidBase: number;
+  shareBase: number;
+  preSettlementNet: number;
+  outstandingNet: number;
+  balanceSource: 'settlement' | 'expense_fallback';
+}
+
+interface SettlementPartyRef {
+  _id?: string;
+  id?: string;
+  userId?: string;
+  firebaseUid?: string;
+  displayName?: string;
+  name?: string;
+}
+
+function getSafeNum(value: unknown): number {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function getPartyCandidateIds(party: unknown, explicitId?: string): string[] {
+  const ids: string[] = [];
+  if (explicitId) ids.push(explicitId.trim());
+  if (typeof party === 'string' && party.trim()) {
+    ids.push(party.trim());
+  } else if (party && typeof party === 'object') {
+    const obj = party as SettlementPartyRef;
+    [obj.firebaseUid, obj.userId, obj._id, obj.id].forEach((candidate) => {
+      if (candidate && String(candidate).trim()) {
+        ids.push(String(candidate).trim());
+      }
+    });
+  }
+  return Array.from(new Set(ids));
+}
+
+function getPartyName(party: unknown, explicitName?: string): string {
+  if (explicitName && explicitName.trim()) return explicitName.trim();
+  if (party && typeof party === 'object') {
+    const obj = party as SettlementPartyRef;
+    if (obj.displayName?.trim()) return obj.displayName.trim();
+    if (obj.name?.trim()) return obj.name.trim();
+  }
+  return '';
+}
+
+function findMatchingMemberIndex(
+  members: ITripMember[],
+  candidateIds: string[],
+  partyName: string,
+): number {
+  if (candidateIds.length > 0) {
+    const byId = members.findIndex((member) => {
+      const mRecord = member as ITripMember & { firebaseUid?: string };
+      const memberIds = [member.userId, member.id, mRecord.firebaseUid]
+        .filter(Boolean)
+        .map((v) => String(v).trim());
+      return candidateIds.some((id) => memberIds.includes(id));
+    });
+    if (byId !== -1) return byId;
+  }
+  const normalizedName = partyName.trim().toLowerCase();
+  if (!normalizedName) return -1;
+  return members.findIndex(
+    (member) =>
+      (member.displayName || member.name || '').trim().toLowerCase() ===
+      normalizedName,
+  );
+}
+
+/**
+ * Resolves each member's outstanding balance directly from the active Settle Up
+ * snapshot (unconfirmed transfers) when available, while keeping gross expense
+ * paid/share totals separate so confirmed payments are never miscounted.
+ */
+export function resolveTripReportMemberBalances(
+  trip: ITrip,
+  settlement?: ISettlement | null,
+): TripReportMemberBalanceRow[] {
+  const members = Array.isArray(trip.members) ? trip.members : [];
+  const hasSettlementSnapshot = Boolean(
+    settlement && Array.isArray(settlement.transactions),
+  );
+
+  const outstandingByMemberIndex = new Map<number, number>();
+  if (hasSettlementSnapshot && settlement) {
+    for (const tx of settlement.transactions) {
+      if (String(tx.status || 'pending').toLowerCase() === 'confirmed') {
+        continue;
+      }
+      const amount = getSafeNum(tx.amountBase ?? tx.amount);
+      if (amount <= 0) continue;
+
+      const rawTx = tx as unknown as {
+        from?: unknown;
+        to?: unknown;
+        fromName?: string;
+        toName?: string;
+      };
+      const fromIdx = findMatchingMemberIndex(
+        members,
+        getPartyCandidateIds(rawTx.from, tx.fromUserId),
+        getPartyName(rawTx.from, tx.fromUserName || rawTx.fromName),
+      );
+      const toIdx = findMatchingMemberIndex(
+        members,
+        getPartyCandidateIds(rawTx.to, tx.toUserId),
+        getPartyName(rawTx.to, tx.toUserName || rawTx.toName),
+      );
+
+      if (fromIdx !== -1) {
+        outstandingByMemberIndex.set(
+          fromIdx,
+          (outstandingByMemberIndex.get(fromIdx) ?? 0) - amount,
+        );
+      }
+      if (toIdx !== -1) {
+        outstandingByMemberIndex.set(
+          toIdx,
+          (outstandingByMemberIndex.get(toIdx) ?? 0) + amount,
+        );
+      }
+    }
+  }
+
+  return members.map((member, index) => {
+    const paidBase = getSafeNum(member.totalPaidBase);
+    const shareBase = getSafeNum(member.totalOwesBase);
+    const preSettlementNet = paidBase - shareBase;
+    const outstandingNet = hasSettlementSnapshot
+      ? outstandingByMemberIndex.get(index) ?? 0
+      : preSettlementNet;
+    return {
+      userId: member.userId || member.id || `member_${index}`,
+      name: member.displayName || member.name || 'Traveler',
+      paidBase,
+      shareBase,
+      preSettlementNet,
+      outstandingNet,
+      balanceSource: hasSettlementSnapshot ? 'settlement' : 'expense_fallback',
+    };
+  });
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -11,12 +164,11 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
-function getSafeNum(value: unknown): number {
-  const num = Number(value);
-  return Number.isFinite(num) ? num : 0;
-}
-
-export function buildTripTextReport(trip: ITrip, expenses: IExpense[] = []): string {
+export function buildTripTextReport(
+  trip: ITrip,
+  expenses: IExpense[] = [],
+  options?: TripReportOptions,
+): string {
   const currency = trip.baseCurrency || trip.currency || 'INR';
   const expensesSum = expenses.reduce(
     (sum, e) => sum + getSafeNum(e.amountBase ?? e.convertedAmountBase ?? e.amount),
@@ -70,20 +222,34 @@ export function buildTripTextReport(trip: ITrip, expenses: IExpense[] = []): str
     lines.push('No stops added.');
   }
 
-  lines.push('', '--- MEMBER BALANCES ---');
-  for (const member of trip.members ?? []) {
-    const paid = getSafeNum(member.totalPaidBase);
-    const owes = getSafeNum(member.totalOwesBase);
-    const net = paid - owes;
-    const name = member.displayName || member.name || 'Traveler';
+  const memberBalances = resolveTripReportMemberBalances(
+    trip,
+    options?.settlement,
+  );
+  const usingSettlement = memberBalances.some(
+    (b) => b.balanceSource === 'settlement',
+  );
+  lines.push(
+    '',
+    usingSettlement
+      ? '--- MEMBER BALANCES (SETTLE UP OUTSTANDING) ---'
+      : '--- MEMBER BALANCES (NET BEFORE SETTLEMENTS) ---',
+  );
+  for (const row of memberBalances) {
+    const net = row.outstandingNet;
     const status =
-      net > 0
+      net > 0.005
         ? `Gets back ${formatCurrency(net, currency)}`
-        : net < 0
+        : net < -0.005
           ? `Owes ${formatCurrency(Math.abs(net), currency)}`
           : 'Settled';
+    const preNetDiffers =
+      Math.abs(row.outstandingNet - row.preSettlementNet) > 0.005;
+    const preNetLabel = preNetDiffers
+      ? ` | Net before settlements: ${row.preSettlementNet >= 0 ? '+' : '-'}${formatCurrency(Math.abs(row.preSettlementNet), currency)}`
+      : '';
     lines.push(
-      `• ${name}: ${status} (Paid: ${formatCurrency(paid, currency)} | Share: ${formatCurrency(owes, currency)})`,
+      `• ${row.name}: ${status} (Paid: ${formatCurrency(row.paidBase, currency)} | Expense share: ${formatCurrency(row.shareBase, currency)}${preNetLabel})`,
     );
   }
 
@@ -91,7 +257,11 @@ export function buildTripTextReport(trip: ITrip, expenses: IExpense[] = []): str
   return lines.join('\n');
 }
 
-export function buildTripHtmlReport(trip: ITrip, expenses: IExpense[] = []): string {
+export function buildTripHtmlReport(
+  trip: ITrip,
+  expenses: IExpense[] = [],
+  options?: TripReportOptions,
+): string {
   const currency = trip.baseCurrency || trip.currency || 'INR';
   const expensesSum = expenses.reduce(
     (sum, e) => sum + getSafeNum(e.amountBase ?? e.convertedAmountBase ?? e.amount),
@@ -149,29 +319,38 @@ export function buildTripHtmlReport(trip: ITrip, expenses: IExpense[] = []): str
         .join('')
     : '<div class="empty">No stops added yet</div>';
 
-  const membersHtml = (trip.members ?? [])
-    .map((member) => {
-      const paid = getSafeNum(member.totalPaidBase);
-      const owes = getSafeNum(member.totalOwesBase);
-      const net = paid - owes;
-      const name = member.displayName || member.name || 'Traveler';
-      const initial = escapeHtml(name.slice(0, 1).toUpperCase());
+  const memberBalances = resolveTripReportMemberBalances(
+    trip,
+    options?.settlement,
+  );
+  const usingSettlement = memberBalances.some(
+    (b) => b.balanceSource === 'settlement',
+  );
+  const membersHtml = memberBalances
+    .map((row) => {
+      const net = row.outstandingNet;
+      const initial = escapeHtml(row.name.slice(0, 1).toUpperCase());
       let badgeClass = 'settled';
       let badgeText = 'Settled';
-      if (net > 0) {
+      if (net > 0.005) {
         badgeClass = 'gets-back';
         badgeText = `Gets back ${formatCurrency(net, currency)}`;
-      } else if (net < 0) {
+      } else if (net < -0.005) {
         badgeClass = 'owes';
         badgeText = `Owes ${formatCurrency(Math.abs(net), currency)}`;
       }
+      const preNetDiffers =
+        Math.abs(row.outstandingNet - row.preSettlementNet) > 0.005;
+      const preNetSuffix = preNetDiffers
+        ? ` &bull; Net before settlements: ${row.preSettlementNet >= 0 ? '+' : '-'}${escapeHtml(formatCurrency(Math.abs(row.preSettlementNet), currency))}`
+        : '';
       return `
         <div class="list-item">
           <div class="item-left">
             <span class="avatar-fallback">${initial}</span>
             <div>
-              <div class="item-title">${escapeHtml(name)}</div>
-              <div class="item-subtitle">Paid: ${escapeHtml(formatCurrency(paid, currency))} &bull; Share: ${escapeHtml(formatCurrency(owes, currency))}</div>
+              <div class="item-title">${escapeHtml(row.name)}</div>
+              <div class="item-subtitle">Paid: ${escapeHtml(formatCurrency(row.paidBase, currency))} &bull; Expense share: ${escapeHtml(formatCurrency(row.shareBase, currency))}${preNetSuffix}</div>
             </div>
           </div>
           <div class="item-right">
@@ -240,7 +419,7 @@ export function buildTripHtmlReport(trip: ITrip, expenses: IExpense[] = []): str
       ${stopsHtml}
     </div>
     <div class="card">
-      <h2 class="section-title">Member Balances</h2>
+      <h2 class="section-title">${usingSettlement ? 'Member Balances (Outstanding · Settle Up)' : 'Member Balances (Before Settlements)'}</h2>
       ${membersHtml}
     </div>
     <div class="footer">Generated with Wakeru</div>
@@ -252,9 +431,13 @@ export function buildTripHtmlReport(trip: ITrip, expenses: IExpense[] = []): str
 /**
  * Same-tab hidden-iframe PDF print (WAK-15) so browser popup blockers never show a blank popup.
  */
-export function printTripReportPdf(trip: ITrip, expenses: IExpense[] = []): boolean {
+export function printTripReportPdf(
+  trip: ITrip,
+  expenses: IExpense[] = [],
+  options?: TripReportOptions,
+): boolean {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
-  const html = buildTripHtmlReport(trip, expenses);
+  const html = buildTripHtmlReport(trip, expenses, options);
   try {
     const iframe = document.createElement('iframe');
     iframe.setAttribute('aria-hidden', 'true');
@@ -293,9 +476,13 @@ export function printTripReportPdf(trip: ITrip, expenses: IExpense[] = []): bool
   }
 }
 
-export function downloadTripReportFile(trip: ITrip, expenses: IExpense[] = []): void {
+export function downloadTripReportFile(
+  trip: ITrip,
+  expenses: IExpense[] = [],
+  options?: TripReportOptions,
+): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  const html = buildTripHtmlReport(trip, expenses);
+  const html = buildTripHtmlReport(trip, expenses, options);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

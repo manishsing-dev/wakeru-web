@@ -14,6 +14,7 @@ import {
 } from '@/hooks/useTrips';
 import { formatCurrency, formatDateRange, getCategoryMeta } from '@/lib/formatters';
 import { TripExpenseTimeline } from '../../TripExpenseTimeline';
+import { getStopDisplayLabel } from '../../tripDestinationUtils';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type { IStop } from '@/types/trip.types';
@@ -266,7 +267,7 @@ export function StopDetailsClient({
             <div className="min-w-0 pt-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Typography variant="h1" weight="bold" color="textPrimary">
-                  {stop?.city || stop?.name || 'Stop Details'}
+                  {stop ? getStopDisplayLabel(stop, trip?.title) : 'Stop Details'}
                 </Typography>
                 <Badge variant="neutral" label={localCurrency} />
                 {stop?.countryCode ? (

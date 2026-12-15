@@ -1,0 +1,233 @@
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
+
+const TEST_USER = {
+  _id: 'usr_manish',
+  id: 'usr_manish',
+  name: 'Manish',
+  displayName: 'Manish',
+  email: 'manish@wakeru.test',
+  role: 'user',
+  activeMode: 'customer',
+  preferences: {
+    theme: 'light',
+    defaultCurrency: 'INR',
+    language: 'en',
+    timezone: 'Asia/Kolkata',
+  },
+};
+
+const PLACEHOLDER_CONTACTS = [
+  { _id: 'c1', type: 'emergency', name: 'Emergency Contact', phone: 'Not provided', isPrimary: true },
+  { _id: 'c2', type: 'insurance', name: 'Travel Insurance', phone: 'Not provided', isPrimary: true },
+  { _id: 'c3', type: 'hotel', name: 'Hotel', phone: 'Not provided', isPrimary: true },
+  { _id: 'c4', type: 'embassy', name: 'Embassy', phone: 'Not provided', isPrimary: true },
+  { _id: 'c5', type: 'localEmergency', name: 'Police', phone: 'Not provided', isPrimary: true },
+  { _id: 'c6', type: 'localEmergency', name: 'Ambulance', phone: 'Not provided', isPrimary: false },
+  { _id: 'c7', type: 'localEmergency', name: 'Fire', phone: 'Not provided', isPrimary: false },
+];
+
+async function setupGoaPlannerMocks(
+  context: BrowserContext,
+  page: Page,
+  contacts: Array<Record<string, unknown>>,
+) {
+  await context.addCookies([
+    {
+      name: 'wakeru_access_token',
+      value: 'qa_demo_token',
+      url: 'http://localhost:3000',
+    },
+  ]);
+
+  const trip = {
+    _id: 'trip_goa_wak05',
+    tripId: 'trip_goa_wak05',
+    title: 'QA Demo: Goa Weekend',
+    baseCurrency: 'INR',
+    totalSpentBase: 0,
+    startDate: '2026-12-14T00:00:00.000Z',
+    endDate: '2026-12-19T00:00:00.000Z',
+    members: [
+      { userId: 'usr_manish', displayName: 'Manish', role: 'owner', isActive: true },
+      { userId: 'usr_friend', displayName: 'Trip Split', role: 'member', isActive: true },
+    ],
+    stops: [
+      {
+        _id: 'stop_legacy_goa',
+        title: 'QA Demo: Goa Weekend',
+        name: 'QA Demo: Goa Weekend',
+        currency: 'INR',
+        currentExchangeRate: 1,
+        totalSpentLocal: 0,
+        totalSpentBase: 0,
+        expenseCount: 0,
+        order: 0,
+      },
+    ],
+  };
+
+  const plan = {
+    _id: 'plan_goa_1',
+    tripId: 'trip_goa_wak05',
+    itinerary: [],
+    checklist: [],
+    flightDetails: [],
+    accommodationDetails: [],
+    transportDetails: [],
+    packingList: [],
+    documents: [],
+    importantContacts: contacts,
+    planningProgress: { overall: 0 },
+  };
+
+  await page.route('**/api/**', async (route) => {
+    const url = route.request().url();
+
+    if (url.includes('/api/v1/auth/me')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: {
+            user: TEST_USER,
+            vendor: null,
+            hasVendorAccount: false,
+            regionCode: 'IN',
+          },
+        }),
+      });
+    }
+
+    if (url.includes('/api/v1/trips/trip_goa_wak05/plan/contacts')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, data: contacts }),
+      });
+    }
+
+    if (
+      url.includes('/api/v1/trips/trip_goa_wak05/plan/overview') ||
+      url.includes('/api/v1/trips/trip_goa_wak05/plan')
+    ) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, data: { plan } }),
+      });
+    }
+
+    if (url.includes('/api/v1/expenses/trip/trip_goa_wak05/analytics')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: { overall: { totalSpent: 0, expenseCount: 0 }, byCategory: [], dailyTrend: [] },
+        }),
+      });
+    }
+
+    if (url.includes('/api/v1/expenses/trip/trip_goa_wak05')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: { items: [], expenses: [], pagination: { page: 1, limit: 30, totalPages: 1, total: 0 } },
+        }),
+      });
+    }
+
+    if (url.includes('/api/v1/trips/trip_goa_wak05')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, data: { trip } }),
+      });
+    }
+
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: {} }),
+    });
+  });
+}
+
+test('WAK-05 & WAK-19: unlocated placeholder stops show No destination yet and placeholder contacts count as 0', async ({
+  context,
+  page,
+}) => {
+  await setupGoaPlannerMocks(context, page, PLACEHOLDER_CONTACTS);
+
+  await page.goto('/trips/trip_goa_wak05');
+  const acceptConsent = page.getByRole('button', { name: 'Accept all' });
+  if (await acceptConsent.isVisible({ timeout: 2_500 }).catch(() => false)) {
+    await acceptConsent.click();
+  }
+
+  // WAK-05 Overview: header says Add a destination, counts show 0 destinations, stop card does not use trip title
+  await expect(page.getByText('Add a destination')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText('0 destinations · 2 crew members')).toBeVisible();
+  const overviewRegion = page.getByRole('region', { name: 'Trip spending overview' });
+  await expect(overviewRegion.getByText('0 destinations')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: /No destination yet.*Tap to add destination/i }),
+  ).toBeVisible();
+
+  // WAK-05 Stops tab: heading shows 0 destinations and card uses No destination yet
+  await page.getByRole('tab', { name: 'Stops' }).click();
+  await expect(page.getByText('Itinerary Stops (0 destinations)')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 3, name: 'No destination yet' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 3, name: 'QA Demo: Goa Weekend' })).toHaveCount(0);
+
+  // WAK-19 Planner Contacts: all 7 placeholders excluded from saved count, no tel:Not provided, no Primary badge
+  await page.getByRole('tab', { name: 'Planner' }).click();
+  const contactsTab = page.getByRole('tab', { name: /Contacts/i });
+  await expect(contactsTab).toBeVisible({ timeout: 10_000 });
+  await expect(contactsTab).toContainText('0');
+  await contactsTab.click();
+
+  await expect(page.getByText('0 saved contacts')).toBeVisible();
+  await expect(page.locator('a[href^="tel:Not"]')).toHaveCount(0);
+  await expect(page.getByText('Primary', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Suggested contacts (7 incomplete templates)')).toBeVisible();
+});
+
+test('WAK-19 mixed contacts: keeps empty templates suggested while surfacing 1 valid contact cleanly', async ({
+  context,
+  page,
+}) => {
+  await setupGoaPlannerMocks(context, page, [
+    ...PLACEHOLDER_CONTACTS.slice(0, 6),
+    {
+      _id: 'c_real',
+      type: 'hotel',
+      name: 'Baga Bay Hotel',
+      phone: '+91 98765 43210',
+      address: 'Baga Road, Goa',
+      isPrimary: true,
+    },
+  ]);
+
+  await page.goto('/trips/trip_goa_wak05');
+  const acceptConsent = page.getByRole('button', { name: 'Accept all' });
+  if (await acceptConsent.isVisible({ timeout: 2_500 }).catch(() => false)) {
+    await acceptConsent.click();
+  }
+
+  await page.getByRole('tab', { name: 'Planner' }).click();
+  const contactsTab = page.getByRole('tab', { name: /Contacts/i });
+  await expect(contactsTab).toBeVisible({ timeout: 10_000 });
+  await expect(contactsTab).toContainText('1');
+  await contactsTab.click();
+
+  await expect(page.getByText('1 saved contact')).toBeVisible();
+  await expect(page.getByText('Baga Bay Hotel')).toBeVisible();
+  await expect(page.getByText('Primary', { exact: true })).toHaveCount(1);
+  await expect(page.locator('a[href="tel:+919876543210"]')).toBeVisible();
+  await expect(page.locator('a[href*="google.com/maps"]')).toBeVisible();
+  await expect(page.getByText('Suggested contacts (6 incomplete templates)')).toBeVisible();
+});
