@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   useAddAccommodation,
   useAddFlight,
+  useAddItineraryDay,
   useAddTransport,
   useDeleteAccommodation,
   useDeleteFlight,
@@ -11,6 +13,7 @@ import {
   useUpcomingFlights,
   useUpdateAccommodation,
   useUpdateFlight,
+  useUpdateItineraryDay,
   useUpdateTransport,
 } from '@/hooks/useTravelPlan';
 import { formatCurrency, formatShortDate } from '@/lib/formatters';
@@ -90,6 +93,7 @@ export function TravelPlanLogisticsSections({
   plan,
   canEdit,
 }: TravelPlanLogisticsSectionsProps) {
+  const router = useRouter();
   const { data: upcomingFlights = [] } = useUpcomingFlights(tripId);
   const addFlightMutation = useAddFlight(tripId);
   const updateFlightMutation = useUpdateFlight(tripId);
@@ -102,6 +106,70 @@ export function TravelPlanLogisticsSections({
   const addTransportMutation = useAddTransport(tripId);
   const updateTransportMutation = useUpdateTransport(tripId);
   const deleteTransportMutation = useDeleteTransport(tripId);
+  const addItineraryDayMutation = useAddItineraryDay(tripId);
+  const updateItineraryDayMutation = useUpdateItineraryDay(tripId);
+
+  const linkToItinerary = async (opts: {
+    date?: string;
+    time?: string;
+    title: string;
+    category: 'stay' | 'transit';
+    location?: string;
+    bookingType: 'stay' | 'flight' | 'transport';
+    bookingId?: string;
+  }) => {
+    const isoDate = (opts.date || '').slice(0, 10);
+    if (!isoDate) {
+      showToast.warning('Date required', 'Add a check-in or travel date first.');
+      return;
+    }
+    const existingDays = plan.itinerary ?? [];
+    const targetDay = existingDays.find((d) => (d.date || '').slice(0, 10) === isoDate);
+    const activityItem = {
+      time: opts.time || (opts.bookingType === 'stay' ? '15:00' : '10:00'),
+      activity: opts.title,
+      category: opts.category,
+      ...(opts.location ? { location: opts.location } : {}),
+      linkedBookingType: opts.bookingType,
+      ...(opts.bookingId ? { linkedBookingId: opts.bookingId } : {}),
+    };
+
+    try {
+      if (targetDay?._id) {
+        const nextActivities = [...(targetDay.activities ?? []), activityItem];
+        await updateItineraryDayMutation.mutateAsync({
+          dayId: targetDay._id,
+          data: { activities: nextActivities },
+        });
+      } else {
+        await addItineraryDayMutation.mutateAsync({
+          dayNumber: existingDays.length + 1,
+          date: isoDate,
+          destination: opts.location || '',
+          activities: [activityItem],
+        });
+      }
+      showToast.success('Shown in itinerary', `${opts.title} linked to ${formatShortDate(isoDate)} without adding an expense.`);
+    } catch (err) {
+      showToast.fromError(err, 'Could not link booking to itinerary');
+    }
+  };
+
+  const openLinkedExpense = (opts: {
+    title: string;
+    amount?: number;
+    category: 'stay' | 'transport';
+    stopId?: string;
+  }) => {
+    const params = new URLSearchParams();
+    if (opts.title) params.set('title', opts.title);
+    if (typeof opts.amount === 'number' && opts.amount > 0) {
+      params.set('amount', String(opts.amount));
+    }
+    params.set('category', opts.category);
+    if (opts.stopId) params.set('stopId', opts.stopId);
+    router.push(`/trips/${tripId}/expenses/add?${params.toString()}`);
+  };
 
   const [activeTab, setActiveTab] = useState<LogisticsTab>('all');
 
@@ -681,9 +749,41 @@ export function TravelPlanLogisticsSections({
 
                       {canEdit && flight._id ? (
                         <div
-                          className="flex items-center gap-1.5 border-t pt-2.5"
+                          className="flex flex-wrap items-center gap-1.5 border-t pt-2.5"
                           style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
                         >
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              void linkToItinerary({
+                                date: flight.date,
+                                time: flight.time,
+                                title: `Flight ${flight.from || ''} → ${flight.to || ''}`.trim(),
+                                category: 'transit',
+                                location: flight.to,
+                                bookingType: 'flight',
+                                bookingId: flight._id,
+                              })
+                            }
+                            leftIcon={<AppIcon name="calendar" size={13} />}
+                          >
+                            Show in itinerary
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              openLinkedExpense({
+                                title: `Flight: ${flight.from || ''} → ${flight.to || ''}`.trim(),
+                                amount: flight.cost,
+                                category: 'transport',
+                              })
+                            }
+                            leftIcon={<AppIcon name="receipt" size={13} />}
+                          >
+                            Link expense
+                          </Button>
                           <Button
                             variant="ghost"
                             size="sm"
@@ -858,9 +958,42 @@ export function TravelPlanLogisticsSections({
 
                           {canEdit && stay._id ? (
                             <div
-                              className="flex items-center gap-1.5 border-t pt-2"
+                              className="flex flex-wrap items-center gap-1.5 border-t pt-2"
                               style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
                             >
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  void linkToItinerary({
+                                    date: stay.checkIn,
+                                    time: '15:00',
+                                    title: `Hotel check-in · ${stay.hotelName || 'Stay'}`,
+                                    category: 'stay',
+                                    location: stay.address || stay.hotelName,
+                                    bookingType: 'stay',
+                                    bookingId: stay._id,
+                                  })
+                                }
+                                leftIcon={<AppIcon name="calendar" size={13} />}
+                              >
+                                Show in itinerary
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() =>
+                                  openLinkedExpense({
+                                    title: stay.hotelName || 'Hotel stay',
+                                    amount: stay.cost,
+                                    category: 'stay',
+                                    stopId: stay.stopId,
+                                  })
+                                }
+                                leftIcon={<AppIcon name="receipt" size={13} />}
+                              >
+                                Link expense
+                              </Button>
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -1016,9 +1149,41 @@ export function TravelPlanLogisticsSections({
 
                         {canEdit && item._id ? (
                           <div
-                            className="flex items-center gap-1.5 border-t pt-2"
+                            className="flex flex-wrap items-center gap-1.5 border-t pt-2"
                             style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
                           >
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                void linkToItinerary({
+                                  date: item.date,
+                                  time: item.time,
+                                  title: `${item.type}: ${item.from || ''} → ${item.to || ''}`.trim(),
+                                  category: 'transit',
+                                  location: item.to,
+                                  bookingType: 'transport',
+                                  bookingId: item._id,
+                                })
+                              }
+                              leftIcon={<AppIcon name="calendar" size={13} />}
+                            >
+                              Show in itinerary
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                openLinkedExpense({
+                                  title: `${item.type}: ${item.from || ''} → ${item.to || ''}`.trim(),
+                                  amount: item.cost,
+                                  category: 'transport',
+                                })
+                              }
+                              leftIcon={<AppIcon name="receipt" size={13} />}
+                            >
+                              Link expense
+                            </Button>
                             <Button
                               variant="ghost"
                               size="sm"

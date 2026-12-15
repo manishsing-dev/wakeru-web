@@ -2,18 +2,13 @@
 
 import React, { useId, useMemo, useState } from 'react';
 import {
-  useActivateTrip,
   useBudgetAnalysis,
-  useCompleteTrip,
-  usePlanSummary,
   usePlanningProgress,
   useUpdateBudget,
   useUpdatePlanSection,
   useUpdateTravelPlan,
-  useValidateActivation,
 } from '@/hooks/useTravelPlan';
 import { formatCurrency } from '@/lib/formatters';
-import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type { IBudgetOverview, ITravelPlan } from '@/types/travelPlan.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -27,6 +22,8 @@ import { Typography } from '@/design-system/components/Typography';
 interface TravelPlanOverviewBarProps {
   tripId: string;
   tripStatus?: string;
+  joinedMemberCount?: number;
+  plannedGroupSize?: number;
   baseCurrency: string;
   plan: ITravelPlan;
   canEdit: boolean;
@@ -98,7 +95,8 @@ function parseNonNegative(val: string): number {
 
 export function TravelPlanOverviewBar({
   tripId,
-  tripStatus,
+  joinedMemberCount,
+  plannedGroupSize,
   baseCurrency,
   plan,
   canEdit,
@@ -108,14 +106,10 @@ export function TravelPlanOverviewBar({
 
   const { data: budgetAnalysis } = useBudgetAnalysis(tripId);
   const { data: planningProgress } = usePlanningProgress(tripId);
-  const { data: planSummary } = usePlanSummary(tripId);
-  const { data: activationValidation } = useValidateActivation(tripId);
 
   const updatePlanMutation = useUpdateTravelPlan(tripId);
   const updateSectionMutation = useUpdatePlanSection(tripId);
   const updateBudgetMutation = useUpdateBudget(tripId);
-  const activateTripMutation = useActivateTrip(tripId);
-  const completeTripMutation = useCompleteTrip(tripId);
 
   const [overviewModalOpen, setOverviewModalOpen] = useState(false);
   const [purpose, setPurpose] = useState(plan.purpose ?? '');
@@ -241,89 +235,31 @@ export function TravelPlanOverviewBar({
     }
   };
 
-  const handleActivateTrip = () => {
-    showConfirmDialog({
-      title: 'Activate trip',
-      message:
-        activationValidation?.warnings?.length
-          ? `Ready to go active. Note: ${activationValidation.warnings.join('; ')}.`
-          : 'Mark this trip as active and move into active trip mode?',
-      confirmLabel: 'Activate Trip',
-      onConfirm: () => {
-        void activateTripMutation
-          .mutateAsync()
-          .then(() => {
-            showToast.success('Trip activated', 'Have a great journey!');
-          })
-          .catch((err) => {
-            showToast.fromError(err, 'Could not activate trip');
-          });
-      },
-    });
-  };
-
-  const handleCompleteTrip = () => {
-    showConfirmDialog({
-      title: 'Complete trip',
-      message:
-        'Mark this trip as completed? You can still review expenses and settlements.',
-      confirmLabel: 'Complete Trip',
-      onConfirm: () => {
-        void completeTripMutation
-          .mutateAsync()
-          .then(() => {
-            showToast.success('Trip completed', 'Trip summary finalized.');
-          })
-          .catch((err) => {
-            showToast.fromError(err, 'Could not complete trip');
-          });
-      },
-    });
-  };
-
-  const effectiveStatus = (
-    planningProgress?.tripStatus ||
-    tripStatus ||
-    plan.tripStatus ||
-    'planning'
-  ).toLowerCase();
-
-  const overallProgress = Math.min(
-    Math.max(
-      planningProgress?.progress?.overall ??
-        planningProgress?.overall ??
-        planSummary?.plan?.progress ??
-        plan.planningProgress?.overall ??
-        0,
-      0,
-    ),
-    100,
-  );
-
   const analysisOverview = budgetAnalysis?.overview;
   const displayCurrency =
     analysisOverview?.currency || plan.budgetOverview?.currency || baseCurrency;
   const totalBudget = analysisOverview?.totalBudget ?? plan.budgetOverview?.total ?? 0;
+  const totalEstimated = analysisOverview?.totalEstimated ?? 0;
+  const bookedTotal =
+    (budgetAnalysis?.plannedCosts?.flights ?? 0) +
+    (budgetAnalysis?.plannedCosts?.accommodation ?? 0) +
+    (budgetAnalysis?.plannedCosts?.transport ?? 0);
   const totalSpent = analysisOverview?.totalSpent ?? plan.budgetOverview?.spent ?? 0;
-  const utilization = Math.min(
-    Math.max(analysisOverview?.utilizationPercentage ?? 0, 0),
-    100,
-  );
-  const remainingBudget =
-    analysisOverview?.remaining ?? Math.max(totalBudget - totalSpent, 0);
+  const hasAnyBudgetNumbers =
+    totalBudget > 0 || totalEstimated > 0 || bookedTotal > 0 || totalSpent > 0;
+  const effectiveJoined = joinedMemberCount ?? plan.groupSize ?? 1;
+  const effectivePlanned = plannedGroupSize ?? plan.groupSize;
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-        {/* 1. Plan Overview Card */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {/* 1. Compact Trip Details Card */}
         <Card
           variant="outlined"
           padding="sm"
-          pattern="header"
-          patternDensity="minimal"
           className="flex min-w-0 flex-col justify-between gap-2.5"
         >
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             <div className="flex items-start justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <span
@@ -331,39 +267,27 @@ export function TravelPlanOverviewBar({
                   style={{
                     borderRadius: 'var(--token-semantic-radii-control)',
                     borderColor: 'var(--token-semantic-colors-border-subtle)',
-                    backgroundColor:
-                      'var(--token-semantic-colors-interaction-primary-soft)',
-                    color:
-                      'var(--token-semantic-colors-interaction-primary-default)',
+                    backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)',
+                    color: 'var(--token-semantic-colors-interaction-primary-default)',
                   }}
                 >
-                  <AppIcon name="compass" size={16} />
+                  <AppIcon name="compass" size={15} />
                 </span>
                 <div className="min-w-0">
-                  <Typography
-                    variant="subtitle"
-                    weight="bold"
-                    color="textPrimary"
-                    truncate
-                  >
-                    Plan Overview
+                  <Typography variant="subtitle" weight="bold" color="textPrimary" truncate>
+                    Trip details
                   </Typography>
-                  <Typography
-                    variant="caption"
-                    color="textSecondary"
-                    truncate
-                  >
-                    Style, purpose, group size &amp; shared goals
+                  <Typography variant="caption" color="textSecondary" truncate>
+                    Style, purpose &amp; party size
                   </Typography>
                 </div>
               </div>
-
               {canEdit ? (
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={openOverviewModal}
-                  leftIcon={<AppIcon name="pencil" size={13} />}
+                  leftIcon={<AppIcon name="pencil" size={12} />}
                 >
                   Edit
                 </Button>
@@ -371,80 +295,32 @@ export function TravelPlanOverviewBar({
             </div>
 
             <div className="flex flex-wrap gap-1.5">
-              <Badge
-                variant="info"
-                size="sm"
-                label={`Style: ${plan.travelStyle || 'comfort'}`}
-              />
+              <Badge variant="info" size="sm" label={`Style: ${plan.travelStyle || 'comfort'}`} />
               <Badge
                 variant="neutral"
                 size="sm"
-                label={`Group: ${plan.groupSize ?? 1}`}
+                label={`${effectiveJoined} ${effectiveJoined === 1 ? 'traveller' : 'travellers'} joined`}
               />
-              {typeof planningProgress?.daysUntilTrip === 'number' ? (
-                <Badge
-                  variant={planningProgress.daysUntilTrip >= 0 ? 'success' : 'neutral'}
-                  size="sm"
-                  label={
-                    planningProgress.daysUntilTrip >= 0
-                      ? `${planningProgress.daysUntilTrip}d left`
-                      : 'In progress / past'
-                  }
-                />
+              {typeof effectivePlanned === 'number' && effectivePlanned !== effectiveJoined ? (
+                <Badge variant="neutral" size="sm" label={`Planned party: ${effectivePlanned}`} />
+              ) : null}
+              {typeof planningProgress?.daysUntilTrip === 'number' && planningProgress.daysUntilTrip >= 0 ? (
+                <Badge variant="success" size="sm" label={`${planningProgress.daysUntilTrip}d left`} />
               ) : null}
             </div>
 
-            {plan.purpose ? (
-              <p
-                className="text-sm font-medium leading-snug"
-                style={{ color: 'var(--token-semantic-colors-text-primary)' }}
-              >
-                {plan.purpose}
+            <p className="text-xs leading-snug" style={{ color: plan.purpose ? 'var(--token-semantic-colors-text-primary)' : 'var(--token-semantic-colors-text-tertiary)' }}>
+              {plan.purpose || 'No trip purpose recorded yet.'}
+            </p>
+            {plan.notes ? (
+              <p className="rounded-lg border px-2.5 py-1.5 text-xs" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)', color: 'var(--token-semantic-colors-text-secondary)' }}>
+                {plan.notes}
               </p>
-            ) : (
-              <p
-                className="text-xs"
-                style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
-              >
-                No trip purpose recorded yet.
-              </p>
-            )}
-
-            {(plan.travelGoals ?? []).length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {(plan.travelGoals ?? []).map((goal) => (
-                  <span
-                    key={goal}
-                    className="rounded-full border px-2.5 py-0.5 text-xs font-medium"
-                    style={{
-                      borderColor: 'var(--token-semantic-colors-border-subtle)',
-                      backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                      color: 'var(--token-semantic-colors-text-secondary)',
-                    }}
-                  >
-                    #{goal}
-                  </span>
-                ))}
-              </div>
             ) : null}
           </div>
-
-          {plan.notes ? (
-            <div
-              className="border p-2.5 text-xs leading-relaxed"
-              style={{
-                borderRadius: 'var(--token-semantic-radii-control)',
-                borderColor: 'var(--token-semantic-colors-border-subtle)',
-                backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                color: 'var(--token-semantic-colors-text-secondary)',
-              }}
-            >
-              {plan.notes}
-            </div>
-          ) : null}
         </Card>
 
-        {/* 2. Plan Budget Card */}
+        {/* 2. Honest Plan Budget Breakdown Card */}
         <Card
           variant="outlined"
           padding="sm"
@@ -459,300 +335,88 @@ export function TravelPlanOverviewBar({
                     borderRadius: 'var(--token-semantic-radii-control)',
                     borderColor: 'var(--token-semantic-colors-border-subtle)',
                     backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                    color:
-                      'var(--token-semantic-colors-interaction-primary-default)',
+                    color: 'var(--token-semantic-colors-interaction-primary-default)',
                   }}
                 >
-                  <AppIcon name="wallet" size={16} />
+                  <AppIcon name="wallet" size={15} />
                 </span>
                 <div className="min-w-0">
-                  <Typography
-                    variant="subtitle"
-                    weight="bold"
-                    color="textPrimary"
-                    truncate
-                  >
+                  <Typography variant="subtitle" weight="bold" color="textPrimary" truncate>
                     Plan Budget
                   </Typography>
-                  <Typography
-                    variant="caption"
-                    color="textSecondary"
-                    className="tabular-nums"
-                    truncate
-                    style={NUMERIC_STYLE}
-                  >
-                    {formatCurrency(totalSpent, displayCurrency)} of{' '}
-                    {formatCurrency(totalBudget, displayCurrency)}
+                  <Typography variant="caption" color="textSecondary" truncate>
+                    {totalBudget > 0
+                      ? `Target ${formatCurrency(totalBudget, displayCurrency)}`
+                      : 'No plan budget set'}
                   </Typography>
                 </div>
               </div>
-
               {canEdit ? (
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={openBudgetModal}
-                  leftIcon={<AppIcon name="sliders" size={13} />}
+                  leftIcon={<AppIcon name="sliders" size={12} />}
                 >
-                  Allocate
+                  {totalBudget > 0 ? 'Edit' : 'Set budget'}
                 </Button>
               ) : null}
             </div>
 
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-xs">
-                <span style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
-                  Utilization
-                </span>
-                <span
-                  className="font-bold tabular-nums"
-                  style={{
-                    ...NUMERIC_STYLE,
-                    color:
-                      utilization >= 90
-                        ? 'var(--token-semantic-colors-feedback-error-text)'
-                        : 'var(--token-semantic-colors-text-primary)',
-                  }}
-                >
-                  {Math.round(utilization)}%
-                </span>
-              </div>
-              <div
-                className="h-2 overflow-hidden rounded-full"
-                style={{
-                  backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                }}
-                role="progressbar"
-                aria-label="Budget utilization"
-                aria-valuenow={utilization}
-                aria-valuemin={0}
-                aria-valuemax={100}
-              >
+            {hasAnyBudgetNumbers ? (
+              <div className="grid grid-cols-3 gap-2 text-xs">
                 <div
-                  className="h-full rounded-full transition-all"
+                  className="border p-2"
                   style={{
-                    width: `${utilization}%`,
-                    backgroundColor:
-                      utilization >= 90
-                        ? 'var(--token-semantic-colors-feedback-danger)'
-                        : 'var(--token-semantic-colors-interaction-primary-default)',
-                  }}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <div
-                className="border p-2.5"
-                style={{
-                  borderRadius: 'var(--token-semantic-radii-control)',
-                  borderColor: 'var(--token-semantic-colors-border-subtle)',
-                  backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                }}
-              >
-                <span
-                  className="block"
-                  style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
-                >
-                  Estimated
-                </span>
-                <p
-                  className="mt-0.5 truncate font-bold tabular-nums"
-                  style={{
-                    ...NUMERIC_STYLE,
-                    color: 'var(--token-semantic-colors-text-primary)',
+                    borderRadius: 'var(--token-semantic-radii-control)',
+                    borderColor: 'var(--token-semantic-colors-border-subtle)',
+                    backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
                   }}
                 >
-                  {formatCurrency(
-                    analysisOverview?.totalEstimated ?? 0,
-                    displayCurrency,
-                  )}
-                </p>
-              </div>
-              <div
-                className="border p-2.5"
-                style={{
-                  borderRadius: 'var(--token-semantic-radii-control)',
-                  borderColor: 'var(--token-semantic-colors-border-subtle)',
-                  backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                }}
-              >
-                <span
-                  className="block"
-                  style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
-                >
-                  Remaining
-                </span>
-                <p
-                  className="mt-0.5 truncate font-bold tabular-nums"
-                  style={{
-                    ...NUMERIC_STYLE,
-                    color: 'var(--token-semantic-colors-text-primary)',
-                  }}
-                >
-                  {formatCurrency(remainingBudget, displayCurrency)}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {(budgetAnalysis?.alerts ?? []).length > 0 ? (
-            <div className="space-y-1.5">
-              {(budgetAnalysis?.alerts ?? []).slice(0, 2).map((alert, idx) => {
-                const isCritical = alert.type === 'critical';
-                return (
-                  <div
-                    key={`${alert.type}-${idx}`}
-                    className="flex items-start gap-2 border px-2.5 py-1.5 text-xs font-medium"
-                    style={{
-                      borderRadius: 'var(--token-semantic-radii-control)',
-                      borderColor: isCritical
-                        ? 'var(--token-semantic-colors-feedback-error-border)'
-                        : 'var(--token-semantic-colors-feedback-warning-border)',
-                      backgroundColor: isCritical
-                        ? 'var(--token-semantic-colors-feedback-error-background)'
-                        : 'var(--token-semantic-colors-feedback-warning-background)',
-                      color: isCritical
-                        ? 'var(--token-semantic-colors-feedback-error-text)'
-                        : 'var(--token-semantic-colors-feedback-warning-text)',
-                    }}
-                  >
-                    <AppIcon
-                      name="alert-triangle"
-                      size={14}
-                      className="mt-0.5 shrink-0"
-                    />
-                    <span>{alert.message}</span>
-                  </div>
-                );
-              })}
-            </div>
-          ) : null}
-        </Card>
-
-        {/* 3. Readiness & Lifecycle Card */}
-        <Card
-          variant="outlined"
-          padding="sm"
-          className="flex min-w-0 flex-col justify-between gap-2.5 md:col-span-2 lg:col-span-1"
-        >
-          <div className="space-y-2.5">
-            <div className="flex min-w-0 items-center justify-between gap-2">
-              <Typography variant="subtitle" weight="bold" color="textPrimary" truncate>
-                Readiness
-              </Typography>
-              <Badge
-                variant={
-                  effectiveStatus === 'active'
-                    ? 'success'
-                    : effectiveStatus === 'completed'
-                      ? 'info'
-                      : 'warning'
-                }
-                size="sm"
-                className="shrink-0 capitalize"
-                label={effectiveStatus}
-              />
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                  Overall progress
-                </span>
-                <span
-                  className="font-bold tabular-nums"
-                  style={{
-                    ...NUMERIC_STYLE,
-                    color: 'var(--token-semantic-colors-text-primary)',
-                  }}
-                >
-                  {Math.round(overallProgress)}%
-                </span>
-              </div>
-              <div
-                className="h-2 overflow-hidden rounded-full"
-                style={{
-                  backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                }}
-              >
+                  <span className="block text-[11px]" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
+                    Estimated
+                  </span>
+                  <p className="mt-0.5 truncate font-bold tabular-nums" style={{ ...NUMERIC_STYLE, color: 'var(--token-semantic-colors-text-primary)' }}>
+                    {formatCurrency(totalEstimated, displayCurrency)}
+                  </p>
+                </div>
                 <div
-                  className="h-full rounded-full transition-all"
+                  className="border p-2"
                   style={{
-                    width: `${overallProgress}%`,
-                    backgroundColor: 'var(--token-semantic-colors-feedback-success)',
+                    borderRadius: 'var(--token-semantic-radii-control)',
+                    borderColor: 'var(--token-semantic-colors-border-subtle)',
+                    backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
                   }}
-                />
+                >
+                  <span className="block text-[11px]" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
+                    Booked
+                  </span>
+                  <p className="mt-0.5 truncate font-bold tabular-nums" style={{ ...NUMERIC_STYLE, color: 'var(--token-semantic-colors-text-primary)' }}>
+                    {formatCurrency(bookedTotal, displayCurrency)}
+                  </p>
+                </div>
+                <div
+                  className="border p-2"
+                  style={{
+                    borderRadius: 'var(--token-semantic-radii-control)',
+                    borderColor: 'var(--token-semantic-colors-border-subtle)',
+                    backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+                  }}
+                >
+                  <span className="block text-[11px]" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
+                    Actually spent
+                  </span>
+                  <p className="mt-0.5 truncate font-bold tabular-nums" style={{ ...NUMERIC_STYLE, color: 'var(--token-semantic-colors-text-primary)' }}>
+                    {formatCurrency(totalSpent, displayCurrency)}
+                  </p>
+                </div>
               </div>
-            </div>
-
-            {activationValidation ? (
-              <div className="space-y-1.5 text-xs">
-                {activationValidation.issues.map((issue) => (
-                  <div
-                    key={issue}
-                    className="flex items-start gap-1.5 font-medium"
-                    style={{
-                      color: 'var(--token-semantic-colors-feedback-error-text)',
-                    }}
-                  >
-                    <AppIcon
-                      name="circle-alert"
-                      size={13}
-                      className="mt-0.5 shrink-0"
-                    />
-                    <span>{issue}</span>
-                  </div>
-                ))}
-                {activationValidation.warnings.slice(0, 2).map((warning) => (
-                  <div
-                    key={warning}
-                    className="flex items-start gap-1.5"
-                    style={{
-                      color: 'var(--token-semantic-colors-text-secondary)',
-                    }}
-                  >
-                    <AppIcon
-                      name="info"
-                      size={13}
-                      className="mt-0.5 shrink-0"
-                    />
-                    <span>{warning}</span>
-                  </div>
-                ))}
-              </div>
-            ) : null}
+            ) : (
+              <p className="text-xs" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
+                Set an estimated plan budget separately from shared trip expenses.
+              </p>
+            )}
           </div>
-
-          {canEdit ? (
-            <div className="flex flex-wrap gap-2 border-t pt-3" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
-              {effectiveStatus === 'planning' ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={
-                    activationValidation ? !activationValidation.ready : false
-                  }
-                  isLoading={activateTripMutation.isPending}
-                  onClick={handleActivateTrip}
-                  leftIcon={<AppIcon name="zap" size={14} />}
-                >
-                  Activate Trip
-                </Button>
-              ) : null}
-              {effectiveStatus === 'active' ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  isLoading={completeTripMutation.isPending}
-                  onClick={handleCompleteTrip}
-                  leftIcon={<AppIcon name="check" size={14} />}
-                >
-                  Complete Trip
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
         </Card>
       </div>
 

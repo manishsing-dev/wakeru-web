@@ -330,9 +330,11 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Hero Banner */}
-      <GlassCard padding="none" className="overflow-hidden">
+    <div className="space-y-4">
+      {activeTab !== 'Planner' ? (
+        <>
+          {/* Hero Banner */}
+          <GlassCard padding="none" className="overflow-hidden">
         <div className="relative h-[330px] w-full sm:h-[380px]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -550,7 +552,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
           onClick={() => focusTab('Planner')}
           leftIcon={<AppIcon name="calendar" size={16} />}
         >
-          Itinerary
+          View itinerary
         </Button>
         <Button
           variant="glass"
@@ -617,6 +619,8 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
           More
         </Button>
       </div>
+        </>
+      ) : null}
 
       {/* 7 Native Tabs */}
       <div ref={workspaceRef} className="scroll-mt-4">
@@ -761,12 +765,17 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
           ) : travelPlan ? (
             <TravelPlanWorkspace
               tripId={tripId}
+              tripTitle={trip.title}
               tripStatus={trip.status}
               tripStartDate={trip.startDate}
+              tripEndDate={trip.endDate}
+              plannedGroupSize={trip.plannedGroupSize}
               baseCurrency={baseCurrency}
               stops={stops}
+              members={members}
               plan={travelPlan}
               canEdit={canEdit}
+              onOpenMoreTools={() => setMoreToolsOpen(true)}
             />
           ) : (
             <EmptyState

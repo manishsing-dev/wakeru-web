@@ -3,8 +3,8 @@ import type { MetadataRoute } from 'next';
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: '/',
-    name: 'TripSplit — Group Travel & Expense OS',
-    short_name: 'TripSplit',
+    name: 'Wakeru — Group Travel & Expense OS',
+    short_name: 'Wakeru',
     description:
       'Plan group itineraries, split expenses in minor units, simplify settlements, and manage local trip bookings.',
     start_url: '/dashboard',

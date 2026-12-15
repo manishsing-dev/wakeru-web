@@ -5,6 +5,8 @@ export interface IChecklistItem {
   checked: boolean;
   priority?: 'low' | 'medium' | 'high';
   dueDate?: string;
+  assignedTo?: string;
+  assignedToName?: string;
   category?: 'before-trip' | 'during-trip' | 'after-trip' | string;
 }
 
@@ -54,6 +56,8 @@ export interface IItineraryActivity {
   cost?: number;
   currency?: string;
   notes?: string;
+  linkedBookingType?: 'stay' | 'flight' | 'transport';
+  linkedBookingId?: string;
   vendorRef?: IItineraryVendorRef;
 }
 
@@ -151,6 +155,8 @@ export interface IPackingItem {
   quantity?: number;
   priority?: 'essential' | 'recommended' | 'optional';
   category?: string;
+  scope?: 'personal' | 'shared';
+  ownerUserId?: string;
   assignedTo?: string;
   assignedToName?: string;
 }
@@ -180,6 +186,8 @@ export interface IDocumentDetail {
   issuingCountry?: string;
   fileUrl?: string;
   verified: boolean;
+  isPrivate?: boolean;
+  ownerUserId?: string;
   notes?: string;
 }
 

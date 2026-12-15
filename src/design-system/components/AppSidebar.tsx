@@ -218,13 +218,13 @@ export function AppSidebar({
             {showLabels ? (
               <div className="flex flex-col min-w-0">
                 <span
-                  className="font-extrabold text-base leading-none"
+                  className="font-extrabold text-base leading-none tracking-tight"
                   style={{
                     fontFamily: 'var(--token-semantic-typography-display-family)',
                     color: 'var(--token-semantic-colors-text-primary)',
                   }}
                 >
-                  Trip<span style={{ color: 'var(--token-semantic-colors-interaction-primary-default)' }}>Split</span>
+                  Wakeru
                 </span>
                 <span
                   className="uppercase mt-0.5"
@@ -233,7 +233,7 @@ export function AppSidebar({
                     color: 'var(--token-semantic-colors-text-tertiary)',
                   }}
                 >
-                  {isBusinessMode ? 'Partner Hub' : 'Expense OS'}
+                  {isBusinessMode ? 'Partner Hub' : 'Travel & Expense'}
                 </span>
               </div>
             ) : null}

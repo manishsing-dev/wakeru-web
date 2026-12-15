@@ -31,6 +31,7 @@ import type {
   IPackingItem,
   ITravelPlan,
 } from '@/types/travelPlan.types';
+import type { ITripMember } from '@/types/trip.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -70,12 +71,14 @@ const DOCUMENT_TYPES: Array<{
 interface ChecklistPanelProps {
   tripId: string;
   checklist: IChecklistItem[];
+  members?: ITripMember[];
   canEdit: boolean;
 }
 
 export function TravelPlanChecklistPanel({
   tripId,
   checklist,
+  members = [],
   canEdit,
 }: ChecklistPanelProps) {
   const { data: urgentItems = [] } = useUrgentChecklist(tripId);
@@ -89,25 +92,48 @@ export function TravelPlanChecklistPanel({
   const [newCategory, setNewCategory] = useState<'before-trip' | 'during-trip' | 'after-trip'>(
     'before-trip',
   );
+  const [newAssignedTo, setNewAssignedTo] = useState('');
+  const [newDueDate, setNewDueDate] = useState('');
   const [editingItem, setEditingItem] = useState<IChecklistItem | null>(null);
   const [editDraft, setEditDraft] = useState({
     item: '',
     priority: 'medium' as 'low' | 'medium' | 'high',
     category: 'before-trip' as 'before-trip' | 'during-trip' | 'after-trip',
+    assignedTo: '',
     dueDate: '',
   });
+
+  const activeMembers = useMemo(
+    () => members.filter((m) => m.isActive !== false),
+    [members],
+  );
+
+  const memberNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of activeMembers) {
+      const id = m.userId || m.id || '';
+      const name = m.displayName || m.name || 'Member';
+      if (id) map.set(id, name);
+    }
+    return map;
+  }, [activeMembers]);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newItemText.trim();
     if (!trimmed) return;
+    const assignedName = newAssignedTo ? memberNameById.get(newAssignedTo) : undefined;
     try {
       await addMutation.mutateAsync({
         item: trimmed,
         priority: newPriority,
         category: newCategory,
+        ...(newAssignedTo ? { assignedTo: newAssignedTo, assignedToName: assignedName } : {}),
+        ...(newDueDate ? { dueDate: newDueDate } : {}),
       });
       setNewItemText('');
+      setNewAssignedTo('');
+      setNewDueDate('');
       showToast.success('Checklist updated', 'Item added.');
     } catch (err) {
       showToast.fromError(err, 'Could not add checklist item');
@@ -123,6 +149,7 @@ export function TravelPlanChecklistPanel({
         entry.category === 'during-trip' || entry.category === 'after-trip'
           ? entry.category
           : 'before-trip',
+      assignedTo: entry.assignedTo || '',
       dueDate: entry.dueDate ? entry.dueDate.slice(0, 10) : '',
     });
   };
@@ -131,6 +158,9 @@ export function TravelPlanChecklistPanel({
     e.preventDefault();
     const itemId = editingItem?._id || editingItem?.id;
     if (!itemId || !editDraft.item.trim()) return;
+    const assignedName = editDraft.assignedTo
+      ? memberNameById.get(editDraft.assignedTo)
+      : undefined;
     try {
       await updateMutation.mutateAsync({
         itemId,
@@ -138,6 +168,8 @@ export function TravelPlanChecklistPanel({
           item: editDraft.item.trim(),
           priority: editDraft.priority,
           category: editDraft.category,
+          assignedTo: editDraft.assignedTo || null,
+          assignedToName: assignedName || null,
           ...(editDraft.dueDate ? { dueDate: editDraft.dueDate } : { dueDate: null }),
         },
       });
@@ -168,7 +200,7 @@ export function TravelPlanChecklistPanel({
   const completedCount = checklist.filter((i) => i.checked).length;
 
   return (
-    <GlassCard padding="lg" className="space-y-4">
+    <GlassCard padding="md" className="space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <Typography variant="subtitle" weight="bold" color="textPrimary">
@@ -179,23 +211,9 @@ export function TravelPlanChecklistPanel({
           </Typography>
         </div>
         {urgentItems.length > 0 ? (
-          <Badge variant="danger" label={`${urgentItems.length} urgent`} />
+          <Badge variant="danger" size="sm" label={`${urgentItems.length} urgent`} />
         ) : null}
       </div>
-
-      {urgentItems.length > 0 ? (
-        <div
-          className="rounded-xl border px-3 py-2 text-xs"
-          style={{
-            borderColor: 'var(--token-component-colors-badge-danger-border)',
-            backgroundColor: 'var(--token-component-colors-badge-danger-background)',
-            color: 'var(--token-component-colors-badge-danger-text)',
-          }}
-        >
-          <strong>Urgent tasks:</strong>{' '}
-          {urgentItems.map((u) => u.item).join(', ')}
-        </div>
-      ) : null}
 
       {canEdit ? (
         <form onSubmit={(e) => void handleAdd(e)} className="space-y-2">
@@ -217,42 +235,82 @@ export function TravelPlanChecklistPanel({
               Add
             </Button>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <select
-              aria-label="Priority"
-              value={newPriority}
-              onChange={(e) =>
-                setNewPriority(e.target.value as 'low' | 'medium' | 'high')
-              }
-              className="rounded-lg border bg-transparent px-2.5 py-1 text-xs"
-              style={{
-                borderColor: 'var(--token-semantic-colors-border-default)',
-                color: 'var(--token-semantic-colors-text-secondary)',
-              }}
+          <details className="rounded-xl border px-3 py-2" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
+            <summary
+              className="cursor-pointer text-xs font-semibold select-none"
+              style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
             >
-              <option value="low">Low priority</option>
-              <option value="medium">Medium priority</option>
-              <option value="high">High priority</option>
-            </select>
-            <select
-              aria-label="Phase"
-              value={newCategory}
-              onChange={(e) =>
-                setNewCategory(
-                  e.target.value as 'before-trip' | 'during-trip' | 'after-trip',
-                )
-              }
-              className="rounded-lg border bg-transparent px-2.5 py-1 text-xs"
-              style={{
-                borderColor: 'var(--token-semantic-colors-border-default)',
-                color: 'var(--token-semantic-colors-text-secondary)',
-              }}
-            >
-              <option value="before-trip">Before trip</option>
-              <option value="during-trip">During trip</option>
-              <option value="after-trip">After trip</option>
-            </select>
-          </div>
+              Optional details (assignee, due date, priority, phase)
+            </summary>
+            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-[11px] font-semibold" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                Assigned to
+                <select
+                  aria-label="Assigned to"
+                  value={newAssignedTo}
+                  onChange={(e) => setNewAssignedTo(e.target.value)}
+                  className="rounded-lg border bg-transparent px-2.5 py-1.5 text-xs"
+                  style={{
+                    borderColor: 'var(--token-semantic-colors-border-default)',
+                    color: 'var(--token-semantic-colors-text-primary)',
+                  }}
+                >
+                  <option value="">Unassigned (Needs owner)</option>
+                  {activeMembers.map((m) => (
+                    <option key={m.userId || m.id} value={m.userId || m.id}>
+                      {m.displayName || m.name || 'Member'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Input
+                label="Due date"
+                type="date"
+                value={newDueDate}
+                onChangeText={setNewDueDate}
+              />
+              <label className="flex flex-col gap-1 text-[11px] font-semibold" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                Priority
+                <select
+                  aria-label="Priority"
+                  value={newPriority}
+                  onChange={(e) =>
+                    setNewPriority(e.target.value as 'low' | 'medium' | 'high')
+                  }
+                  className="rounded-lg border bg-transparent px-2.5 py-1.5 text-xs"
+                  style={{
+                    borderColor: 'var(--token-semantic-colors-border-default)',
+                    color: 'var(--token-semantic-colors-text-primary)',
+                  }}
+                >
+                  <option value="low">Low priority</option>
+                  <option value="medium">Medium priority</option>
+                  <option value="high">High priority</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-[11px] font-semibold" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                Trip phase
+                <select
+                  aria-label="Phase"
+                  value={newCategory}
+                  onChange={(e) =>
+                    setNewCategory(
+                      e.target.value as 'before-trip' | 'during-trip' | 'after-trip',
+                    )
+                  }
+                  className="rounded-lg border bg-transparent px-2.5 py-1.5 text-xs"
+                  style={{
+                    borderColor: 'var(--token-semantic-colors-border-default)',
+                    color: 'var(--token-semantic-colors-text-primary)',
+                  }}
+                >
+                  <option value="before-trip">Before trip</option>
+                  <option value="during-trip">During trip</option>
+                  <option value="after-trip">After trip</option>
+                </select>
+              </label>
+            </div>
+          </details>
         </form>
       ) : null}
 
@@ -270,6 +328,10 @@ export function TravelPlanChecklistPanel({
         ) : (
           checklist.map((entry, idx) => {
             const cid = entry._id || entry.id || '';
+            const ownerName =
+              entry.assignedToName ||
+              (entry.assignedTo ? memberNameById.get(entry.assignedTo) : undefined);
+
             return (
               <div
                 key={cid || `${entry.item}-${idx}`}
@@ -291,7 +353,7 @@ export function TravelPlanChecklistPanel({
                         : 'var(--token-semantic-colors-text-tertiary)'
                     }
                   />
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-0 flex-1 space-y-0.5">
                     <span
                       className="block truncate text-sm font-medium"
                       style={{
@@ -303,16 +365,18 @@ export function TravelPlanChecklistPanel({
                     >
                       {entry.item}
                     </span>
-                    <span
-                      className="block text-[11px]"
-                      style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
-                    >
-                      {[
-                        entry.priority ? `${entry.priority} priority` : null,
-                        entry.dueDate ? `Due ${formatShortDate(entry.dueDate)}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
+                    <span className="flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
+                      {ownerName ? (
+                        <span className="font-medium" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                          {ownerName}
+                        </span>
+                      ) : !entry.checked ? (
+                        <span style={{ color: 'var(--token-semantic-colors-feedback-warning-text)' }}>
+                          Needs owner
+                        </span>
+                      ) : null}
+                      {entry.dueDate ? <span>· Due {formatShortDate(entry.dueDate)}</span> : null}
+                      {entry.priority === 'high' ? <span>· High</span> : null}
                     </span>
                   </span>
                 </button>
@@ -376,6 +440,34 @@ export function TravelPlanChecklistPanel({
               className="flex flex-col gap-1.5 text-sm font-semibold"
               style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
             >
+              Assigned to
+              <select
+                value={editDraft.assignedTo}
+                onChange={(e) => setEditDraft((p) => ({ ...p, assignedTo: e.target.value }))}
+                className="min-h-11 rounded-xl border bg-transparent px-3 text-sm"
+                style={{
+                  borderColor: 'var(--token-semantic-colors-border-default)',
+                  color: 'var(--token-semantic-colors-text-primary)',
+                }}
+              >
+                <option value="">Unassigned</option>
+                {activeMembers.map((m) => (
+                  <option key={m.userId || m.id} value={m.userId || m.id}>
+                    {m.displayName || m.name || 'Member'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Input
+              label="Due date (optional)"
+              type="date"
+              value={editDraft.dueDate}
+              onChangeText={(val) => setEditDraft((p) => ({ ...p, dueDate: val }))}
+            />
+            <label
+              className="flex flex-col gap-1.5 text-sm font-semibold"
+              style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+            >
               Priority
               <select
                 value={editDraft.priority}
@@ -396,12 +488,30 @@ export function TravelPlanChecklistPanel({
                 <option value="high">High</option>
               </select>
             </label>
-            <Input
-              label="Due date (optional)"
-              type="date"
-              value={editDraft.dueDate}
-              onChangeText={(val) => setEditDraft((p) => ({ ...p, dueDate: val }))}
-            />
+            <label
+              className="flex flex-col gap-1.5 text-sm font-semibold"
+              style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+            >
+              Phase
+              <select
+                value={editDraft.category}
+                onChange={(e) =>
+                  setEditDraft((p) => ({
+                    ...p,
+                    category: e.target.value as 'before-trip' | 'during-trip' | 'after-trip',
+                  }))
+                }
+                className="min-h-11 rounded-xl border bg-transparent px-3 text-sm"
+                style={{
+                  borderColor: 'var(--token-semantic-colors-border-default)',
+                  color: 'var(--token-semantic-colors-text-primary)',
+                }}
+              >
+                <option value="before-trip">Before trip</option>
+                <option value="during-trip">During trip</option>
+                <option value="after-trip">After trip</option>
+              </select>
+            </label>
           </div>
         </form>
       </Modal>
@@ -429,6 +539,8 @@ export function TravelPlanPackingAndDocs({
   const addDocMutation = useAddDocument(tripId);
   const verifyDocMutation = useVerifyDocument(tripId);
 
+  const [packingScope, setPackingScope] = useState<'personal' | 'shared'>('personal');
+  const [packScopeFilter, setPackScopeFilter] = useState<'personal' | 'shared'>('personal');
   const [packingModalOpen, setPackingModalOpen] = useState(false);
   const [packCategory, setPackCategory] = useState('Essentials');
   const [packName, setPackName] = useState('');
@@ -446,16 +558,26 @@ export function TravelPlanPackingAndDocs({
     expiryDate: '',
     issuingCountry: '',
     notes: '',
+    isPrivate: true,
   });
 
   const packingCategories = useMemo<IPackingCategory[]>(() => {
     const raw = plan.packingList ?? [];
     if (raw.length === 0) return [];
-    if (isPackingCategory(raw[0])) {
-      return raw as IPackingCategory[];
-    }
-    return [{ category: 'Packing Items', items: raw as IPackingItem[] }];
-  }, [plan.packingList]);
+    const baseCats = isPackingCategory(raw[0])
+      ? (raw as IPackingCategory[])
+      : [{ category: 'Packing Items', items: raw as IPackingItem[] }];
+    return baseCats
+      .map((c) => ({
+        ...c,
+        items: (c.items || []).filter((i) =>
+          packScopeFilter === 'shared'
+            ? i.scope === 'shared'
+            : i.scope !== 'shared',
+        ),
+      }))
+      .filter((c) => c.items.length > 0);
+  }, [plan.packingList, packScopeFilter]);
 
   const handleInitPacking = async () => {
     try {
@@ -475,9 +597,11 @@ export function TravelPlanPackingAndDocs({
         name: packName.trim(),
         quantity: Math.max(1, Number.parseInt(packQty, 10) || 1),
         priority: packPriority,
+        scope: packingScope,
       });
       setPackName('');
       setPackQty('1');
+      setPackScopeFilter(packingScope);
       setPackingModalOpen(false);
       showToast.success('Packing item added');
     } catch (err) {
@@ -492,6 +616,7 @@ export function TravelPlanPackingAndDocs({
       await addDocMutation.mutateAsync({
         name: docDraft.name.trim(),
         type: docDraft.type,
+        isPrivate: docDraft.isPrivate,
         ...(docDraft.documentNumber.trim()
           ? { documentNumber: docDraft.documentNumber.trim() }
           : {}),
@@ -515,9 +640,10 @@ export function TravelPlanPackingAndDocs({
         expiryDate: '',
         issuingCountry: '',
         notes: '',
+        isPrivate: true,
       });
       setDocModalOpen(false);
-      showToast.success('Document added', 'Saved to trip documents.');
+      showToast.success('Document saved', 'Private documents never appear in the shared itinerary.');
     } catch (err) {
       showToast.fromError(err, 'Could not add document');
     }
@@ -527,20 +653,43 @@ export function TravelPlanPackingAndDocs({
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      {/* Packing List */}
+      {/* Packing List (My Packing vs Shared Gear) */}
       <GlassCard padding="md" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+          <div className="space-y-1">
             <Typography variant="subtitle" weight="bold" color="textPrimary">
               Packing list
             </Typography>
-            <Typography variant="caption" color="textSecondary">
-              {plan.planningProgress?.packing ?? 0}% packed
-            </Typography>
+            <div className="flex items-center gap-1.5">
+              {(['personal', 'shared'] as const).map((scopeKey) => {
+                const active = packScopeFilter === scopeKey;
+                return (
+                  <button
+                    key={scopeKey}
+                    type="button"
+                    onClick={() => setPackScopeFilter(scopeKey)}
+                    className="cursor-pointer rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors"
+                    style={{
+                      borderColor: active
+                        ? 'var(--token-semantic-colors-interaction-primary-default)'
+                        : 'var(--token-semantic-colors-border-subtle)',
+                      backgroundColor: active
+                        ? 'var(--token-semantic-colors-interaction-primary-soft)'
+                        : 'transparent',
+                      color: active
+                        ? 'var(--token-semantic-colors-interaction-primary-default)'
+                        : 'var(--token-semantic-colors-text-secondary)',
+                    }}
+                  >
+                    {scopeKey === 'personal' ? 'My packing' : 'Shared gear'}
+                  </button>
+                );
+              })}
+            </div>
           </div>
           {canEdit ? (
             <div className="flex flex-wrap items-center gap-2">
-              {packingCategories.length === 0 ? (
+              {(plan.packingList?.length ?? 0) === 0 ? (
                 <Button
                   variant="outline"
                   size="sm"
@@ -554,7 +703,10 @@ export function TravelPlanPackingAndDocs({
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => setPackingModalOpen(true)}
+                onClick={() => {
+                  setPackingScope(packScopeFilter);
+                  setPackingModalOpen(true);
+                }}
                 leftIcon={<AppIcon name="plus" size={14} />}
               >
                 Add item
@@ -571,7 +723,9 @@ export function TravelPlanPackingAndDocs({
               color: 'var(--token-semantic-colors-text-tertiary)',
             }}
           >
-            No packing categories yet. Generate a starter list or add an item.
+            {packScopeFilter === 'shared'
+              ? 'No shared group gear added yet (e.g. first-aid kit, charger hub).'
+              : 'No personal packing items here yet. Generate a starter list or add an item.'}
           </p>
         ) : (
           <div className="space-y-3">
@@ -671,15 +825,18 @@ export function TravelPlanPackingAndDocs({
         )}
       </GlassCard>
 
-      {/* Travel Documents */}
+      {/* Private Documents */}
       <GlassCard padding="md" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <Typography variant="subtitle" weight="bold" color="textPrimary">
-              Documents ({docs.length})
-            </Typography>
+            <div className="flex items-center gap-2">
+              <Typography variant="subtitle" weight="bold" color="textPrimary">
+                Private documents ({docs.length})
+              </Typography>
+              <Badge variant="neutral" size="sm" label="Private by default" />
+            </div>
             <Typography variant="caption" color="textSecondary">
-              Passports, visas, tickets &amp; verification
+              Passports, visas &amp; personal IDs stay private to you and never appear in the shared itinerary.
             </Typography>
           </div>
           {canEdit ? (
@@ -804,6 +961,29 @@ export function TravelPlanPackingAndDocs({
         }
       >
         <form id="plan-packing-form" onSubmit={(e) => void handleAddPacking(e)} className="space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            {(['personal', 'shared'] as const).map((sKey) => (
+              <button
+                key={sKey}
+                type="button"
+                onClick={() => setPackingScope(sKey)}
+                className="cursor-pointer rounded-xl border px-3 py-2 text-xs font-semibold text-left"
+                style={{
+                  borderColor:
+                    packingScope === sKey
+                      ? 'var(--token-semantic-colors-interaction-primary-default)'
+                      : 'var(--token-semantic-colors-border-default)',
+                  backgroundColor:
+                    packingScope === sKey
+                      ? 'var(--token-semantic-colors-interaction-primary-soft)'
+                      : 'transparent',
+                  color: 'var(--token-semantic-colors-text-primary)',
+                }}
+              >
+                {sKey === 'personal' ? 'My packing (private)' : 'Shared gear (group)'}
+              </button>
+            ))}
+          </div>
           <Input
             label="Category"
             placeholder="e.g. Clothing, Electronics, Essentials"
@@ -972,7 +1152,21 @@ export function TravelPlanContactsPanel({
   const deleteMutation = useDeleteContact(tripId);
   const setPrimaryMutation = useSetPrimaryContact(tripId);
 
-  const contacts = fetchedContacts.length > 0 ? fetchedContacts : planContacts;
+  const rawContacts = fetchedContacts.length > 0 ? fetchedContacts : planContacts;
+  const savedContacts = useMemo(
+    () =>
+      rawContacts.filter((c) =>
+        Boolean(c.phone?.trim() || c.email?.trim() || c.address?.trim()),
+      ),
+    [rawContacts],
+  );
+  const suggestedContacts = useMemo(
+    () =>
+      rawContacts.filter(
+        (c) => !c.phone?.trim() && !c.email?.trim() && !c.address?.trim(),
+      ),
+    [rawContacts],
+  );
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1053,10 +1247,10 @@ export function TravelPlanContactsPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <Typography variant="subtitle" weight="bold" color="textPrimary">
-            Emergency &amp; important contacts ({contacts.length})
+            {savedContacts.length} saved {savedContacts.length === 1 ? 'contact' : 'contacts'}
           </Typography>
           <Typography variant="caption" color="textSecondary">
-            Shared emergency contacts, hotels, embassies &amp; insurance
+            Usable contacts with phone numbers or addresses get direct Call and Directions actions.
           </Typography>
         </div>
         {canEdit ? (
@@ -1071,25 +1265,28 @@ export function TravelPlanContactsPanel({
         ) : null}
       </div>
 
-      {contacts.length === 0 ? (
+      {savedContacts.length === 0 ? (
         <p
-          className="rounded-xl border border-dashed px-4 py-6 text-center text-sm"
+          className="rounded-xl border border-dashed px-4 py-5 text-center text-xs"
           style={{
             borderColor: 'var(--token-semantic-colors-border-subtle)',
             color: 'var(--token-semantic-colors-text-tertiary)',
           }}
         >
-          No important contacts saved yet.
+          No contacts with phone numbers or addresses saved yet.
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {contacts.map((contact, idx) => {
+          {savedContacts.map((contact, idx) => {
             const cid = contact._id || contact.id || '';
             const cType = contact.type || 'emergency';
+            const cleanPhone = contact.phone?.trim();
+            const cleanAddress = contact.address?.trim();
+
             return (
               <article
                 key={cid || `${contact.name}-${idx}`}
-                className="space-y-2 rounded-2xl border p-4"
+                className="space-y-2 rounded-2xl border p-3.5"
                 style={{
                   borderColor: 'var(--token-semantic-colors-border-subtle)',
                   backgroundColor: 'var(--token-semantic-colors-surface-background)',
@@ -1118,13 +1315,13 @@ export function TravelPlanContactsPanel({
                     </p>
                   </div>
                 </div>
-                {contact.phone ? (
+                {cleanPhone ? (
                   <p
                     className="flex items-center gap-1.5 text-xs font-medium"
                     style={{ color: 'var(--token-semantic-colors-text-primary)' }}
                   >
                     <AppIcon name="phone" size={13} />
-                    {contact.phone}
+                    {cleanPhone}
                   </p>
                 ) : null}
                 {contact.email ? (
@@ -1135,50 +1332,121 @@ export function TravelPlanContactsPanel({
                     {contact.email}
                   </p>
                 ) : null}
-                {canEdit && cid ? (
-                  <div className="flex flex-wrap gap-2 border-t pt-2" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
-                    {!contact.isPrimary ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        loading={setPrimaryMutation.isPending}
-                        onClick={() =>
-                          void setPrimaryMutation
-                            .mutateAsync({ contactId: cid, type: cType })
-                            .then(() => showToast.success('Set as primary contact'))
-                            .catch((err) =>
-                              showToast.fromError(err, 'Could not set primary'),
-                            )
-                        }
-                        leftIcon={<AppIcon name="star" size={13} />}
-                      >
-                        Set primary
-                      </Button>
-                    ) : null}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => openModal(contact)}
-                      leftIcon={<AppIcon name="pencil" size={13} />}
-                    >
-                      Edit
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      loading={deleteMutation.isPending}
-                      onClick={() => handleDelete(cid, contact.name)}
-                      leftIcon={<AppIcon name="trash-2" size={13} />}
-                    >
-                      Delete
-                    </Button>
-                  </div>
+                {cleanAddress ? (
+                  <p
+                    className="text-xs"
+                    style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+                  >
+                    {cleanAddress}
+                  </p>
                 ) : null}
+
+                <div className="flex flex-wrap items-center gap-2 border-t pt-2" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
+                  {cleanPhone ? (
+                    <a
+                      href={`tel:${cleanPhone}`}
+                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold hover:bg-surface-muted"
+                      style={{
+                        borderColor: 'var(--token-semantic-colors-border-default)',
+                        color: 'var(--token-semantic-colors-interaction-primary-default)',
+                      }}
+                    >
+                      <AppIcon name="phone" size={12} />
+                      Call
+                    </a>
+                  ) : null}
+                  {cleanAddress ? (
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanAddress)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold hover:bg-surface-muted"
+                      style={{
+                        borderColor: 'var(--token-semantic-colors-border-default)',
+                        color: 'var(--token-semantic-colors-text-primary)',
+                      }}
+                    >
+                      <AppIcon name="map-pin" size={12} />
+                      Directions
+                    </a>
+                  ) : null}
+                  {canEdit && cid ? (
+                    <>
+                      {!contact.isPrimary ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          loading={setPrimaryMutation.isPending}
+                          onClick={() =>
+                            void setPrimaryMutation
+                              .mutateAsync({ contactId: cid, type: cType })
+                              .then(() => showToast.success('Set as primary contact'))
+                              .catch((err) =>
+                                showToast.fromError(err, 'Could not set primary'),
+                              )
+                          }
+                        >
+                          Set primary
+                        </Button>
+                      ) : null}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openModal(contact)}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        loading={deleteMutation.isPending}
+                        onClick={() => handleDelete(cid, contact.name)}
+                      >
+                        Delete
+                      </Button>
+                    </>
+                  ) : null}
+                </div>
               </article>
             );
           })}
         </div>
       )}
+
+      {suggestedContacts.length > 0 ? (
+        <details className="rounded-xl border p-3" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
+          <summary className="cursor-pointer text-xs font-semibold select-none" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+            Suggested contacts ({suggestedContacts.length} incomplete templates)
+          </summary>
+          <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {suggestedContacts.map((placeholder, idx) => (
+              <div
+                key={placeholder._id || `${placeholder.name}-${idx}`}
+                className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs"
+                style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-semibold" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
+                    {placeholder.name}
+                  </p>
+                  <p style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
+                    {placeholder.type || 'contact'} · missing details
+                  </p>
+                </div>
+                {canEdit ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openModal(placeholder)}
+                  >
+                    Add details
+                  </Button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </details>
+      ) : null}
 
       <Modal
         isOpen={modalOpen}
