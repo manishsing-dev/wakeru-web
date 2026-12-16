@@ -732,7 +732,15 @@ export function NotificationsClient() {
             variant="outline"
             size="sm"
             loading={isFetching}
-            onClick={() => void refetch()}
+            onClick={() => {
+              void refetch();
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.notifications.unreadCount,
+              });
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.notifications.stats,
+              });
+            }}
             leftIcon={<AppIcon name="refresh-cw" size={16} />}
           >
             Refresh

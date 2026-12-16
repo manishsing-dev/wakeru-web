@@ -75,6 +75,7 @@ interface HistoryRecord {
   _id?: string;
   action?: string;
   actorUid?: string;
+  actorName?: string;
   transactionId?: string;
   amount?: number;
   amountBase?: number;
@@ -83,12 +84,15 @@ interface HistoryRecord {
   timestamp?: string;
   createdAt?: string;
   notes?: string;
+  isLegacyPreserved?: boolean;
   metadata?: {
     notes?: string;
     reason?: string;
+    fromName?: string;
     toName?: string;
     rejectedBy?: string;
     previousStatus?: string;
+    isLegacyPreserved?: boolean;
   };
 }
 
@@ -162,7 +166,9 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   } = useSettlement(tripId, { refetchInterval: 8_000 });
   const { data: settlementSummary, refetch: refetchSummary } =
     useSettlementSummary(tripId, { refetchInterval: 8_000 });
-  const { data: expensesData, refetch: refetchExpenses } = useInfiniteTripExpenses(tripId);
+  const { data: expensesData, refetch: refetchExpenses } = useInfiniteTripExpenses(tripId, {
+    view: 'full',
+  });
   const { data: historyRaw, isLoading: historyLoading } = useSettlementHistory(tripId);
 
   const { mutate: calculateSettlement, isPending: isCalculating } = useCalculateSettlement();
@@ -1380,7 +1386,12 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
                     (tx) => String(tx._id) === String(entry.transactionId),
                   )
                 : undefined;
-              const fromLabel = entry.fromName || linkedTx?.fromName || 'Member';
+              const fromLabel =
+                entry.fromName ||
+                entry.metadata?.fromName ||
+                linkedTx?.fromName ||
+                entry.actorName ||
+                'Member';
               const toLabel =
                 entry.toName ||
                 linkedTx?.toName ||
@@ -1390,6 +1401,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
                 entry.amount ?? entry.amountBase ?? linkedTx?.amountBase ?? 0,
               );
               const timestamp = entry.timestamp || entry.createdAt;
+              const isLegacy = Boolean(entry.isLegacyPreserved || entry.metadata?.isLegacyPreserved);
               const detailNote =
                 entry.notes || entry.metadata?.notes || entry.metadata?.reason;
 
@@ -1400,9 +1412,14 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
                   style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <Typography variant="body" weight="semibold" color="textPrimary">
-                      {fromLabel} → {toLabel}
-                    </Typography>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Typography variant="body" weight="semibold" color="textPrimary">
+                        {fromLabel} → {toLabel}
+                      </Typography>
+                      {isLegacy ? (
+                        <Badge variant="neutral" size="sm" label="Legacy preserved" />
+                      ) : null}
+                    </div>
                     <Typography variant="body" weight="bold" color="textPrimary" className="tabular-nums">
                       {formatCurrency(displayAmount, baseCurrency)}
                     </Typography>

@@ -1,10 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { joinRequestsApi, type JoinRequestItem } from '@/api/joinRequests';
+import { useAuth } from '@/features/auth/AuthContext';
 import { showToast } from '@/stores/toast.store';
 
-export function useAdminJoinRequests() {
+export function useAdminJoinRequests(enabled = true) {
+  const { isAuthenticated, isInitialized } = useAuth();
   return useQuery({
     queryKey: ['admin-join-requests'],
+    enabled: isInitialized && isAuthenticated && enabled,
     queryFn: async (): Promise<JoinRequestItem[]> => {
       const response = await joinRequestsApi.getAllAdminPending();
       if (response?.data?.requests) return response.data.requests;

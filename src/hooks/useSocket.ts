@@ -25,6 +25,7 @@ export function useSocket() {
         void queryClient.invalidateQueries({ queryKey: ['settlements'] });
         void queryClient.invalidateQueries({ queryKey: ['ledger'] });
         void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+        void queryClient.invalidateQueries({ queryKey: ['trips'] });
       }
     };
 
@@ -33,6 +34,7 @@ export function useSocket() {
       void queryClient.invalidateQueries({ queryKey: ['settlements'] });
       void queryClient.invalidateQueries({ queryKey: ['ledger'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['trips'] });
     };
 
     document.addEventListener('visibilitychange', refreshLiveFeeds);

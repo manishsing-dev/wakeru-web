@@ -2,7 +2,9 @@
 
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { TripInvitationItem } from '@/api/invitations';
+import { joinRequestsApi } from '@/api/joinRequests';
 import { useDebounce } from '@/hooks/useDebounce';
 import {
   useAcceptInvitation,
@@ -13,6 +15,7 @@ import {
   useSendInvitation,
   useSentInvitations,
 } from '@/hooks/useInvitations';
+import { useAdminJoinRequests } from '@/hooks/useJoinRequests';
 import { useMyTrips } from '@/hooks/useTrips';
 import { useSearchUsers } from '@/hooks/useUsers';
 import { formatDateRange } from '@/lib/formatters';
@@ -34,11 +37,16 @@ import { Avatar } from '@/design-system/components/Primitives';
 import { SegmentedTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
 
-type InviteTab = 'received' | 'sent' | 'join_requests';
+export type InviteTab = 'received' | 'sent' | 'join_requests';
 
-export function InvitationsClient() {
+export function InvitationsClient({
+  initialTab = 'received',
+}: {
+  initialTab?: InviteTab;
+} = {}) {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<InviteTab>('received');
+  const queryClient = useQueryClient();
+  const [activeTab, setActiveTab] = useState<InviteTab>(initialTab);
   const [selectedInviteId, setSelectedInviteId] = useState('');
   const [sendModalOpen, setSendModalOpen] = useState(false);
   const [selectedTripId, setSelectedTripId] = useState('');
@@ -55,8 +63,16 @@ export function InvitationsClient() {
     isFetching,
     refetch,
   } = usePendingInvitations();
-  const { data: sentInvitations = [], isLoading: sentLoading } =
-    useSentInvitations();
+  const {
+    data: sentInvitations = [],
+    isLoading: sentLoading,
+    refetch: refetchSent,
+  } = useSentInvitations();
+  const {
+    data: adminJoinRequests = [],
+    isLoading: joinRequestsLoading,
+    refetch: refetchJoinRequests,
+  } = useAdminJoinRequests();
   const { data: selectedInviteDetail, isLoading: detailLoading } =
     useInvitation(selectedInviteId);
   const { data: tripsPages } = useMyTrips();
@@ -67,6 +83,31 @@ export function InvitationsClient() {
   const { mutateAsync: cancelInv, isPending: isCancelling } =
     useCancelInvitation();
   const { mutateAsync: sendInv, isPending: isSending } = useSendInvitation();
+  const { mutate: approveJoin, isPending: isApprovingJoin } = useMutation({
+    mutationFn: ({ tripId, requestId }: { tripId: string; requestId: string }) =>
+      joinRequestsApi.approve(tripId, requestId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['admin-join-requests'] });
+      void queryClient.invalidateQueries({ queryKey: ['trips'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      showToast.success('Approved', 'Traveler added to trip members.');
+    },
+    onError: (err) => {
+      showToast.fromError(err, 'Could not approve join request');
+    },
+  });
+  const { mutate: rejectJoin, isPending: isRejectingJoin } = useMutation({
+    mutationFn: ({ tripId, requestId }: { tripId: string; requestId: string }) =>
+      joinRequestsApi.reject(tripId, requestId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['admin-join-requests'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      showToast.info('Declined', 'Join request declined.');
+    },
+    onError: (err) => {
+      showToast.fromError(err, 'Could not decline join request');
+    },
+  });
 
   const isResponding = isAccepting || isDeclining;
 
@@ -181,10 +222,10 @@ export function InvitationsClient() {
           </Button>
           <div>
             <Typography variant="h1" weight="bold" color="textPrimary">
-              Trip Invitations
+              Invitations &amp; Requests
             </Typography>
             <Typography variant="bodySm" color="textSecondary">
-              Manage received and sent group trip invites.
+              Manage received trip invites, sent invites, and join requests in one place.
             </Typography>
           </div>
         </div>
@@ -207,7 +248,11 @@ export function InvitationsClient() {
             variant="outline"
             size="sm"
             loading={isFetching}
-            onClick={() => void refetch()}
+            onClick={() => {
+              void refetch();
+              void refetchSent();
+              void refetchJoinRequests();
+            }}
             leftIcon={<AppIcon name="refresh-cw" size={16} />}
           >
             Refresh
@@ -219,16 +264,14 @@ export function InvitationsClient() {
         tabs={[
           { key: 'received', label: 'Received', count: pendingInvites.length },
           { key: 'sent', label: 'Sent', count: sentInvitations.length },
-          { key: 'join_requests', label: 'Join Requests' },
+          {
+            key: 'join_requests',
+            label: 'Join Requests',
+            count: adminJoinRequests.length,
+          },
         ]}
         activeKey={activeTab}
-        onChange={(tab) => {
-          if (tab === 'join_requests') {
-            router.push('/requests');
-            return;
-          }
-          setActiveTab(tab);
-        }}
+        onChange={setActiveTab}
         size="sm"
       />
 
@@ -337,65 +380,141 @@ export function InvitationsClient() {
             })}
           </div>
         )
-      ) : sentLoading ? (
+      ) : activeTab === 'sent' ? (
+        sentLoading ? (
+          <div className="space-y-3">
+            <Skeleton height={96} />
+          </div>
+        ) : sentInvitations.length === 0 ? (
+          <EmptyState
+            icon="send"
+            title="No sent invitations"
+            description="Send a direct invitation to add a friend to one of your trips."
+            actionLabel="Send Invite"
+            onAction={() => setSendModalOpen(true)}
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {sentInvitations.map((inv) => {
+              const tripRef =
+                typeof inv.tripId === 'object' && inv.tripId !== null
+                  ? inv.tripId
+                  : undefined;
+              const resolvedTripTitle =
+                inv.tripTitle || tripRef?.title || tripRef?.name || 'Untitled Trip';
+              const resolvedRecipient =
+                inv.toName ||
+                inv.toUser?.displayName ||
+                inv.toEmail ||
+                inv.toUser?.email ||
+                inv.email ||
+                'Invited Traveler';
+              return (
+                <GlassCard key={inv._id} padding="md" className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <Typography variant="subtitle" weight="bold" color="textPrimary">
+                        {resolvedTripTitle}
+                      </Typography>
+                      <Typography variant="caption" color="textSecondary">
+                        To: {resolvedRecipient}
+                      </Typography>
+                    </div>
+                    <Badge variant="neutral" size="sm" label={inv.status} />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSelectedInviteId(inv._id)}
+                    >
+                      Details
+                    </Button>
+                    {inv.status === 'pending' ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        loading={isCancelling}
+                        onClick={() => handleCancelSent(inv)}
+                      >
+                        Cancel Invite
+                      </Button>
+                    ) : null}
+                  </div>
+                </GlassCard>
+              );
+            })}
+          </div>
+        )
+      ) : joinRequestsLoading ? (
         <div className="space-y-3">
           <Skeleton height={96} />
         </div>
-      ) : sentInvitations.length === 0 ? (
+      ) : adminJoinRequests.length === 0 ? (
         <EmptyState
-          icon="send"
-          title="No sent invitations"
-          description="Send a direct invitation to add a friend to one of your trips."
-          actionLabel="Send Invite"
-          onAction={() => setSendModalOpen(true)}
+          icon="users"
+          title="No pending join requests"
+          description="Requests from travelers using your trip invite codes will appear here for approval."
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {sentInvitations.map((inv) => {
-            const tripRef =
-              typeof inv.tripId === 'object' && inv.tripId !== null
-                ? inv.tripId
-                : undefined;
-            const resolvedTripTitle =
-              inv.tripTitle || tripRef?.title || tripRef?.name || 'Untitled Trip';
-            const resolvedRecipient =
-              inv.toName ||
-              inv.toUser?.displayName ||
-              inv.toEmail ||
-              inv.toUser?.email ||
-              inv.email ||
-              'Invited Traveler';
+          {adminJoinRequests.map((req) => {
+            const reqExt = req as typeof req & {
+              tripTitle?: string;
+              userName?: string;
+              message?: string;
+            };
+            const rawTrip = req.tripId as unknown;
+            const resolvedTripId =
+              typeof rawTrip === 'object' && rawTrip !== null && '_id' in rawTrip
+                ? String((rawTrip as { _id: string })._id)
+                : String(req.tripId || '');
+            const tripName =
+              reqExt.tripTitle ||
+              (typeof rawTrip === 'object' && rawTrip !== null && 'title' in rawTrip
+                ? String((rawTrip as { title?: string }).title || 'Shared Trip')
+                : 'Shared Trip');
+            const requesterName =
+              reqExt.userName || req.user?.displayName || 'Traveler';
             return (
-              <GlassCard key={inv._id} padding="md" className="space-y-3">
+              <GlassCard key={req._id} padding="md" className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <Typography variant="subtitle" weight="bold" color="textPrimary">
-                      {resolvedTripTitle}
+                      {requesterName}
                     </Typography>
                     <Typography variant="caption" color="textSecondary">
-                      To: {resolvedRecipient}
+                      Wants to join {tripName}
                     </Typography>
                   </div>
-                  <Badge variant="neutral" size="sm" label={inv.status} />
+                  <Badge variant="warning" size="sm" label="Pending" />
                 </div>
+                {reqExt.message ? (
+                  <Typography variant="bodySm" color="textSecondary">
+                    “{reqExt.message}”
+                  </Typography>
+                ) : null}
                 <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={isApprovingJoin || isRejectingJoin || !resolvedTripId}
+                    onClick={() =>
+                      approveJoin({ tripId: resolvedTripId, requestId: req._id })
+                    }
+                  >
+                    Approve
+                  </Button>
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setSelectedInviteId(inv._id)}
+                    disabled={isApprovingJoin || isRejectingJoin || !resolvedTripId}
+                    onClick={() =>
+                      rejectJoin({ tripId: resolvedTripId, requestId: req._id })
+                    }
                   >
-                    Details
+                    Reject
                   </Button>
-                  {inv.status === 'pending' ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      loading={isCancelling}
-                      onClick={() => handleCancelSent(inv)}
-                    >
-                      Cancel Invite
-                    </Button>
-                  ) : null}
                 </div>
               </GlassCard>
             );

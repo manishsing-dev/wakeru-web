@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { LeafletMap } from '@/components/map/LeafletMap';
 import { locationApi } from '@/api/location';
@@ -128,14 +128,21 @@ export function CreateTripClient() {
   const {
     entitlements,
     isLoading: entitlementsLoading,
+    isFetching: entitlementsFetching,
     canUseFeature,
     getLimitStatus,
+    refetchEntitlements,
   } = useEntitlements();
   const tripsLimit = getLimitStatus('trips');
   const [submitBlockedReason, setSubmitBlockedReason] = useState<string | null>(null);
   const tripCreationPaused =
     !entitlementsLoading && Boolean(entitlements) && !canUseFeature('trip_creation');
   const wizardCreationDisabled = tripCreationPaused || tripsLimit.isReached;
+
+  // WAK-04: Always validate current trip-creation availability on wizard entry
+  useEffect(() => {
+    void refetchEntitlements();
+  }, [refetchEntitlements]);
 
   const quickBudgets = useMemo(
     () => getQuickBudgets(baseCurrency),
@@ -265,8 +272,9 @@ export function CreateTripClient() {
       const msg = err instanceof Error ? err.message : 'Unable to create trip.';
       if (status === 403 || status === 503) {
         setSubmitBlockedReason(
-          msg || 'Trip creation is currently paused or temporarily unavailable. Existing trips remain accessible.',
+          msg || 'Trip creation is currently paused or temporarily unavailable. Your entered details have been kept—try re-checking availability.',
         );
+        void refetchEntitlements();
       }
       showToast.fromError(err, 'Unable to Create Trip');
     }
@@ -307,6 +315,7 @@ export function CreateTripClient() {
       {(tripCreationPaused || tripsLimit.isReached || submitBlockedReason) && (
         <div
           role="alert"
+          aria-label="Trip creation status"
           className="rounded-2xl border p-4 space-y-1.5"
           style={{
             borderColor: 'var(--token-semantic-colors-feedback-warning-border)',
@@ -314,19 +323,34 @@ export function CreateTripClient() {
             color: 'var(--token-semantic-colors-feedback-warning-text)',
           }}
         >
-          <p className="text-sm font-bold">
-            {tripCreationPaused
-              ? 'Trip Creation Currently Paused'
-              : tripsLimit.isReached
-                ? 'Active Trip Limit Reached'
-                : 'Unable to Create Trip'}
-          </p>
-          <p className="text-xs leading-relaxed">
-            {submitBlockedReason ||
-              (tripCreationPaused
-                ? 'Creating new trips is temporarily paused by maintenance or plan access. Existing trips remain readable.'
-                : `Your current plan allows ${tripsLimit.total ?? 0} active trips. Archive a completed trip or upgrade your plan to create another.`)}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-1">
+              <p className="text-sm font-bold">
+                {tripCreationPaused
+                  ? 'Trip Creation Currently Paused'
+                  : tripsLimit.isReached
+                    ? 'Active Trip Limit Reached'
+                    : 'Unable to Create Trip'}
+              </p>
+              <p className="text-xs leading-relaxed">
+                {submitBlockedReason ||
+                  (tripCreationPaused
+                    ? 'Creating new trips is temporarily paused by maintenance or plan access. Existing trips remain readable.'
+                    : `Your current plan allows ${tripsLimit.total ?? 0} active trips. Archive a completed trip or upgrade your plan to create another.`)}
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              loading={entitlementsFetching}
+              onClick={() => {
+                setSubmitBlockedReason(null);
+                void refetchEntitlements();
+              }}
+            >
+              Re-check availability
+            </Button>
+          </div>
         </div>
       )}
 
@@ -385,6 +409,7 @@ export function CreateTripClient() {
           <div className="flex justify-between gap-3 pt-2">
             <Button
               variant="ghost"
+              disabled={wizardCreationDisabled}
               onClick={() => {
                 setTemplate(undefined);
                 setStep('details');
@@ -392,7 +417,12 @@ export function CreateTripClient() {
             >
               Start Blank
             </Button>
-            <Button variant="primary" size="lg" onClick={handleNext}>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={wizardCreationDisabled}
+              onClick={handleNext}
+            >
               Continue to Details
             </Button>
           </div>

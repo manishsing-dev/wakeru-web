@@ -110,7 +110,9 @@ export function useTrip(tripId: string) {
       return response.data?.trip ?? null;
     },
     enabled: isInitialized && isAuthenticated && Boolean(tripId),
-    staleTime: Infinity,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   });
 }
 
@@ -140,7 +142,7 @@ export function useTripStory(tripId: string) {
 
 export function useTripMembers(
   tripId: string,
-  options?: { enabled?: boolean },
+  options?: { enabled?: boolean; refetchInterval?: number | false },
 ) {
   return useQuery({
     queryKey: queryKeys.trips.members(tripId),
@@ -149,7 +151,11 @@ export function useTripMembers(
       return response.data;
     },
     enabled: Boolean(tripId) && (options?.enabled ?? true),
-    staleTime: 60_000,
+    staleTime: 10_000,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchInterval: options?.refetchInterval ?? false,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -276,6 +282,8 @@ export function useJoinTrip() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.trips.all });
+      void queryClient.invalidateQueries({ queryKey: ['invitations'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
       showToast.success(
         'Request Sent! ✉️',
         'Your request has been sent to the trip admin.',

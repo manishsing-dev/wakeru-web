@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useUnreadCount } from '@/hooks/useNotifications';
+import { usePendingInvitations } from '@/hooks/useInvitations';
+import { useAdminJoinRequests } from '@/hooks/useJoinRequests';
 import { usePlatformFlags } from '@/hooks/usePlatformFlags';
 import { getUserActiveMode, isAdminUser } from '@/lib/roleHelpers';
 import { PwaInstallButton } from '@/components/pwa/PwaSupport';
@@ -121,6 +123,11 @@ export function AppSidebar({
   const { user, isAuthenticated, logout } = useAuth();
   const activeMode = getUserActiveMode(user);
   const { data: unreadCount = 0 } = useUnreadCount();
+  const { data: pendingInvitations = [] } = usePendingInvitations();
+  const { data: adminJoinRequests = [] } = useAdminJoinRequests();
+  const pendingInvitesAndRequestsCount =
+    pendingInvitations.filter((inv) => inv.status === 'pending').length +
+    adminJoinRequests.length;
   const { marketplaceEnabled } = usePlatformFlags();
   const drawerRef = useRef<HTMLDialogElement>(null);
 
@@ -353,6 +360,10 @@ export function AppSidebar({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--token-primitive-spacing-0-5)' }}>
                       {section.items.map((item) => {
                         const active = isItemActive(item);
+                        const sectionBadge =
+                          item.id === 'invites'
+                            ? pendingInvitesAndRequestsCount
+                            : item.badge;
                         return (
                           <Link
                             key={item.id}
@@ -374,6 +385,19 @@ export function AppSidebar({
                           >
                             <AppIcon name={item.icon} size={16} />
                             <span className="truncate flex-1">{item.label}</span>
+                            {sectionBadge && sectionBadge > 0 ? (
+                              <span
+                                className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+                                style={{
+                                  backgroundColor:
+                                    'var(--token-semantic-colors-interaction-primary-soft)',
+                                  color:
+                                    'var(--token-semantic-colors-interaction-primary-default)',
+                                }}
+                              >
+                                {sectionBadge}
+                              </span>
+                            ) : null}
                             {item.tag ? (
                               <span
                                 className="uppercase font-bold rounded-full px-1.5"

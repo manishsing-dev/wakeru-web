@@ -18,6 +18,7 @@ export function useEntitlements() {
   const {
     data: response,
     isLoading,
+    isFetching,
     isError,
     error,
     refetch,
@@ -119,6 +120,7 @@ export function useEntitlements() {
     planName: entitlements?.plan.name || 'Free',
     isPaid: Boolean(entitlements?.isPaid),
     isLoading,
+    isFetching,
     isError,
     error,
     canUseFeature,

@@ -49,6 +49,7 @@ export function useNotifications(
   options?: { refetchInterval?: number | false },
 ) {
   const { isAuthenticated, isInitialized } = useAuth();
+  const queryClient = useQueryClient();
 
   return useQuery({
     queryKey: queryKeys.notifications.all(filters),
@@ -60,12 +61,22 @@ export function useNotifications(
     retry: false,
     queryFn: async (): Promise<NotificationsListPayload> => {
       const response = await notificationsApi.getNotifications(filters);
-      return (
-        response.data || {
-          notifications: [],
-          pagination: { total: 0, page: 1, limit: 20, pages: 1 },
-        }
-      );
+      const payload: NotificationsListPayload = response.data || {
+        notifications: [],
+        pagination: { total: 0, page: 1, limit: 20, pages: 1 },
+      };
+      // Keep the header bell badge and Notifications page counter in lockstep (WAK-26)
+      if (
+        !filters?.unreadOnly &&
+        !filters?.type &&
+        typeof payload.unreadCount === 'number'
+      ) {
+        queryClient.setQueryData(
+          queryKeys.notifications.unreadCount,
+          payload.unreadCount,
+        );
+      }
+      return payload;
     },
   });
 }
@@ -84,8 +95,9 @@ export function useUnreadCount() {
         return 0;
       }
     },
-    staleTime: 15_000,
-    refetchOnWindowFocus: false,
+    staleTime: 8_000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
     retry: false,
   });
 }

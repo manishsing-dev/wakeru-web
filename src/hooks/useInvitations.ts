@@ -1,10 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { invitationsApi, type TripInvitationItem } from '@/api/invitations';
+import { useAuth } from '@/features/auth/AuthContext';
 import { showToast } from '@/stores/toast.store';
 
-export function usePendingInvitations() {
+export function usePendingInvitations(enabled = true) {
+  const { isAuthenticated, isInitialized } = useAuth();
   return useQuery({
     queryKey: ['invitations', 'pending'],
+    enabled: isInitialized && isAuthenticated && enabled,
     queryFn: async (): Promise<TripInvitationItem[]> => {
       const response = await invitationsApi.getPending();
       if (Array.isArray(response)) return response;

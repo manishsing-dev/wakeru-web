@@ -158,8 +158,41 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
     isError: membersError,
     error: membersErrObj,
     refetch: refetchMembers,
-  } = useTripMembers(tripId, { enabled: activeTab === 'Members' });
+  } = useTripMembers(tripId, {
+    enabled: activeTab === 'Members',
+    refetchInterval: activeTab === 'Members' ? 5_000 : false,
+  });
   const { data: searchedUsers = [] } = useSearchUsers(debouncedQuery);
+
+  // Keep trip summary + header Travelers count synchronized when Members list changes
+  const membersPayloadCount = membersPayload?.members?.length;
+  const tripMembersCount = trip?.members?.length;
+  React.useEffect(() => {
+    if (
+      typeof membersPayloadCount === 'number' &&
+      typeof tripMembersCount === 'number' &&
+      membersPayloadCount !== tripMembersCount
+    ) {
+      void refetch();
+    }
+  }, [membersPayloadCount, tripMembersCount, refetch]);
+
+  // Recover missed membership updates immediately on window focus or network reconnect
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncMembership = () => {
+      void refetch();
+      if (activeTab === 'Members') {
+        void refetchMembers();
+      }
+    };
+    window.addEventListener('focus', syncMembership);
+    window.addEventListener('online', syncMembership);
+    return () => {
+      window.removeEventListener('focus', syncMembership);
+      window.removeEventListener('online', syncMembership);
+    };
+  }, [activeTab, refetch, refetchMembers]);
 
   const isOwner = useMemo(() => isUserTripOwner(trip, user), [trip, user]);
   const isAdmin = useMemo(() => isUserTripAdmin(trip, user), [trip, user]);

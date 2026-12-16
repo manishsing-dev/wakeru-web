@@ -1,12 +1,12 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import { RequestsClient } from './RequestsClient';
+import { InvitationsClient } from '../invitations/InvitationsClient';
 
 export const metadata: Metadata = {
-  title: 'Requests & Invites | Wakeru',
+  title: 'Invitations & Requests | Wakeru',
   description: 'Review incoming trip invitations, join requests, and sent invites.',
 };
 
 export default function RequestsPage() {
-  return <RequestsClient />;
+  return <InvitationsClient initialTab="join_requests" />;
 }
