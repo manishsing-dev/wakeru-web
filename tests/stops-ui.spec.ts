@@ -35,7 +35,7 @@ test('stops UI: unpinned single stop + multi-stop route in light/dark & desktop/
   fs.mkdirSync(SCREENSHOTS_DIR, { recursive: true });
 
   let theme: 'light' | 'dark' = 'light';
-  let currentStops = [
+  let currentStops: Array<Record<string, unknown>> = [
     {
       _id: 'stop_unpinned',
       id: 'stop_unpinned',
@@ -114,6 +114,7 @@ test('stops UI: unpinned single stop + multi-stop route in light/dark & desktop/
   await expect(page.getByText('Itinerary Stops (0 destinations)')).toBeVisible();
   await expect(page.getByRole('heading', { level: 3, name: 'No destination yet' })).toBeVisible();
   await expect(page.getByText('Add another destination')).toBeVisible();
+  await page.locator('[aria-label="Itinerary stops workspace"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'stops-single-light-desktop.png') });
 
   // 2. Multi-stop mixed currency + budgeted stops (Light Desktop)
@@ -178,6 +179,7 @@ test('stops UI: unpinned single stop + multi-stop route in light/dark & desktop/
   );
   expect(desktopRects[0].height).toBeLessThan(210);
   expect(desktopRects[2].top).toBe(desktopRects[0].top);
+  await page.locator('[aria-label="Itinerary stops workspace"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'stops-multi-light-desktop.png') });
 
   // 3. Multi-stop Dark Desktop + 390px Dark Mobile
@@ -189,17 +191,24 @@ test('stops UI: unpinned single stop + multi-stop route in light/dark & desktop/
   await page.reload();
   await page.getByRole('tab', { name: 'Stops' }).click({ timeout: 60_000 });
   await expect(cards).toHaveCount(3);
+  await page.locator('[aria-label="Itinerary stops workspace"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'stops-multi-dark-desktop.png') });
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => {
+    const first = await cards.first().boundingBox();
+    return first?.width ?? 0;
+  }).toBeGreaterThan(300);
+  await page.locator('[aria-label="Itinerary stops workspace"]').scrollIntoViewIfNeeded();
   const mobileRects = await cards.evaluateAll((els) =>
     els.map((el) => ({
       top: el.getBoundingClientRect().top,
       left: el.getBoundingClientRect().left,
       right: el.getBoundingClientRect().right,
+      width: el.getBoundingClientRect().width,
     })),
   );
   expect(mobileRects[1].top).toBeGreaterThan(mobileRects[0].top);
-  expect(mobileRects.every((r) => r.left >= 0 && r.right <= 390)).toBeTruthy();
+  expect(mobileRects.every((r) => r.left >= 0 && r.right <= 390 && r.width > 300)).toBeTruthy();
   await page.screenshot({ path: path.join(SCREENSHOTS_DIR, 'stops-multi-dark-mobile.png') });
 });

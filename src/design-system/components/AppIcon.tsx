@@ -5,10 +5,13 @@ import {
   Activity,
   AlertCircle,
   AlertTriangle,
+  ArrowDown,
   ArrowDownLeft,
   ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
   ArrowUpRight,
   Award,
   Banknote,
@@ -59,6 +62,8 @@ import {
   Info,
   KeyRound,
   Layers,
+  LayoutGrid,
+  List,
   Lock,
   LogOut,
   Mail,
@@ -95,6 +100,7 @@ import {
   Star,
   Store,
   Sun,
+  Table2,
   Tag,
   Tags,
   Ticket,
@@ -146,6 +152,9 @@ export type AppIconName =
   | 'sparkles'
   | 'arrow-right'
   | 'arrow-left'
+  | 'arrow-up'
+  | 'arrow-down'
+  | 'arrow-up-down'
   | 'arrow-left-right'
   | 'arrow-up-right'
   | 'arrow-down-left'
@@ -215,6 +224,9 @@ export type AppIconName =
   | 'image'
   | 'film'
   | 'layers'
+  | 'layout-grid'
+  | 'list'
+  | 'table-2'
   | 'paint-bucket'
   | 'navigation'
   | 'building'
@@ -316,10 +328,13 @@ const ICON_MAP: Record<string, LucideIcon> = {
   'alert-circle': AlertCircle,
   'circle-alert': AlertCircle,
   'triangle-alert': AlertTriangle,
+  'arrow-down': ArrowDown,
   'arrow-down-left': ArrowDownLeft,
   'arrow-left': ArrowLeft,
   'arrow-left-right': ArrowLeftRight,
   'arrow-right': ArrowRight,
+  'arrow-up': ArrowUp,
+  'arrow-up-down': ArrowUpDown,
   'arrow-up-right': ArrowUpRight,
   award: Award,
   banknote: Banknote,
@@ -372,6 +387,8 @@ const ICON_MAP: Record<string, LucideIcon> = {
   info: Info,
   'key-round': KeyRound,
   layers: Layers,
+  'layout-grid': LayoutGrid,
+  list: List,
   lock: Lock,
   'log-out': LogOut,
   mail: Mail,
@@ -409,6 +426,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   star: Star,
   store: Store,
   sun: Sun,
+  'table-2': Table2,
   tag: Tag,
   tags: Tags,
   ticket: Ticket,

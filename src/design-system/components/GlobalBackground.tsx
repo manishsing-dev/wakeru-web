@@ -111,10 +111,18 @@ export function GlobalBackground({
       'radial-gradient(circle at 12% 18%, var(--token-semantic-colors-aura-warm) 0%, transparent 44%), radial-gradient(circle at 88% 82%, var(--token-semantic-colors-aura-cool) 0%, transparent 44%), radial-gradient(circle at 50% 50%, var(--token-semantic-colors-aura-ambient) 0%, transparent 62%)',
   };
 
+  const clampedBlur = Math.max(
+    0,
+    Math.min(100, Number.isFinite(backgroundBlur) ? backgroundBlur : 0),
+  );
+
   const blurPx =
-    backgroundBlur > 0
-      ? `calc(var(--token-primitive-blur-lg) * ${(backgroundBlur / 100).toFixed(2)})`
+    clampedBlur > 0
+      ? `calc(var(--token-primitive-blur-lg) * ${(clampedBlur / 100).toFixed(2)})`
       : '0px';
+
+  const dimPercent =
+    clampedBlur > 0 ? Math.round((clampedBlur / 100) * 48) : 0;
 
   const imgTransform = `translate(${backgroundImagePosition?.x ?? 0}px, ${backgroundImagePosition?.y ?? 0}px) scale(${backgroundImagePosition?.scale ?? 1})`;
 
@@ -143,15 +151,17 @@ export function GlobalBackground({
             style={{
               filter: `blur(${blurPx})`,
               transform: imgTransform,
+              transition: 'filter 150ms ease',
             }}
           />
-          <div
-            className="absolute inset-0"
-            style={{
-              backgroundColor:
-                'color-mix(in oklab, var(--token-semantic-colors-surface-background) 32%, transparent)',
-            }}
-          />
+          {dimPercent > 0 ? (
+            <div
+              className="absolute inset-0 transition-colors duration-150"
+              style={{
+                backgroundColor: `color-mix(in oklab, var(--token-semantic-colors-surface-background) ${dimPercent}%, transparent)`,
+              }}
+            />
+          ) : null}
         </div>
       ) : resolvedVideoUri ? (
         <div
@@ -166,15 +176,19 @@ export function GlobalBackground({
             muted
             playsInline
             className="h-full w-full object-cover"
-            style={{ filter: `blur(${blurPx})` }}
-          />
-          <div
-            className="absolute inset-0"
             style={{
-              backgroundColor:
-                'color-mix(in oklab, var(--token-semantic-colors-surface-background) 34%, transparent)',
+              filter: `blur(${blurPx})`,
+              transition: 'filter 150ms ease',
             }}
           />
+          {dimPercent > 0 ? (
+            <div
+              className="absolute inset-0 transition-colors duration-150"
+              style={{
+                backgroundColor: `color-mix(in oklab, var(--token-semantic-colors-surface-background) ${dimPercent}%, transparent)`,
+              }}
+            />
+          ) : null}
         </div>
       ) : (
         <div

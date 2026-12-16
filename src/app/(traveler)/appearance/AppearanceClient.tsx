@@ -1097,7 +1097,7 @@ export function AppearanceClient() {
                   backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
                 }}
               >
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <label
                     htmlFor={blurSliderId}
                     className="font-semibold"
@@ -1112,7 +1112,7 @@ export function AppearanceClient() {
                       color: 'var(--token-semantic-colors-text-primary)',
                     }}
                   >
-                    {backgroundBlur}%
+                    {backgroundBlur === 0 ? '0% · Transparent (no shade)' : `${backgroundBlur}%`}
                   </span>
                 </div>
                 <input
@@ -1124,6 +1124,29 @@ export function AppearanceClient() {
                   onChange={(e) => setBackgroundBlur(Number(e.target.value))}
                   className="w-full cursor-pointer"
                 />
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]"
+                  style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+                >
+                  <span>
+                    {cardStyle === 'glass'
+                      ? 'Frosted Glass cards are active — wallpaper shines softly through panels.'
+                      : 'Cards are currently opaque. Switch to Frosted Glass for translucent panels.'}
+                  </span>
+                  {cardStyle !== 'glass' ? (
+                    <button
+                      type="button"
+                      onClick={() => setCardStyle('glass')}
+                      className="cursor-pointer rounded-full px-2.5 py-0.5 font-semibold transition-colors"
+                      style={{
+                        backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)',
+                        color: 'var(--token-semantic-colors-interaction-primary-default)',
+                      }}
+                    >
+                      Use Frosted Glass
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
               <WallpaperGallery

@@ -1,0 +1,181 @@
+.tableWrapper {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+  border-radius: var(--token-semantic-radii-card);
+  border: 1px solid var(--token-semantic-colors-border-subtle);
+  background-color: var(--token-semantic-colors-surface-raised);
+  box-shadow: var(--token-semantic-shadows-card);
+}
+
+.table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  --label-2: 'Status';
+  --label-3: 'Dates';
+  --label-4: 'Travelers';
+  --label-5: 'Spent';
+  --label-6: 'Budget';
+  --label-7: 'Actions';
+}
+
+.thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background-color: var(--token-semantic-colors-surface-sunken);
+}
+
+.thCol {
+  padding: 0.75rem 1rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--token-semantic-colors-text-tertiary);
+  border-bottom: 1px solid var(--token-semantic-colors-border-subtle);
+  white-space: nowrap;
+}
+
+.thColNumeric {
+  text-align: right;
+}
+
+.row {
+  transition: background-color 140ms ease;
+}
+
+.row:hover {
+  background-color: color-mix(
+    in oklab,
+    var(--token-semantic-colors-interaction-primary-soft) 35%,
+    var(--token-semantic-colors-surface-raised)
+  );
+}
+
+.rowHeader {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background-color: var(--token-semantic-colors-surface-raised);
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid var(--token-semantic-colors-border-subtle);
+  vertical-align: middle;
+  min-inline-size: 210px;
+  max-inline-size: 320px;
+  font-weight: 600;
+}
+
+.row:hover .rowHeader {
+  background-color: color-mix(
+    in oklab,
+    var(--token-semantic-colors-interaction-primary-soft) 35%,
+    var(--token-semantic-colors-surface-raised)
+  );
+}
+
+.cell {
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid var(--token-semantic-colors-border-subtle);
+  vertical-align: middle;
+  font-size: 0.85rem;
+  color: var(--token-semantic-colors-text-primary);
+  white-space: nowrap;
+}
+
+.cellNumeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.row:last-child .rowHeader,
+.row:last-child .cell {
+  border-bottom: 0;
+}
+
+@container (width < 640px) {
+  .tableWrapper {
+    border: 0;
+    background-color: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .table,
+  .tbody,
+  .row,
+  .rowHeader,
+  .cell {
+    display: block;
+  }
+
+  .thead {
+    display: none;
+  }
+
+  .row {
+    margin-block-end: 0.85rem;
+    border-radius: var(--token-semantic-radii-card);
+    border: 1px solid var(--token-semantic-colors-border-subtle);
+    background-color: var(--token-semantic-colors-surface-raised);
+    box-shadow: var(--token-semantic-shadows-card);
+    overflow: hidden;
+  }
+
+  .row:last-child {
+    margin-block-end: 0;
+  }
+
+  .rowHeader {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    max-inline-size: none;
+    background-color: var(--token-semantic-colors-surface-sunken);
+  }
+
+  .cell {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.65rem 1rem;
+    white-space: normal;
+    text-align: right;
+  }
+
+  .cell::before {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--token-semantic-colors-text-tertiary);
+    text-align: left;
+  }
+
+  .cell:nth-child(2)::before {
+    content: var(--label-2) ': ';
+  }
+
+  .cell:nth-child(3)::before {
+    content: var(--label-3) ': ';
+  }
+
+  .cell:nth-child(4)::before {
+    content: var(--label-4) ': ';
+  }
+
+  .cell:nth-child(5)::before {
+    content: var(--label-5) ': ';
+  }
+
+  .cell:nth-child(6)::before {
+    content: var(--label-6) ': ';
+  }
+
+  .cell:nth-child(7)::before {
+    content: var(--label-7) ': ';
+  }
+}

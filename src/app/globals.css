@@ -712,42 +712,55 @@ input[type="number"] {
 .glass-panel-prominent,
 .glass-panel-warm,
 .glass-panel-soft {
-  border: var(--token-semantic-borders-default) solid var(--token-semantic-colors-border-default);
+  border: var(--token-semantic-borders-default) solid
+    color-mix(in oklab, var(--token-semantic-colors-border-default) 62%, rgb(255 255 255 / 38%));
 }
 
 .glass-panel {
-  background: var(--token-primitive-globals-glass-background);
+  background: linear-gradient(
+    145deg,
+    color-mix(in oklab, var(--token-semantic-colors-surface-raised) 74%, transparent) 0%,
+    color-mix(in oklab, var(--token-semantic-colors-surface-overlay) 62%, transparent) 100%
+  );
   backdrop-filter: blur(var(--token-primitive-blur-md)) saturate(var(--token-primitive-globals-glass-saturation));
   -webkit-backdrop-filter: blur(var(--token-primitive-blur-md)) saturate(var(--token-primitive-globals-glass-saturation));
   box-shadow: var(--token-semantic-shadows-raised);
 }
 
 .glass-panel-subtle {
-  background: var(--token-primitive-globals-glass-subtle-background);
+  background: color-mix(in oklab, var(--token-semantic-colors-surface-raised) 62%, transparent);
   backdrop-filter: blur(var(--token-primitive-blur-sm)) saturate(var(--token-primitive-globals-glass-subtle-saturation));
   -webkit-backdrop-filter: blur(var(--token-primitive-blur-sm)) saturate(var(--token-primitive-globals-glass-subtle-saturation));
   box-shadow: var(--token-semantic-shadows-card);
 }
 
 .glass-panel-prominent {
-  background: var(--token-primitive-globals-glass-prominent-background);
+  background: linear-gradient(
+    145deg,
+    color-mix(in oklab, var(--token-semantic-colors-surface-overlay) 80%, transparent) 0%,
+    color-mix(in oklab, var(--token-semantic-colors-surface-raised) 68%, transparent) 100%
+  );
   backdrop-filter: blur(var(--token-primitive-blur-lg)) saturate(var(--token-primitive-globals-glass-prominent-saturation));
   -webkit-backdrop-filter: blur(var(--token-primitive-blur-lg)) saturate(var(--token-primitive-globals-glass-prominent-saturation));
   box-shadow: var(--token-semantic-shadows-trip-card);
 }
 
 .glass-panel-warm {
-  background: var(--token-primitive-globals-glass-warm-background);
+  background: linear-gradient(
+    145deg,
+    color-mix(in oklab, var(--token-semantic-colors-surface-sunken) 68%, transparent) 0%,
+    color-mix(in oklab, var(--token-semantic-colors-surface-overlay) 74%, transparent) 100%
+  );
   backdrop-filter: blur(var(--token-primitive-blur-md)) saturate(var(--token-primitive-globals-glass-saturation));
   -webkit-backdrop-filter: blur(var(--token-primitive-blur-md)) saturate(var(--token-primitive-globals-glass-saturation));
   box-shadow: var(--token-semantic-shadows-raised);
 }
 
 .glass-panel-soft {
-  background: var(--token-primitive-globals-glass-soft-background);
+  background: color-mix(in oklab, var(--token-semantic-colors-surface-overlay) 72%, transparent);
   backdrop-filter: blur(var(--token-primitive-blur-md));
   -webkit-backdrop-filter: blur(var(--token-primitive-blur-md));
-  border-color: var(--token-primitive-globals-glass-soft-border);
+  border-color: color-mix(in oklab, var(--token-primitive-globals-glass-soft-border) 68%, rgb(255 255 255 / 32%));
   box-shadow: var(--token-semantic-shadows-card);
 }
 

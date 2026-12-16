@@ -24,15 +24,20 @@ import { Input } from '@/design-system/components/Input';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
 import { TripCard } from '@/design-system/components/TripCard';
 import { Typography } from '@/design-system/components/Typography';
+import {
+  TripsTable,
+  TripsViewModeToggle,
+  type TripsViewMode,
+} from '@/components/trips/TripsTable';
 
-type TripStatusFilter = 'all' | 'active' | 'planning' | 'completed' | 'archived';
+type TripStatusFilter = 'active' | 'all' | 'planning' | 'completed' | 'archived';
 
 const FILTERS: Array<{
   key: TripStatusFilter;
   label: string;
 }> = [
-  { key: 'all', label: 'All Trips' },
   { key: 'active', label: 'Active' },
+  { key: 'all', label: 'All Trips' },
   { key: 'planning', label: 'Planning' },
   { key: 'completed', label: 'Completed' },
   { key: 'archived', label: 'Archived' },
@@ -55,7 +60,8 @@ const TRAVEL_VIBES: Array<{
 export function TripsTabClient() {
   const router = useRouter();
   const { user } = useAuth();
-  const [statusFilter, setStatusFilter] = useState<TripStatusFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<TripStatusFilter>('active');
+  const [viewMode, setViewMode] = useState<TripsViewMode>('cards');
   const [searchQuery, setSearchQuery] = useState('');
 
   const { data: pendingInvitations = [] } = usePendingInvitations();
@@ -95,18 +101,26 @@ export function TripsTabClient() {
   const pendingActionTotal = pendingInvitations.length + pendingRequests.length;
 
   const spotlightTrip = useMemo(() => {
-    if (statusFilter !== 'all' || searchQuery.trim()) return null;
+    if (
+      viewMode === 'table' ||
+      (statusFilter !== 'all' && statusFilter !== 'active') ||
+      searchQuery.trim()
+    ) {
+      return null;
+    }
     if (latestTrip) return latestTrip;
     return trips.find((t) => (t.status || '').toLowerCase() === 'active') || null;
-  }, [latestTrip, trips, statusFilter, searchQuery]);
+  }, [latestTrip, trips, statusFilter, searchQuery, viewMode]);
 
   const spotlightId = spotlightTrip?._id || spotlightTrip?.id || '';
   const gridTrips = useMemo(
     () =>
-      spotlightId
-        ? trips.filter((t) => (t._id || t.id) !== spotlightId)
-        : trips,
-    [trips, spotlightId],
+      viewMode === 'table'
+        ? trips
+        : spotlightId
+          ? trips.filter((t) => (t._id || t.id) !== spotlightId)
+          : trips,
+    [trips, spotlightId, viewMode],
   );
 
   const spotlightBudget = spotlightTrip?.totalBudget || spotlightTrip?.budget || 0;
@@ -418,10 +432,10 @@ export function TripsTabClient() {
         </GlassCard>
       ) : null}
 
-      {/* Search, Status Filters & Explore Vibes */}
+      {/* Search, Status Filters, View Mode & Explore Vibes */}
       <div className="space-y-3">
         <div className="grid grid-cols-1 items-center gap-3 md:grid-cols-12">
-          <div className="md:col-span-5">
+          <div className="md:col-span-4">
             <Input
               placeholder="Search trips by name or destination..."
               value={searchQuery}
@@ -429,15 +443,19 @@ export function TripsTabClient() {
               leftIcon={<AppIcon name="search" size={16} />}
             />
           </div>
-          <div className="md:col-span-7">
-            <ScrollableTabs
-              tabs={FILTERS}
-              activeKey={statusFilter}
-              onChange={setStatusFilter}
-              size="sm"
-              compact
-              ariaLabel="Filter trips by status"
-            />
+          <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-8">
+            <div className="min-w-0 flex-1">
+              <ScrollableTabs
+                tabs={FILTERS}
+                activeKey={statusFilter}
+                onChange={setStatusFilter}
+                size="sm"
+                compact
+                ariaLabel="Filter trips by status"
+              />
+            </div>
+
+            <TripsViewModeToggle value={viewMode} onChange={setViewMode} />
           </div>
         </div>
 
@@ -507,19 +525,36 @@ export function TripsTabClient() {
                 ? 'Featured trip shown above'
                 : `No ${statusFilter === 'all' ? '' : `${statusFilter} `}trips yet`
           }
-          description="Create your first group trip or join an existing adventure using an invite code."
+          description={
+            statusFilter === 'active' && !spotlightTrip && !searchQuery.trim()
+              ? 'No active trips right now. Switch to All Trips or start planning a new adventure.'
+              : 'Create your first group trip or join an existing adventure using an invite code.'
+          }
           actionLabel="Create Trip"
           onAction={() => router.push('/trips/create')}
-          secondaryActionLabel="Join Trip"
-          onSecondaryAction={() => router.push('/trips/join')}
+          secondaryActionLabel={statusFilter !== 'all' ? 'View All Trips' : 'Join Trip'}
+          onSecondaryAction={() => {
+            if (statusFilter !== 'all') {
+              setStatusFilter('all');
+            } else {
+              router.push('/trips/join');
+            }
+          }}
         />
       ) : (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {gridTrips.map((trip) => (
-              <TripCard key={trip._id || trip.id} trip={trip} />
-            ))}
-          </div>
+          {viewMode === 'table' ? (
+            <TripsTable
+              trips={gridTrips}
+              caption={`${statusFilter === 'all' ? 'All' : statusFilter} trips table`}
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {gridTrips.map((trip) => (
+                <TripCard key={trip._id || trip.id} trip={trip} />
+              ))}
+            </div>
+          )}
 
           {hasNextPage ? (
             <div className="flex justify-center">
