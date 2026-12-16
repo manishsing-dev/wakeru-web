@@ -12,6 +12,8 @@ export function usePublicLandingSeasonalTheme() {
     queryKey: queryKeys.seasonalThemes.publicLanding,
     retry: false,
     staleTime: 15_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       try {
         const res = await seasonalThemesApi.getPublicLandingTheme();
@@ -31,6 +33,8 @@ export function useDashboardSeasonalTheme(enabled = true) {
     enabled: isInitialized && isAuthenticated && enabled,
     retry: false,
     staleTime: 15_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       try {
         const res = await seasonalThemesApi.getDashboardTheme();

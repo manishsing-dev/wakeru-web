@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { BACKGROUND_IMAGE_MAP } from '@/constants/backgroundImages';
 import { themePresets } from '@/design-system/tokens/generated';
 import { LANDING_ACCENTS } from '@/features/appearance/landingAccents';
+import { WallpaperGallery } from '@/features/appearance/WallpaperGallery';
 import { BackgroundPatternSettingsSection } from '@/features/appearance/BackgroundPatternSettingsSection';
 import { BackgroundPattern } from '@/components/background-patterns';
 import type { IContrastValidationResult, ICustomThemeData } from '@/api/users';
@@ -155,26 +156,11 @@ export function AppearanceClient() {
 
   const presetKeys = themePresets;
 
-  const coverEntries = useMemo(() => {
-    const allEntries = Object.entries(BACKGROUND_IMAGE_MAP).map(([id, url]) => ({
-      id,
-      url,
-    }));
-    const visibleEntries = allEntries.slice(0, 12);
-    const selectedEntry = allEntries.find((entry) => entry.id === backgroundImage);
-
-    return selectedEntry && !visibleEntries.some((entry) => entry.id === selectedEntry.id)
-      ? [...visibleEntries.slice(0, 11), selectedEntry]
-      : visibleEntries;
-  }, [backgroundImage]);
-
   const resolvedPreviewUrl = useMemo(() => {
-    if (!backgroundImage) return coverEntries[0]?.url || '';
-    if (backgroundImage.startsWith('http') || backgroundImage.startsWith('data:')) {
-      return backgroundImage;
-    }
-    return BACKGROUND_IMAGE_MAP[backgroundImage] || coverEntries[0]?.url || '';
-  }, [backgroundImage, coverEntries]);
+    if (!backgroundImage) return '';
+    if (backgroundImage.startsWith('http') || backgroundImage.startsWith('data:')) return backgroundImage;
+    return BACKGROUND_IMAGE_MAP[backgroundImage] || '';
+  }, [backgroundImage]);
 
   const handleUploadWallpaper = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1140,60 +1126,18 @@ export function AppearanceClient() {
                 />
               </div>
 
-              <div className="space-y-2">
-                <Typography variant="caption" weight="semibold" color="textSecondary">
-                  Curated Destination Wallpapers
-                </Typography>
-                <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-6">
-                  {coverEntries.map((item) => {
-                    const active = backgroundImage === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        aria-pressed={active}
-                        aria-label={`Select ${item.id} wallpaper`}
-                        title={item.id}
-                        onClick={() => {
-                          setBackgroundImage(item.id);
-                          setBackgroundType('image');
-                        }}
-                        className="group relative cursor-pointer overflow-hidden border p-0.5 transition-all"
-                        style={{
-                          borderRadius: 'var(--token-semantic-radii-control)',
-                          borderColor: active
-                            ? 'var(--token-semantic-colors-interaction-primary-default)'
-                            : 'var(--token-semantic-colors-border-subtle)',
-                          boxShadow: active ? 'var(--token-semantic-shadows-card)' : undefined,
-                        }}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={item.url}
-                          alt={item.id}
-                          className="h-16 w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                          style={{ borderRadius: 'calc(var(--token-semantic-radii-control) - 2px)' }}
-                        />
-                        {active ? (
-                          <span
-                            aria-hidden="true"
-                            className="absolute top-1.5 right-1.5 grid h-5 w-5 place-items-center rounded-full"
-                            style={{
-                              backgroundColor:
-                                'var(--token-semantic-colors-interaction-primary-default)',
-                              color: 'var(--token-semantic-colors-interaction-on-primary)',
-                            }}
-                          >
-                            <AppIcon name="check" size={11} />
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <WallpaperGallery
+                selected={backgroundImage}
+                active={backgroundType === 'image'}
+                onApply={(id) => { setBackgroundImage(id); setBackgroundType('image'); }}
+                onReset={() => setBackgroundType('color')}
+              />
             </div>
-          ) : null}
+          ) : (
+            <WallpaperGallery selected={backgroundImage} active={false}
+              onApply={(id) => { setBackgroundImage(id); setBackgroundType('image'); }}
+              onReset={() => setBackgroundType('color')} />
+          )}
         </Card>
       ) : null}
 

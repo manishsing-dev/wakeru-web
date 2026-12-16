@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 
-const SCRATCH_DIR =
-  'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch';
+import path from 'node:path';
+import fs from 'node:fs';
+const SCRATCH_DIR = path.join(process.cwd(), 'test-results', 'appearance-screenshots');
+const BASE_URL = 'http://localhost:3116';
 
 const XMAS_THEME = {
   id: 'sthm_xmas_2026',
@@ -9,7 +11,7 @@ const XMAS_THEME = {
   name: 'Christmas 2026 Holiday Theme',
   presetKey: 'christmas',
   targetSurface: 'both',
-  wallpaperKey: 'cover_12',
+  wallpaperKey: null,
   wallpaperUrl: null,
   wallpaperMeta: null,
   circlePattern: {
@@ -36,7 +38,18 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
   test('renders Christmas preset on landing & dashboard (light/dark, desktop/390px mobile), honors wallpaper/opt-out, and supports admin workflow', async ({
     context,
     page,
+    baseURL,
   }) => {
+    test.skip(baseURL !== BASE_URL, 'Use the isolated appearance Playwright config');
+    await context.addInitScript(() => localStorage.setItem('wakeru_consent_preferences_v1', JSON.stringify({ hasRecordedDecision: true, source: 'banner', updatedAt: new Date().toISOString(), location: false, camera: false, contacts: false, marketing: false, analytics: false })));
+    fs.mkdirSync(SCRATCH_DIR, { recursive: true });
+    // Deliberately use local existing art as a test response only; remote image availability is tested separately.
+    await page.route(/https:\/\/(images\.pexels\.com|i\.pinimg\.com)\//, async route => {
+      if (route.request().url().includes('pinimg')) return route.abort('failed');
+      const files = ['image.png', 'heroImg.png', 'image copy.png'];
+      const index = Number(route.request().url().match(/photos\/(\d+)/)?.[1] || 0) % files.length;
+      return route.fulfill({ path: path.join(process.cwd(), 'public', files[index]), contentType: 'image/png' });
+    });
     let liveLandingTheme: any = { ...XMAS_THEME };
     let liveDashboardTheme: any = { ...XMAS_THEME };
     let userAppearance: Record<string, any> = {
@@ -87,6 +100,7 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
       const url = route.request().url();
       const method = route.request().method();
 
+      if (url.includes('/api/readiness')) return route.fulfill({ json: { ready: true } });
       if (url.includes('/api/v1/config/seasonal-theme/dashboard')) {
         return route.fulfill({
           status: 200,
@@ -103,6 +117,11 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
         });
       }
 
+      if ((url.includes('/api/v1/auth/me') || url.includes('/api/v1/users/preferences')) && ['PATCH', 'PUT'].includes(method)) {
+        const body = route.request().postDataJSON();
+        if (body.appearance) userAppearance = { ...userAppearance, ...body.appearance };
+        return route.fulfill({ json: { success: true, data: {} } });
+      }
       if (url.includes('/api/v1/auth/me')) {
         return route.fulfill({
           status: 200,
@@ -210,6 +229,12 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
         });
       }
 
+      if (url.endsWith('/api/v1/admin/seasonal-themes') && method === 'POST') {
+        const body = route.request().postDataJSON();
+        const created = { ...themesDb[0], ...body, id: 'scheduled_qa', status: body.scheduleOnCreate ? 'scheduled' : 'draft', publishedAt: null };
+        themesDb.push(created);
+        return route.fulfill({ json: { success: true, data: { theme: created } } });
+      }
       if (url.includes('/api/v1/admin/seasonal-themes') && url.endsWith('/rollback') && method === 'POST') {
         themesDb[0] = { ...themesDb[0], status: 'disabled', disabledAt: new Date().toISOString() };
         liveLandingTheme = null;
@@ -257,7 +282,7 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
 
     // 2. Signed-in Dashboard (Light Desktop, Dark Desktop, Dark 390px Mobile)
     await context.addCookies([
-      { name: 'wakeru_access_token', value: 'qa_admin_token', url: 'http://localhost:3000' },
+      { name: 'wakeru_access_token', value: 'qa_admin_token', url: BASE_URL },
     ]);
 
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -280,6 +305,48 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
     await page.goto('/dashboard');
     await expect(page.locator('[data-seasonal-theme="christmas"][data-seasonal-surface="dashboard"]')).toBeVisible();
     await page.screenshot({ path: `${SCRATCH_DIR}/dashboard-christmas-dark-mobile.png` });
+
+    // Actual appearance gallery: preview is local, cancel preserves saved value, apply then reset.
+    userThemeMode = 'light';
+    userAppearance = { ...userAppearance, themePreset: 'light', backgroundType: 'image', backgroundImage: 'cover_94' };
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto('/appearance');
+    await page.getByText('Backdrop & Wallpaper', { exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Wallpaper gallery' })).toBeVisible();
+    await page.getByRole('button', { name: 'Nature', exact: true }).click();
+    const preview = page.getByRole('button', { name: 'Preview Autumn road' });
+    await preview.click();
+    await expect(page.getByText('Preview only')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('backgroundImage'))).toBe('cover_94');
+    await page.getByRole('button', { name: 'Cancel preview' }).click();
+    await expect(page.getByText('Current wallpaper')).toBeVisible();
+    await preview.click();
+    await expect(page.getByRole('button', { name: 'Apply wallpaper' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Apply wallpaper' }).click();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('backgroundImage'))).toBe('cover_95');
+    const gallery = page.getByRole('region', { name: 'Wallpaper gallery' });
+    const banner = page.getByRole('button', { name: 'Reject non-essential' });
+    if (await banner.isVisible().catch(() => false)) await banner.click();
+    await gallery.scrollIntoViewIfNeeded();
+    await gallery.screenshot({ path: `${SCRATCH_DIR}/appearance-gallery-desktop.png` });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(async () => (await gallery.boundingBox())?.width ?? 0).toBeGreaterThan(300);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await gallery.scrollIntoViewIfNeeded();
+    await gallery.evaluate(element => element.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: `${SCRATCH_DIR}/appearance-gallery-mobile.png` });
+    await page.getByRole('button', { name: 'Preview Autumn road' }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SCRATCH_DIR}/appearance-gallery-mobile-selection.png` });
+    await page.getByRole('button', { name: 'Use solid canvas' }).click();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('backgroundType'))).toBe('color');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('backgroundImage'))).toBe('cover_95');
+
+    // Expiry while the same page remains open, no refresh needed.
+    liveLandingTheme = { ...XMAS_THEME, endsAt: new Date(Date.now() + 8000).toISOString() };
+    await page.goto('/');
+    await expect(page.locator('[data-seasonal-theme="christmas"][data-seasonal-surface="landing"]')).toBeVisible();
+    await expect(page.locator('[data-seasonal-theme="default"]')).toBeVisible({ timeout: 15_000 });
+    liveLandingTheme = { ...XMAS_THEME };
 
     // 3. Personal Wallpaper wins on dashboard
     userThemeMode = 'light';
@@ -306,7 +373,7 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
     // 5. Non-admin blocked from /admin/appearance by server layout or RoleGuard
     userRole = 'user';
     await context.addCookies([
-      { name: 'wakeru_access_token', value: 'qa_user_token', url: 'http://localhost:3000' },
+      { name: 'wakeru_access_token', value: 'qa_user_token', url: BASE_URL },
     ]);
     await page.goto('/admin/appearance');
     await expect(page.getByRole('heading', { name: 'Seasonal Event Themes' })).not.toBeVisible({
@@ -316,13 +383,16 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
     // 6. Admin Seasonal Themes screen (Desktop + Mobile Preview + Rollback)
     userRole = 'admin';
     await context.addCookies([
-      { name: 'wakeru_access_token', value: 'qa_admin_token', url: 'http://localhost:3000' },
+      { name: 'wakeru_access_token', value: 'qa_admin_token', url: BASE_URL },
     ]);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/admin/appearance');
     await expect(page.getByRole('heading', { name: 'Seasonal Event Themes' })).toBeVisible();
     await page.getByText('Christmas 2026 Holiday Theme').first().click();
+    await page.getByRole('button', { name: 'Dashboard Greeting' }).click();
     await page.getByRole('button', { name: 'Mobile (390px)' }).click();
+    await page.getByRole('button', { name: 'Light Preview' }).click();
+    await expect(page.locator('[data-seasonal-theme="christmas"][data-seasonal-surface="dashboard"]')).toBeVisible();
     await page.screenshot({ path: `${SCRATCH_DIR}/admin-seasonal-themes-desktop.png` });
 
     // Dismiss consent banner if still docked, then roll back theme
@@ -333,5 +403,14 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
     await page.getByRole('button', { name: 'Roll Back' }).click();
     await page.getByRole('button', { name: 'Confirm Rollback' }).click();
     await expect.poll(() => liveLandingTheme).toBeNull();
+    // Schedule a future fictional default; this must not publish immediately.
+    await page.getByRole('button', { name: 'New Seasonal Theme' }).click();
+    const future = new Date(Date.now() + 86400000 * 2);
+    const local = (d: Date) => new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 16);
+    await page.getByLabel('Schedule Start', { exact: false }).fill(local(future));
+    await page.getByLabel('Auto-Expiry End', { exact: false }).fill(local(new Date(future.getTime() + 86400000)));
+    await page.getByRole('button', { name: 'Schedule Window' }).click();
+    await expect.poll(() => themesDb.find(t => t.id === 'scheduled_qa')?.status).toBe('scheduled');
+    expect(liveLandingTheme).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useId, useMemo, type CSSProperties } from 'react';
+import React, { useId, useEffect, useState, type CSSProperties } from 'react';
 import { BACKGROUND_IMAGE_MAP } from '@/constants/backgroundImages';
 import type {
   PublicSeasonalThemeDTO,
@@ -66,8 +66,10 @@ export function shouldApplySeasonalTheme(params: {
   const { surface, theme, userWallpaperActive, seasonalDisabled, nowMs = Date.now() } = params;
   if (!theme) return false;
   if (theme.presetKey === 'default') return false;
-  if (theme.endsAt && new Date(theme.endsAt).getTime() <= nowMs) return false;
-  if (theme.startsAt && new Date(theme.startsAt).getTime() > nowMs) return false;
+  const start = theme.startsAt ? Date.parse(theme.startsAt) : null;
+  const end = theme.endsAt ? Date.parse(theme.endsAt) : null;
+  if ((start !== null && (!Number.isFinite(start) || start > nowMs)) ||
+      (end !== null && (!Number.isFinite(end) || end <= nowMs))) return false;
   if (surface === 'dashboard' && (userWallpaperActive || seasonalDisabled)) return false;
   if (theme.targetSurface !== 'both' && theme.targetSurface !== surface) return false;
   return true;
@@ -120,9 +122,9 @@ function ChristmasAccentsSvg({
   const treeTransform =
     surface === 'landing'
       ? treeScale === 'md'
-        ? 'translate(548 122) scale(1.05)'
-        : 'translate(556 136) scale(0.88)'
-      : 'translate(565 142) scale(0.76)';
+        ? 'translate(420 166) scale(0.65)'
+        : 'translate(425 177) scale(0.48)'
+      : 'translate(530 84) scale(0.68)';
 
   return (
     <svg
@@ -154,7 +156,7 @@ function ChristmasAccentsSvg({
             r={isLanding ? 112 : 84}
             fill="none"
             stroke={palette.gold}
-            strokeOpacity={isLanding ? 0.28 : 0.16}
+            strokeOpacity={isLanding ? 0.15 : 0.13}
             strokeWidth="1.25"
             strokeDasharray="5 7"
           />
@@ -164,7 +166,7 @@ function ChristmasAccentsSvg({
             r={isLanding ? 76 : 56}
             fill="none"
             stroke={palette.primary}
-            strokeOpacity={isLanding ? 0.24 : 0.14}
+            strokeOpacity={isLanding ? 0.16 : 0.12}
             strokeWidth="1"
           />
           {ornaments.map((o, idx) => (
@@ -185,7 +187,7 @@ function ChristmasAccentsSvg({
                 fill={o.color}
                 fillOpacity={isLanding ? 0.17 : 0.12}
                 stroke={o.color}
-                strokeOpacity={isLanding ? 0.42 : 0.28}
+                strokeOpacity={isLanding ? 0.24 : 0.22}
                 strokeWidth="1.5"
               />
               {o.ring ? (
@@ -216,7 +218,8 @@ function ChristmasAccentsSvg({
 
       {/* Small evergreen Christmas tree with star topper */}
       {treeEnabled ? (
-        <g transform={treeTransform} opacity={isLanding ? 0.94 : 0.72}>
+        <>
+        <defs><g id={`xmas-tree-${uid}`}>
           {/* Tree soft backdrop halo */}
           <circle cx="28" cy="56" r="46" fill={palette.primary} fillOpacity="0.1" />
           {/* Trunk */}
@@ -237,7 +240,10 @@ function ChristmasAccentsSvg({
           <circle cx="35" cy="49" r="2.6" fill={palette.gold} />
           <circle cx="19" cy="66" r="2.7" fill={palette.secondary} />
           <circle cx="36" cy="70" r="2.5" fill={palette.gold} />
-        </g>
+        </g></defs>
+        <use href={`#xmas-tree-${uid}`} transform={treeTransform} opacity={isLanding ? 0.52 : 0.64} className={isLanding ? 'hidden sm:block' : undefined} />
+        {isLanding && <use href={`#xmas-tree-${uid}`} transform="translate(600 168) scale(0.42)" opacity="0.62" className="sm:hidden" />}
+        </>
       ) : null}
     </svg>
   );
@@ -255,16 +261,23 @@ export function ThemeBackdrop({
 }: ThemeBackdropProps) {
   const uid = useId().replace(/:/g, '');
 
-  const seasonalActive = useMemo(
-    () =>
-      shouldApplySeasonalTheme({
-        surface,
-        theme,
-        userWallpaperActive,
-        seasonalDisabled,
-      }),
-    [surface, theme, userWallpaperActive, seasonalDisabled],
-  );
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    // Update exactly at the next schedule boundary, including long-open dashboards.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      if (timer) clearTimeout(timer);
+      const now = Date.now();
+      setNowMs(now);
+      const next = [theme?.startsAt, theme?.endsAt].map(value => value ? Date.parse(value) : NaN)
+        .filter(time => Number.isFinite(time) && time > now).sort((a, b) => a - b)[0];
+      if (next !== undefined) timer = setTimeout(update, Math.min(next - now, 2_147_483_647));
+    };
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => { if (timer) clearTimeout(timer); document.removeEventListener('visibilitychange', update); };
+  }, [theme?.startsAt, theme?.endsAt]);
+  const seasonalActive = shouldApplySeasonalTheme({ surface, theme, userWallpaperActive, seasonalDisabled, nowMs });
 
   // Default fallback renders the exact pre-existing surface treatment
   if (!seasonalActive || !theme) {
@@ -334,7 +347,7 @@ export function ThemeBackdrop({
         }
       : {
           background: isDarkSurface
-            ? `linear-gradient(100deg, #0b1117 0%, rgba(11,17,23,0.92) 48%, color-mix(in oklab, ${palette.primary} 14%, rgba(11,17,23,0.74)) 100%)`
+            ? `linear-gradient(100deg, #0b1117 0%, rgba(11,17,23,0.97) 48%, color-mix(in oklab, ${palette.primary} 10%, rgba(11,17,23,0.90)) 100%)`
             : `linear-gradient(100deg, ${fadeToken} 0%, color-mix(in oklab, ${fadeToken} 94%, transparent) 52%, color-mix(in oklab, ${palette.primary} 10%, transparent) 100%)`,
         };
 
@@ -380,13 +393,15 @@ export function ThemeBackdrop({
 
       {/* Reuse shared SVG BackgroundPattern circle constellations */}
       {theme.circlePattern?.enabled ? (
+        <div className="absolute inset-0" style={{ opacity: Math.max(0, Math.min(1, theme.circlePattern.opacity ?? 0.72)) }}>
         <BackgroundPattern
           variant="hero"
           patternStyle="geometric-orbit"
           density={surface === 'dashboard' ? 'minimal' : theme.circlePattern.density}
           forceVisible
-          className="absolute inset-0 z-0 opacity-75"
+          className="absolute inset-0 z-0"
         />
+        </div>
       ) : null}
 
       {/* Shared Christmas / seasonal ornament circles + evergreen tree */}

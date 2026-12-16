@@ -23,7 +23,7 @@ import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
 import { KpiStrip, type KpiStripItem } from '@/design-system/components/StatCard';
 import { Typography } from '@/design-system/components/Typography';
 
-export const ADMIN_PLANS_QUERY_KEY = ['admin', 'plans'];
+import { ADMIN_PLANS_QUERY_KEY } from './queryKey';
 
 function FlagSwitch({
   label,

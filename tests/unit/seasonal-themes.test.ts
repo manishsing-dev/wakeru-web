@@ -150,3 +150,39 @@ test('Seasonal theme surface targeting, expiry fallback, user wallpaper preceden
     null,
   );
 });
+
+const schedule = loadTsModule<{
+  toScheduleLocal: (iso: string, tz: string) => string;
+  fromScheduleLocal: (local: string, tz: string) => string | null;
+  validateScheduleWindow: (start: string | null, end: string | null, schedule: boolean, now: number) => string | null;
+}>('src/features/appearance/seasonalSchedule.ts');
+
+test('seasonal timestamps honor selected timezone, reject DST gaps/ambiguity and require valid expiry', () => {
+  assert.equal(schedule.toScheduleLocal('2026-12-24T18:30:00Z', 'Asia/Kolkata'), '2026-12-25T00:00');
+  assert.equal(schedule.fromScheduleLocal('2026-12-25T00:00', 'Asia/Kolkata'), '2026-12-24T18:30:00.000Z');
+  assert.equal(schedule.fromScheduleLocal('2026-03-08T02:30', 'America/New_York'), null);
+  assert.equal(schedule.fromScheduleLocal('2026-11-01T01:30', 'America/New_York'), null);
+  const now = Date.parse('2026-12-20T00:00:00Z');
+  assert.equal(schedule.validateScheduleWindow('2026-12-24T18:30:00Z', '2026-12-26T18:30:00Z', true, now), null);
+  assert.ok(schedule.validateScheduleWindow('2026-12-24T18:30:00Z', null, true, now));
+  assert.ok(schedule.validateScheduleWindow('2026-12-24T18:30:00Z', '2026-12-22T18:30:00Z', true, now));
+  assert.ok(schedule.validateScheduleWindow(null, '2026-12-19T00:00:00Z', false, now));
+});
+
+test('malformed dates fail closed and schedule boundaries are inclusive/exclusive', () => {
+  const nowMs = Date.parse('2026-12-24T18:30:00Z');
+  const theme = { ...BASE_XMAS, startsAt: '2026-12-24T18:30:00Z', endsAt: '2026-12-24T18:31:00Z' };
+  assert.equal(backdropMod.shouldApplySeasonalTheme({ surface: 'landing', theme, nowMs: nowMs - 1 }), false);
+  assert.equal(backdropMod.shouldApplySeasonalTheme({ surface: 'landing', theme, nowMs }), true);
+  assert.equal(backdropMod.shouldApplySeasonalTheme({ surface: 'landing', theme, nowMs: nowMs + 60000 }), false);
+  assert.equal(backdropMod.shouldApplySeasonalTheme({ surface: 'landing', theme: { ...theme, endsAt: 'bad' }, nowMs }), false);
+});
+
+const catalog = loadTsModule<{ WALLPAPER_CATALOG: Array<{id: string, url: string, group: string}>; wallpaperPreviewUrl: (url: string) => string }>('src/features/appearance/wallpaperCatalog.ts');
+const original = loadTsModule<{ BACKGROUND_IMAGE_MAP: Record<string, string> }>('src/constants/backgroundImages.ts');
+test('gallery exposes every original key and URL exactly once, with small Pexels previews', () => {
+  assert.deepEqual(Object.fromEntries(catalog.WALLPAPER_CATALOG.map(item => [item.id, item.url])), original.BACKGROUND_IMAGE_MAP);
+  assert.equal(new Set(catalog.WALLPAPER_CATALOG.map(item => item.id)).size, catalog.WALLPAPER_CATALOG.length);
+  assert.match(catalog.wallpaperPreviewUrl(original.BACKGROUND_IMAGE_MAP.cover_94), /w=640/);
+  assert.equal(catalog.wallpaperPreviewUrl(original.BACKGROUND_IMAGE_MAP.cover_1), original.BACKGROUND_IMAGE_MAP.cover_1);
+});

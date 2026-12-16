@@ -10,6 +10,7 @@ import {
   type SeasonalThemeSurface,
 } from '@/api/seasonalThemes';
 import { BACKGROUND_IMAGE_MAP } from '@/constants/backgroundImages';
+import { toScheduleLocal, fromScheduleLocal, validateScheduleWindow } from '@/features/appearance/seasonalSchedule';
 import { ThemeBackdrop } from '@/components/theming/ThemeBackdrop';
 import {
   useAdminSeasonalCatalog,
@@ -35,22 +36,6 @@ function getStatusBadge(status: SeasonalThemeStatus): BadgeVariant {
   if (status === 'scheduled') return 'info';
   if (status === 'draft') return 'warning';
   return 'neutral';
-}
-
-function toDatetimeLocalValue(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function fromDatetimeLocalToIso(val: string): string | null {
-  const trimmed = val.trim();
-  if (!trimmed) return null;
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return parsed.toISOString();
 }
 
 function formatInTimezone(iso: string | null | undefined, tz = 'Asia/Kolkata'): string {
@@ -87,7 +72,7 @@ export function SeasonalThemesAdminClient() {
   const [presetKey, setPresetKey] = useState<SeasonalPresetKey>('christmas');
   const [accentPreset, setAccentPreset] = useState<SeasonalAccentPreset>('christmas');
   const [targetSurface, setTargetSurface] = useState<SeasonalThemeSurface>('both');
-  const [wallpaperKey, setWallpaperKey] = useState<string | null>('cover_12');
+  const [wallpaperKey, setWallpaperKey] = useState<string | null>(null);
   const [wallpaperUrl, setWallpaperUrl] = useState<string | null>(null);
   const [circleEnabled, setCircleEnabled] = useState(true);
   const [circleDensity, setCircleDensity] = useState<'minimal' | 'subtle' | 'balanced'>('balanced');
@@ -125,8 +110,8 @@ export function SeasonalThemesAdminClient() {
     setTreeScale(theme.decorations.treeScale);
     setOrnamentCount(theme.decorations.ornamentCount);
     setSnowDots(theme.decorations.snowDots);
-    setStartsAtLocal(toDatetimeLocalValue(theme.startsAt));
-    setEndsAtLocal(toDatetimeLocalValue(theme.endsAt));
+    setStartsAtLocal(toScheduleLocal(theme.startsAt, theme.timezone || 'Asia/Kolkata'));
+    setEndsAtLocal(toScheduleLocal(theme.endsAt, theme.timezone || 'Asia/Kolkata'));
     setTimezone(theme.timezone || 'Asia/Kolkata');
   };
 
@@ -137,7 +122,7 @@ export function SeasonalThemesAdminClient() {
     setPresetKey('christmas');
     setAccentPreset('christmas');
     setTargetSurface('both');
-    setWallpaperKey('cover_12');
+    setWallpaperKey(null);
     setWallpaperUrl(null);
     setCircleEnabled(true);
     setCircleDensity('balanced');
@@ -238,8 +223,8 @@ export function SeasonalThemesAdminClient() {
       dashboardIntensity: 'subtle' as const,
     },
     timezone: adminTz,
-    startsAt: fromDatetimeLocalToIso(startsAtLocal),
-    endsAt: fromDatetimeLocalToIso(endsAtLocal),
+    startsAt: fromScheduleLocal(startsAtLocal, adminTz),
+    endsAt: fromScheduleLocal(endsAtLocal, adminTz),
     ...(scheduleOnCreate ? { scheduleOnCreate: true } : {}),
   });
 
@@ -264,10 +249,11 @@ export function SeasonalThemesAdminClient() {
 
   const handleSaveDraftOrSchedule = async (schedule: boolean) => {
     setActionError(null);
-    if (schedule && !startsAtLocal) {
-      setActionError('Choose a Start date/time before scheduling this theme.');
-      return;
-    }
+    const start = fromScheduleLocal(startsAtLocal, adminTz);
+    const end = fromScheduleLocal(endsAtLocal, adminTz);
+    const invalid = (startsAtLocal && !start) || (endsAtLocal && !end);
+    const error = invalid ? 'Choose an unambiguous date and time in the displayed timezone.' : schedule ? validateScheduleWindow(start, end, true) : null;
+    if (error) { setActionError(error); return; }
 
     try {
       if (editingId) {
@@ -291,6 +277,8 @@ export function SeasonalThemesAdminClient() {
 
   const handlePublishNow = async () => {
     setActionError(null);
+    const error = validateScheduleWindow(null, fromScheduleLocal(endsAtLocal, adminTz), false);
+    if (error) { setActionError(error); return; }
     if (!editingId) {
       try {
         const created = await createMutation.mutateAsync(buildPayload(false));
@@ -299,7 +287,7 @@ export function SeasonalThemesAdminClient() {
         const pub = await publishMutation.mutateAsync({
           id: newId,
           startsAt: null,
-          endsAt: fromDatetimeLocalToIso(endsAtLocal),
+          endsAt: fromScheduleLocal(endsAtLocal, adminTz),
         });
         if (pub.data?.theme) loadThemeIntoEditor(pub.data.theme);
       } catch (err) {
@@ -316,7 +304,7 @@ export function SeasonalThemesAdminClient() {
       const pub = await publishMutation.mutateAsync({
         id: editingId,
         startsAt: null,
-        endsAt: fromDatetimeLocalToIso(endsAtLocal),
+        endsAt: fromScheduleLocal(endsAtLocal, adminTz),
       });
       if (pub.data?.theme) loadThemeIntoEditor(pub.data.theme);
     } catch (err) {
@@ -603,11 +591,11 @@ export function SeasonalThemesAdminClient() {
                     ) : (
                       <div className="flex flex-wrap items-end justify-between gap-3">
                         <div className="space-y-1">
-                          <p className="text-xs opacity-75">Good Afternoon,</p>
-                          <h3 className="text-2xl font-extrabold tracking-tight">Manish</h3>
-                          <p className="text-xs opacity-75">Plan trips. Split bills. Travel better.</p>
+                          <p className="text-xs" style={{ color: previewDarkMode ? '#cbd5e1' : '#475569' }}>Good Afternoon,</p>
+                          <h3 className="text-2xl font-extrabold tracking-tight" style={{ color: previewDarkMode ? '#f8fafc' : '#0f172a' }}>Manish</h3>
+                          <p className="text-xs" style={{ color: previewDarkMode ? '#cbd5e1' : '#475569' }}>Plan trips. Split bills. Travel better.</p>
                         </div>
-                        <span className="rounded-lg border border-current/20 px-3 py-1 text-xs font-semibold">
+                        <span className="rounded-lg border px-3 py-1 text-xs font-semibold" style={{ color: previewDarkMode ? '#f8fafc' : '#0f172a', borderColor: previewDarkMode ? '#64748b' : '#cbd5e1' }}>
                           Search Trips
                         </span>
                       </div>
@@ -905,7 +893,7 @@ export function SeasonalThemesAdminClient() {
                     size="sm"
                     variant="primary"
                     isLoading={publishMutation.isPending}
-                    onClick={() => void handlePublishNow()}
+                    onClick={() => showConfirmDialog({ title: 'Publish seasonal default?', message: 'This will activate the theme for eligible users until its expiry. Personal wallpapers are not changed.', confirmLabel: 'Confirm publish', cancelLabel: 'Cancel', onConfirm: handlePublishNow })}
                   >
                     Publish Now
                   </Button>

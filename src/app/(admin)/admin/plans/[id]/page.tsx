@@ -21,7 +21,7 @@ import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
 import { Skeleton } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Typography } from '@/design-system/components/Typography';
-import { ADMIN_PLANS_QUERY_KEY } from '../page';
+import { ADMIN_PLANS_QUERY_KEY } from '../queryKey';
 
 const LIMIT_METADATA: Record<
   (typeof ENFORCED_LIMIT_CATALOG)[number],
