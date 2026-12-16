@@ -50,7 +50,7 @@ import { PublishBlueprintModal } from '@/components/community/PublishBlueprintMo
 import { TravelPlanWorkspace } from './TravelPlanWorkspace';
 import { TripExpenseTimeline } from './TripExpenseTimeline';
 import { TripOverviewDashboard } from './TripOverviewDashboard';
-import { TripStopCard } from './TripStopCard';
+import { TripStopsSection } from './TripStopsSection';
 import {
   formatTripHeaderDestinations,
   getRealDestinationStops,
@@ -905,61 +905,15 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
       ) : null}
 
       {activeTab === 'Stops' ? (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Typography variant="subtitle" weight="bold" color="textPrimary">
-              {(() => {
-                const realDestinations = getRealDestinationStops(stops, trip.title);
-                if (realDestinations.length === stops.length) {
-                  return `Itinerary Stops (${stops.length})`;
-                }
-                return `Itinerary Stops (${realDestinations.length} destination${realDestinations.length === 1 ? '' : 's'})`;
-              })()}
-            </Typography>
-            <div className="flex gap-2">
-              {stops.length > 1 ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => router.push(`/trips/${tripId}/stops/reorder`)}
-                >
-                  Reorder Stops
-                </Button>
-              ) : null}
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => router.push(`/trips/${tripId}/stops/add`)}
-                leftIcon={<AppIcon name="plus" size={16} />}
-              >
-                Add Stop
-              </Button>
-            </div>
-          </div>
-
-          {stops.length === 0 ? (
-            <EmptyState
-              icon="map-pin"
-              title="No stops configured"
-              description="Add cities or stays to enable per-stop FX rates and map routes."
-              actionLabel="Add Stop"
-              onAction={() => router.push(`/trips/${tripId}/stops/add`)}
-            />
-          ) : (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-3">
-              {stops.map((stop, idx) => (
-                <TripStopCard
-                  key={stop._id || stop.id || idx}
-                  stop={stop}
-                  index={idx}
-                  tripId={tripId}
-                  tripTitle={trip.title}
-                  baseCurrency={baseCurrency}
-                />
-              ))}
-            </div>
-          )}
-        </div>
+        <TripStopsSection
+          stops={stops}
+          tripId={tripId}
+          tripTitle={trip.title}
+          baseCurrency={baseCurrency}
+          onAddStop={() => router.push(`/trips/${tripId}/stops/add`)}
+          onReorderStops={() => router.push(`/trips/${tripId}/stops/reorder`)}
+          onOpenRouteMap={() => router.push(`/trips/${tripId}/map`)}
+        />
       ) : null}
 
       {activeTab === 'Members' ? (
