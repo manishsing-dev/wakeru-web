@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { NextRequest } from 'next/server';
 import {
@@ -52,6 +53,23 @@ function extractAdminStatus(user: Record<string, unknown> | null): {
   };
 }
 
+const ADMIN_VERIFY_CACHE_TTL_MS = 15_000;
+const ADMIN_VERIFY_CACHE_MAX = 200;
+const adminVerifyCache = new Map<
+  string,
+  { expiresAt: number; result: VerifiedAdminResult }
+>();
+
+function buildAdminCacheKey(
+  accessToken: string,
+  regionCode: SupportedRegionCode,
+): string {
+  const hash = createHash('sha256')
+    .update(`${regionCode}:${accessToken}`)
+    .digest('hex');
+  return hash;
+}
+
 export async function verifyAdminFromTokens(params: {
   accessToken?: string | null;
   refreshToken?: string | null;
@@ -66,6 +84,18 @@ export async function verifyAdminFromTokens(params: {
       isSuperAdmin: false,
       user: null,
     };
+  }
+
+  const region = params.regionCode || 'IN';
+  const cacheKey = params.accessToken
+    ? buildAdminCacheKey(params.accessToken, region)
+    : null;
+  if (cacheKey) {
+    const cached = adminVerifyCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.result;
+    }
+    if (cached) adminVerifyCache.delete(cacheKey);
   }
 
   try {
@@ -102,7 +132,7 @@ export async function verifyAdminFromTokens(params: {
     const user = isRecord(payload.user) ? payload.user : isRecord(payload) ? payload : null;
     const { isAdmin, isSuperAdmin, role } = extractAdminStatus(user);
 
-    return {
+    const verified: VerifiedAdminResult = {
       authorized: isAdmin,
       status: isAdmin ? 200 : 403,
       role,
@@ -112,6 +142,19 @@ export async function verifyAdminFromTokens(params: {
       refreshToken: meRes.refreshToken,
       setCookieHeaders: meRes.setCookieHeaders,
     };
+
+    if (cacheKey && isAdmin && !meRes.setCookieHeaders?.length) {
+      if (adminVerifyCache.size >= ADMIN_VERIFY_CACHE_MAX) {
+        const oldest = adminVerifyCache.keys().next().value;
+        if (oldest !== undefined) adminVerifyCache.delete(oldest);
+      }
+      adminVerifyCache.set(cacheKey, {
+        expiresAt: Date.now() + ADMIN_VERIFY_CACHE_TTL_MS,
+        result: verified,
+      });
+    }
+
+    return verified;
   } catch {
     return {
       authorized: false,
