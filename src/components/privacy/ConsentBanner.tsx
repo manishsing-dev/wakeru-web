@@ -146,7 +146,7 @@ export function ConsentBanner() {
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 px-3 pb-3 safe-pb safe-pl safe-pr sm:px-4 sm:pb-4"
+      className="pointer-events-none fixed inset-x-0 bottom-0 px-3 pb-3 safe-pb safe-pl safe-pr sm:left-auto sm:right-4 sm:px-0 sm:pb-4"
       style={{ zIndex: 'calc(var(--token-semantic-z-index-overlay) + 1)' }}
     >
       <aside
@@ -154,7 +154,7 @@ export function ConsentBanner() {
         aria-modal="false"
         aria-labelledby={headingId}
         aria-describedby={descId}
-        className="pointer-events-auto mx-auto max-w-5xl border p-4 sm:px-5 sm:py-4"
+        className="pointer-events-auto mx-auto max-w-md border p-3 sm:mx-0 sm:w-[26rem] sm:px-5 sm:py-4"
         style={{
           borderRadius: 'var(--token-semantic-radii-card)',
           borderColor: 'var(--token-semantic-colors-border-default)',
@@ -163,11 +163,11 @@ export function ConsentBanner() {
           boxShadow: 'var(--token-semantic-shadows-raised)',
         }}
       >
-        <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex min-w-0 items-start gap-3">
+        <div className="flex flex-col gap-2 sm:gap-3">
+          <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
             <span
               aria-hidden="true"
-              className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center border"
+              className="mt-0.5 hidden h-9 w-9 shrink-0 items-center justify-center border sm:inline-flex"
               style={{
                 borderRadius: 'var(--token-semantic-radii-control)',
                 borderColor: 'var(--token-semantic-colors-border-subtle)',
@@ -178,7 +178,7 @@ export function ConsentBanner() {
               <AppIcon name="shield-check" size={17} />
             </span>
 
-            <div className="min-w-0 space-y-1">
+            <div className="min-w-0 space-y-0.5 sm:space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <p
                   id={headingId}
@@ -190,12 +190,14 @@ export function ConsentBanner() {
                 >
                   Your privacy under India&apos;s DPDP Act
                 </p>
-                <Badge variant="neutral" size="sm" label="Optional Off by Default" />
+                <span className="hidden sm:inline-flex">
+                  <Badge variant="neutral" size="sm" label="Optional Off by Default" />
+                </span>
               </div>
 
               <p
                 id={descId}
-                className="leading-relaxed"
+                className="line-clamp-2 leading-snug sm:line-clamp-none sm:leading-relaxed"
                 style={{
                   fontSize: 'var(--token-semantic-typography-caption-size)',
                   color: 'var(--token-semantic-colors-text-secondary)',
@@ -215,7 +217,7 @@ export function ConsentBanner() {
             </div>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               variant="outline"
