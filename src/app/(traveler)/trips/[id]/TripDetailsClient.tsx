@@ -946,7 +946,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               onAction={() => router.push(`/trips/${tripId}/stops/add`)}
             />
           ) : (
-            <div className="grid max-w-5xl grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-3">
               {stops.map((stop, idx) => (
                 <TripStopCard
                   key={stop._id || stop.id || idx}

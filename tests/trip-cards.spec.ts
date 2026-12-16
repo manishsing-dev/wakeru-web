@@ -66,3 +66,42 @@ test('shared trip cards: light grid, dark dashboard, small-screen layout and fin
   await carousel.getByRole('button', { name: 'Open finance overview for Goa Weekend' }).click({ noWaitAfter: true });
   await expect(page).toHaveURL(/\/finance/, { timeout: 30_000 });
 });
+
+test('itinerary stop cards stay compact, responsive and preserve spending and navigation', async ({ context, page, baseURL }) => {
+  test.skip(baseURL !== base, 'Run with the isolated trip-card config');
+  const stops = ['Panaji', 'Old Goa', 'Mapusa', 'Calangute', 'Vasco da Gama'].map((city, i) => ({
+    id: `stop_${i}`, _id: `stop_${i}`, name: city, city, country: 'India', countryCode: 'IN', currency: 'INR',
+    startDate: '2026-12-18T00:00:00.000Z', endDate: '2026-12-18T00:00:00.000Z',
+    totalSpentLocal: i === 1 ? 1200 : 0, totalSpentBase: i === 1 ? 1200 : 0,
+    expenseCount: i === 1 ? 1 : 0, budget: i === 1 ? 1000 : 0,
+  }));
+  const trip = { ...trips[0], stops, members: [{ userId: 'usr_qa', name: 'QA Traveler', role: 'owner', isActive: true }] };
+  await context.addCookies([{ name: 'wakeru_access_token', value: 'qa_user_token', url: base }]);
+  await context.addInitScript(() => localStorage.setItem('wakeru_consent_preferences_v1', JSON.stringify({ hasRecordedDecision: true, source: 'banner', updatedAt: new Date().toISOString(), location: false, camera: false, contacts: false, marketing: false, analytics: false })));
+  await page.route('**/api/**', async route => {
+    const url = route.request().url();
+    const okay = (data: unknown) => route.fulfill({ json: { success: true, data } });
+    if (url.includes('/api/readiness')) return route.fulfill({ json: { ready: true } });
+    if (url.includes('/auth/me')) return okay({ user: { id: 'usr_qa', _id: 'usr_qa', name: 'QA Traveler', role: 'user', email: 'qa@example.test', activeMode: 'customer', preferences: { theme: 'light', defaultCurrency: 'INR', appearance: { backgroundType: 'color', seasonalThemesEnabled: false } } }, vendor: null, hasVendorAccount: false, regionCode: 'IN' });
+    if (url.includes('/expenses/')) return okay({ items: [], expenses: [], pagination: { page: 1, totalPages: 1, total: 0 } });
+    if (url.includes('/trips/goa')) return okay({ trip });
+    return okay({});
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/trips/goa');
+  await page.getByRole('tab', { name: 'Stops' }).click({ timeout: 60_000 });
+  const cards = page.locator('[data-stop-card]');
+  await expect(cards).toHaveCount(5);
+  await expect(cards.first()).toHaveAttribute('href', '/trips/goa/stops/stop_0');
+  await expect(cards.first()).toContainText('Base equivalent');
+  await expect(cards.nth(1)).toContainText('over budget');
+  await expect(cards.nth(1).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+  await expect(cards.nth(1)).toContainText('1 expense');
+  const desktop = await cards.evaluateAll(els => els.map(el => ({ top: el.getBoundingClientRect().top, height: el.getBoundingClientRect().height })));
+  expect(desktop[0].height).toBeLessThan(210);
+  expect(desktop[2].top).toBe(desktop[0].top);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobile = await cards.evaluateAll(els => els.map(el => ({ top: el.getBoundingClientRect().top, left: el.getBoundingClientRect().left, right: el.getBoundingClientRect().right })));
+  expect(mobile[1].top).toBeGreaterThan(mobile[0].top);
+  expect(mobile.every(rect => rect.left >= 0 && rect.right <= 390)).toBeTruthy();
+});
