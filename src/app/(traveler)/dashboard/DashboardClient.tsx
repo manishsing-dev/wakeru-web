@@ -19,12 +19,7 @@ import { BalanceBreakdownModal } from '@/components/finance/BalanceBreakdownModa
 import { useAuth } from '@/features/auth/AuthContext';
 import { dashboardApi } from '@/api/dashboard';
 import { queryKeys } from '@/hooks/queryKeys';
-import {
-  useDashboardActions,
-  useDashboardAnalytics,
-  useDashboardBalances,
-  useDashboardTrips,
-} from '@/hooks/useDashboard';
+import { useDashboard } from '@/hooks/useDashboard';
 import { useUserJourneyState } from '@/hooks/useUserJourneyState';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
@@ -140,19 +135,20 @@ export function DashboardClient() {
     !hasExplicitUserWallpaper && seasonalThemesEnabled,
   );
   const greeting = isHydrated ? getGreeting() : { text: 'Welcome back' };
-  const balancesQuery = useDashboardBalances();
-  const tripsQuery = useDashboardTrips();
-  const analyticsQuery = useDashboardAnalytics();
-  const actionsQuery = useDashboardActions();
+  const dashboardFilters = useMemo(
+    () => ({ sections: 'balances,trips,analytics,actions' }),
+    [],
+  );
+  const dashboardQuery = useDashboard(dashboardFilters);
 
-  const balances = balancesQuery.data?.balances;
-  const rawMonthlyTrend = analyticsQuery.data?.monthlyTrend;
-  const categories = analyticsQuery.data?.categories ?? [];
-  const activeTrips = tripsQuery.data?.activeTrips ?? [];
-  const recentlyCompleted = tripsQuery.data?.recentlyCompleted ?? [];
-  const rawRecentExpenses = analyticsQuery.data?.recentExpenses;
-  const pendingActions = actionsQuery.data?.pendingActions ?? [];
-  const quickStats = tripsQuery.data?.quickStats;
+  const balances = dashboardQuery.data?.balances;
+  const rawMonthlyTrend = dashboardQuery.data?.monthlyTrend;
+  const categories = dashboardQuery.data?.categories ?? [];
+  const activeTrips = dashboardQuery.data?.activeTrips ?? [];
+  const recentlyCompleted = dashboardQuery.data?.recentlyCompleted ?? [];
+  const rawRecentExpenses = dashboardQuery.data?.recentExpenses;
+  const pendingActions = dashboardQuery.data?.pendingActions ?? [];
+  const quickStats = dashboardQuery.data?.quickStats;
 
   const recentExpenses = useMemo(
     () => rawRecentExpenses ?? [],
@@ -267,31 +263,29 @@ export function DashboardClient() {
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
-      const [balRes, tripsRes, actionsRes, analyticsRes] = await Promise.allSettled([
-        dashboardApi.getBalances({ refresh: '1' }),
-        dashboardApi.getTrips({ refresh: '1' }),
-        dashboardApi.getActions({ refresh: '1' }),
-        dashboardApi.getAnalytics({ refresh: '1' }),
-      ]);
-      if (balRes.status === 'fulfilled') {
-        queryClient.setQueryData(['dashboard', 'balances', undefined], balRes.value.data);
-      }
-      if (tripsRes.status === 'fulfilled') {
-        queryClient.setQueryData(['dashboard', 'trips', undefined], tripsRes.value.data);
-      }
-      if (actionsRes.status === 'fulfilled') {
-        queryClient.setQueryData(['dashboard', 'actions', undefined], actionsRes.value.data);
-      }
-      if (analyticsRes.status === 'fulfilled') {
-        queryClient.setQueryData(['dashboard', 'analytics', undefined], analyticsRes.value.data);
+      const response = await dashboardApi.getDashboard({
+        sections: 'balances,trips,analytics,actions',
+        refresh: '1',
+      });
+      if (response.data) {
+        queryClient.setQueryData(
+          queryKeys.dashboard.full(dashboardFilters),
+          response.data,
+        );
       }
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.trips.all }),
-        queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
-        queryClient.invalidateQueries({ queryKey: ['ledger'] }),
-        queryClient.invalidateQueries({ queryKey: ['settlements'] }),
-        queryClient.invalidateQueries({ queryKey: ['friends'] }),
-        queryClient.invalidateQueries({ queryKey: ['finance', 'overview'] }),
+        queryClient.refetchQueries({
+          queryKey: ['finance', 'overview'],
+          type: 'active',
+        }),
+        queryClient.refetchQueries({
+          queryKey: ['settlements'],
+          type: 'active',
+        }),
+        queryClient.refetchQueries({
+          queryKey: ['ledger'],
+          type: 'active',
+        }),
       ]);
     } finally {
       setRefreshing(false);
@@ -299,11 +293,10 @@ export function DashboardClient() {
   };
 
   const hasCachedSummary = Boolean(
-    balancesQuery.data?.balances || tripsQuery.data?.quickStats,
+    dashboardQuery.data?.balances || dashboardQuery.data?.quickStats,
   );
   const criticalPending =
-    (balancesQuery.isPending || balancesQuery.isLoading) &&
-    (tripsQuery.isPending || tripsQuery.isLoading);
+    dashboardQuery.isPending || dashboardQuery.isLoading;
   if ((!isHydrated || criticalPending) && !refreshing && !hasCachedSummary) {
     return (
       <div className="space-y-5">
@@ -522,9 +515,9 @@ export function DashboardClient() {
             trips={tripsToDisplay.slice(0, 8)}
             isActiveList={activeTrips.length > 0}
             baseCurrency={baseCurrency}
-            isLoading={tripsQuery.isPending && !tripsQuery.data}
-            isError={tripsQuery.isError && !tripsQuery.data}
-            onRetry={() => void tripsQuery.refetch()}
+            isLoading={dashboardQuery.isPending && !dashboardQuery.data}
+            isError={dashboardQuery.isError && !dashboardQuery.data}
+            onRetry={() => void dashboardQuery.refetch()}
             onOpenTrip={(id) => router.push(`/trips/${id}`)}
             onOpenFinance={() => router.push('/finance')}
             onCreateTrip={() => router.push('/trips/create')}

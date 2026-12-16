@@ -23,4 +23,19 @@ test('glass-panel surface classes use translucent color-mix(in oklab, ...) overl
 
   assert.match(globalsCss, /\.glass-panel\s*\{[\s\S]*?color-mix\(in oklab, var\(--token-semantic-colors-surface-raised\) 74%, transparent\)/);
   assert.match(globalsCss, /\.glass-panel-prominent\s*\{[\s\S]*?color-mix\(in oklab, var\(--token-semantic-colors-surface-overlay\) 80%, transparent\)/);
+  assert.match(globalsCss, /\.stop-card-article\s*\{[\s\S]*?color-mix\(in oklab, var\(--token-semantic-colors-surface-overlay\) 74%, transparent\)/);
+});
+
+test('GlassCard and TripOverviewDashboard apply frosted glass translucency over wallpaper backdrops', () => {
+  const glassCard = fs.readFileSync(
+    path.join(process.cwd(), 'src/design-system/components/GlassCard.tsx'),
+    'utf8',
+  );
+  const overview = fs.readFileSync(
+    path.join(process.cwd(), 'src/app/(traveler)/trips/[id]/TripOverviewDashboard.tsx'),
+    'utf8',
+  );
+
+  assert.match(glassCard, /hasWallpaperBackdrop\s*=\s*backgroundType === 'image' \|\| backgroundType === 'video'/);
+  assert.match(overview, /<GlassCard[\s\S]*?aria-label="Trip spending overview"/);
 });

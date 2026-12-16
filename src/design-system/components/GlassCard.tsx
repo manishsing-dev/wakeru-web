@@ -62,6 +62,9 @@ export function GlassCard({
   ...rest
 }: GlassCardProps) {
   const storeCardStyle = useThemeStore((s) => s.cardStyle);
+  const cardStyleExplicit = useThemeStore((s) => s.cardStyleExplicit);
+  const backgroundType = useThemeStore((s) => s.backgroundType);
+  const hasWallpaperBackdrop = backgroundType === 'image' || backgroundType === 'video';
   const isInteractive = Boolean(interactive || pressable || onClick || onPress);
   const resolvedPatternVariant: PatternSurfaceVariant | null =
     pattern === true ? 'card' : pattern || null;
@@ -76,7 +79,7 @@ export function GlassCard({
     if (softMode || variant === 'soft') {
       return 'card-soft';
     }
-    if (storeCardStyle === 'solid') {
+    if (storeCardStyle === 'solid' && (!hasWallpaperBackdrop || cardStyleExplicit)) {
       return variant === 'prominent' ? 'card-solid-elevated' : 'card-solid';
     }
     if (storeCardStyle === 'soft') {

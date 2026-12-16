@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { ledgerApi } from '@/api/ledger';
 import { settlementsApi } from '@/api/settlements';
 import { showToast } from '@/stores/toast.store';
@@ -55,10 +60,11 @@ export function useSettlement(
       return response.data;
     },
     enabled: Boolean(tripId) && (options?.enabled ?? true),
-    staleTime: 8 * 1000,
-    refetchOnWindowFocus: 'always',
-    refetchOnReconnect: 'always',
+    staleTime: 25_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: true,
     refetchInterval: options?.refetchInterval ?? false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -413,7 +419,9 @@ export function useSettlementHistory(
       return [];
     },
     enabled: (options?.enabled ?? true) && Boolean(tripId),
-    staleTime: 30 * 1000,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -424,10 +432,11 @@ export function useMySettlements(options?: { refetchInterval?: number | false })
       const response = await settlementsApi.getMySettlements();
       return response.data;
     },
-    staleTime: 8 * 1000,
-    refetchOnWindowFocus: 'always',
-    refetchOnReconnect: 'always',
+    staleTime: 25_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: true,
     refetchInterval: options?.refetchInterval ?? false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -442,10 +451,11 @@ export function useSettlementSummary(
       return response.data;
     },
     enabled: Boolean(tripId),
-    staleTime: 8 * 1000,
-    refetchOnWindowFocus: 'always',
-    refetchOnReconnect: 'always',
+    staleTime: 25_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: true,
     refetchInterval: options?.refetchInterval ?? false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -494,22 +504,26 @@ export function useExportSettlement() {
 
 export function useLedgerBalances(tripId?: string) {
   return useQuery({
-    queryKey: ['ledger', 'balances', tripId ?? 'all'],
+    queryKey: queryKeys.ledger.balances(tripId),
     queryFn: async () => {
       const response = await ledgerApi.getBalances(tripId);
       return response.data ?? null;
     },
-    staleTime: 15 * 1000,
+    staleTime: 25_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
 export function useLedgerBreakdown() {
   return useQuery({
-    queryKey: ['ledger', 'breakdown'],
+    queryKey: queryKeys.ledger.breakdown(),
     queryFn: async () => {
       const response = await ledgerApi.getBreakdown();
       return response.data ?? null;
     },
-    staleTime: 15 * 1000,
+    staleTime: 25_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }

@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { useAuth } from '@/features/auth/AuthContext';
-import { useMyTrips } from './useTrips';
 import { useDashboard } from './useDashboard';
 import type { ITrip } from '@/types/trip.types';
 
@@ -65,8 +64,9 @@ const emptySubscribe = () => () => {};
 
 export function useUserJourneyState(): UserJourneyInfo {
   const { user } = useAuth();
-  const { data: tripsData } = useMyTrips();
-  const { data: dashboardData } = useDashboard();
+  const { data: dashboardData } = useDashboard({
+    sections: 'balances,trips,analytics,actions',
+  });
   const isHydrated = useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -87,26 +87,24 @@ export function useUserJourneyState(): UserJourneyInfo {
   }, []);
 
   return useMemo(() => {
-    let trips: ITrip[] = [];
-    if (tripsData && Array.isArray(tripsData.pages)) {
-      trips = tripsData.pages.flatMap((page) =>
-        Array.isArray(page?.trips) ? page.trips : [],
-      );
-    }
-
-    const dActiveTrips = dashboardData?.activeTrips || [];
-    if (trips.length === 0 && dActiveTrips.length > 0) {
-      trips = dActiveTrips;
-    }
+    const trips: ITrip[] = [
+      ...(dashboardData?.activeTrips || []),
+      ...(dashboardData?.recentlyCompleted || []),
+    ];
 
     const recentExpenses = dashboardData?.recentExpenses || [];
     const pendingSettlements = dashboardData?.pendingSettlements || [];
     const totalTripsCount = Math.max(
       trips.length,
-      Number(dashboardData?.stats?.totalTripsCount || 0),
+      Number(
+        dashboardData?.stats?.totalTripsCount ||
+          dashboardData?.quickStats?.totalTrips ||
+          0,
+      ),
     );
     const totalUserExpenses = Math.max(
       Number(user?.stats?.totalExpenses || 0),
+      Number(dashboardData?.quickStats?.totalExpenses || 0),
       recentExpenses.length,
     );
 
@@ -231,7 +229,6 @@ export function useUserJourneyState(): UserJourneyInfo {
     };
   }, [
     user,
-    tripsData,
     dashboardData,
     dismissedOverride,
     dismissOnboarding,

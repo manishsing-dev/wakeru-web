@@ -17,7 +17,6 @@ import {
   useTogglePackingItem,
   useUpdateChecklistItem,
   useUpdateContact,
-  useUrgentChecklist,
   useVerifyDocument,
 } from '@/hooks/useTravelPlan';
 import { formatShortDate } from '@/lib/formatters';
@@ -88,7 +87,17 @@ export function TravelPlanChecklistPanel({
   members = [],
   canEdit,
 }: ChecklistPanelProps) {
-  const { data: urgentItems = [] } = useUrgentChecklist(tripId);
+  const [mountTimestamp] = useState(() => Date.now());
+  const urgentItems = useMemo(() => {
+    const threeDaysFromNow = mountTimestamp + 3 * 24 * 60 * 60 * 1000;
+    return checklist.filter(
+      (item) =>
+        !item.checked &&
+        item.priority === 'high' &&
+        Boolean(item.dueDate) &&
+        new Date(item.dueDate as string).getTime() <= threeDaysFromNow,
+    );
+  }, [checklist, mountTimestamp]);
   const addMutation = useAddChecklistItem(tripId);
   const toggleMutation = useToggleChecklistItem(tripId);
   const updateMutation = useUpdateChecklistItem(tripId);

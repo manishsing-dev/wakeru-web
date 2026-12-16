@@ -1,12 +1,13 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { dashboardApi, type DashboardQueryParams } from '@/api/dashboard';
 import { useAuth } from '@/features/auth/AuthContext';
+import { queryKeys } from './queryKeys';
 
 export function useDashboard(filters?: DashboardQueryParams) {
   const { isAuthenticated, isInitialized } = useAuth();
 
   return useQuery({
-    queryKey: ['dashboard', filters],
+    queryKey: queryKeys.dashboard.full(filters),
     enabled: isInitialized && isAuthenticated,
     queryFn: async () => {
       const response = await dashboardApi.getDashboard(filters);
@@ -14,6 +15,7 @@ export function useDashboard(filters?: DashboardQueryParams) {
     },
     staleTime: 30_000,
     refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -21,7 +23,7 @@ export function useDashboardSummary(filters?: DashboardQueryParams) {
   const { isAuthenticated, isInitialized } = useAuth();
 
   return useQuery({
-    queryKey: ['dashboard', 'summary', filters],
+    queryKey: queryKeys.dashboard.summary(filters),
     enabled: isInitialized && isAuthenticated,
     queryFn: async () => {
       const response = await dashboardApi.getSummary(filters);
@@ -29,6 +31,7 @@ export function useDashboardSummary(filters?: DashboardQueryParams) {
     },
     staleTime: 30_000,
     refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -36,14 +39,15 @@ export function useDashboardBalances(filters?: DashboardQueryParams) {
   const { isAuthenticated, isInitialized } = useAuth();
 
   return useQuery({
-    queryKey: ['dashboard', 'balances', filters],
+    queryKey: queryKeys.dashboard.balances(filters),
     enabled: isInitialized && isAuthenticated,
     queryFn: async () => {
       const response = await dashboardApi.getBalances(filters);
       return response.data;
     },
-    staleTime: 15_000,
+    staleTime: 25_000,
     refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -51,7 +55,7 @@ export function useDashboardTrips(filters?: DashboardQueryParams) {
   const { isAuthenticated, isInitialized } = useAuth();
 
   return useQuery({
-    queryKey: ['dashboard', 'trips', filters],
+    queryKey: queryKeys.dashboard.trips(filters),
     enabled: isInitialized && isAuthenticated,
     queryFn: async () => {
       const response = await dashboardApi.getTrips(filters);
@@ -59,6 +63,7 @@ export function useDashboardTrips(filters?: DashboardQueryParams) {
     },
     staleTime: 30_000,
     refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -66,7 +71,7 @@ export function useDashboardAnalytics(filters?: DashboardQueryParams) {
   const { isAuthenticated, isInitialized } = useAuth();
 
   return useQuery({
-    queryKey: ['dashboard', 'analytics', filters],
+    queryKey: queryKeys.dashboard.analytics(filters),
     enabled: isInitialized && isAuthenticated,
     queryFn: async () => {
       const response = await dashboardApi.getAnalytics(filters);
@@ -74,6 +79,7 @@ export function useDashboardAnalytics(filters?: DashboardQueryParams) {
     },
     staleTime: 60_000,
     refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -81,13 +87,14 @@ export function useDashboardActions(filters?: DashboardQueryParams) {
   const { isAuthenticated, isInitialized } = useAuth();
 
   return useQuery({
-    queryKey: ['dashboard', 'actions', filters],
+    queryKey: queryKeys.dashboard.actions(filters),
     enabled: isInitialized && isAuthenticated,
     queryFn: async () => {
       const response = await dashboardApi.getActions(filters);
       return response.data;
     },
-    staleTime: 15_000,
+    staleTime: 25_000,
     refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }

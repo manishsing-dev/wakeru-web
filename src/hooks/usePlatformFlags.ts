@@ -79,8 +79,9 @@ export function usePlatformFlags() {
       }
       return getCachedPlatformFlags();
     },
-    staleTime: 60 * 1000,
+    staleTime: 5 * 60_000,
     gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
   });
 
   const flags = data ?? (hydrated ? getCachedPlatformFlags() : DEFAULT_FLAGS);

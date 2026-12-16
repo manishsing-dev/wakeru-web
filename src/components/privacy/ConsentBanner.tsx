@@ -56,7 +56,7 @@ export function ConsentBanner() {
   const [pendingAction, setPendingAction] = useState<PendingBannerAction>(null);
 
   const { data: serverConsent, isLoading: consentLoading } =
-    useUserConsent(isLoggedIn);
+    useUserConsent(isLoggedIn && !localDecisionRecorded);
   const { mutateAsync: updateConsent, isPending: isSaving } =
     useUpdateUserConsent();
 

@@ -1,3 +1,9 @@
+import { getActiveQueryScope } from '../lib/queryScope.ts';
+
+function scoped<T extends readonly unknown[]>(...parts: T) {
+  return [...parts, getActiveQueryScope()] as const;
+}
+
 export const queryKeys = {
   auth: {
     profile: ['auth', 'profile'] as const,
@@ -9,70 +15,81 @@ export const queryKeys = {
     stats: ['users', 'stats'] as const,
     publicProfile: (userId: string) => ['users', 'publicProfile', userId] as const,
     profile: ['users', 'profile'] as const,
+    consent: () => scoped('users', 'consent'),
   },
   trips: {
     all: ['trips'] as const,
     list: (filters?: Record<string, unknown>) =>
       filters && Object.keys(filters).length > 0
-        ? (['trips', 'list', filters] as const)
-        : (['trips', 'list'] as const),
+        ? scoped('trips', 'list', filters)
+        : scoped('trips', 'list'),
     latest: ['trips', 'latest'] as const,
-    detail: (tripId: string) => ['trips', 'detail', tripId] as const,
-    summary: (tripId: string) => ['trips', 'summary', tripId] as const,
-    story: (tripId: string) => ['trips', 'story', tripId] as const,
-    members: (tripId: string) => ['trips', 'members', tripId] as const,
+    detail: (tripId: string) => scoped('trips', 'detail', tripId),
+    summary: (tripId: string) => scoped('trips', 'summary', tripId),
+    story: (tripId: string) => scoped('trips', 'story', tripId),
+    members: (tripId: string) => scoped('trips', 'members', tripId),
+    joinRequests: (tripId: string) => scoped('trips', 'join-requests', tripId),
+    adminJoinRequests: () => scoped('admin-join-requests'),
     templates: ['trips', 'templates'] as const,
   },
   expenses: {
     all: ['expenses'] as const,
     byStop: (stopId: string, filters?: Record<string, unknown>) =>
       filters && Object.keys(filters).length > 0
-        ? (['expenses', 'stop', stopId, filters] as const)
-        : (['expenses', 'stop', stopId] as const),
+        ? scoped('expenses', 'stop', stopId, filters)
+        : scoped('expenses', 'stop', stopId),
     byTrip: (tripId: string, filters?: Record<string, unknown>) =>
       filters && Object.keys(filters).length > 0
-        ? (['expenses', 'trip', tripId, filters] as const)
-        : (['expenses', 'trip', tripId] as const),
+        ? scoped('expenses', 'trip', tripId, filters)
+        : scoped('expenses', 'trip', tripId),
+    byTripAnalytics: (tripId: string) =>
+      scoped('expenses', 'trip', tripId, 'analytics'),
     mine: (filters?: Record<string, unknown>) =>
       filters && Object.keys(filters).length > 0
-        ? (['expenses', 'mine', filters] as const)
-        : (['expenses', 'mine'] as const),
-    detail: (expenseId: string) => ['expenses', 'detail', expenseId] as const,
+        ? scoped('expenses', 'mine', filters)
+        : scoped('expenses', 'mine'),
+    detail: (expenseId: string) => scoped('expenses', 'detail', expenseId),
   },
   settlements: {
-    detail: (tripId: string) => ['settlements', tripId] as const,
-    summary: (tripId: string) => ['settlements', 'summary', tripId] as const,
-    history: (tripId: string) => ['settlements', 'history', tripId] as const,
+    detail: (tripId: string) => scoped('settlements', tripId),
+    summary: (tripId: string) => scoped('settlements', 'summary', tripId),
+    history: (tripId: string) => scoped('settlements', 'history', tripId),
     mine: ['settlements', 'mine'] as const,
+  },
+  ledger: {
+    all: ['ledger'] as const,
+    balances: (tripId?: string) => scoped('ledger', 'balances', tripId ?? 'all'),
+    breakdown: () => scoped('ledger', 'breakdown'),
   },
   notifications: {
     all: (filters?: Record<string, unknown>) =>
-      ['notifications', 'list', filters] as const,
+      scoped('notifications', 'list', filters),
     unreadCount: ['notifications', 'unreadCount'] as const,
     stats: ['notifications', 'stats'] as const,
   },
   reminders: {
     all: ['reminders'] as const,
     list: (filters?: Record<string, unknown>) =>
-      ['reminders', 'list', filters] as const,
+      scoped('reminders', 'list', filters),
     incoming: ['reminders', 'incoming'] as const,
-    byTrip: (tripId: string) => ['reminders', 'trip', tripId] as const,
+    byTrip: (tripId: string) => scoped('reminders', 'trip', tripId),
   },
   receipts: {
-    all: (filters?: Record<string, unknown>) => ['receipts', 'list', filters] as const,
-    byTrip: (tripId: string) => ['receipts', 'trip', tripId] as const,
-    detail: (receiptId: string) => ['receipts', 'detail', receiptId] as const,
+    all: (filters?: Record<string, unknown>) => scoped('receipts', 'list', filters),
+    byTrip: (tripId: string) => scoped('receipts', 'trip', tripId),
+    detail: (receiptId: string) => scoped('receipts', 'detail', receiptId),
   },
   invitations: {
     all: ['invitations'] as const,
     pending: ['invitations', 'pending'] as const,
     sent: ['invitations', 'sent'] as const,
+    detail: (invitationId: string) => scoped('invitations', 'detail', invitationId),
   },
   finance: {
     overview: (month?: string) =>
-      ['finance', 'overview', month ?? 'current'] as const,
+      scoped('finance', 'overview', month ?? 'current'),
     dashboard: (month?: string) =>
-      ['finance', 'dashboard', month ?? 'current'] as const,
+      scoped('finance', 'dashboard', month ?? 'current'),
   },
   local: {
     all: ['local'] as const,
@@ -87,9 +104,9 @@ export const queryKeys = {
       ['local', 'business', businessId, 'reviewsSummary'] as const,
     travelerBookings: ['local', 'traveler', 'bookings'] as const,
     travelerBookingDetail: (id: string) =>
-      ['local', 'traveler', 'booking', id] as const,
+      scoped('local', 'traveler', 'booking', id),
     travelerReservationDetail: (id: string) =>
-      ['local', 'traveler', 'reservation', id] as const,
+      scoped('local', 'traveler', 'reservation', id),
     eligibleCampaigns: (params?: Record<string, unknown>) =>
       ['local', 'campaigns', 'eligible', params] as const,
     masterBootstrap: (region?: string) =>
@@ -203,6 +220,17 @@ export const queryKeys = {
   },
   dashboard: {
     all: ['dashboard'] as const,
+    full: (filters?: Record<string, unknown>) => scoped('dashboard', filters),
+    summary: (filters?: Record<string, unknown>) =>
+      scoped('dashboard', 'summary', filters),
+    balances: (filters?: Record<string, unknown>) =>
+      scoped('dashboard', 'balances', filters),
+    trips: (filters?: Record<string, unknown>) =>
+      scoped('dashboard', 'trips', filters),
+    analytics: (filters?: Record<string, unknown>) =>
+      scoped('dashboard', 'analytics', filters),
+    actions: (filters?: Record<string, unknown>) =>
+      scoped('dashboard', 'actions', filters),
   },
   insights: {
     all: ['insights'] as const,

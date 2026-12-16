@@ -145,7 +145,10 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   } = useSettlement(tripId, {
     enabled: activeTab === 'Settle' || activeTab === 'Overview' || reportModalOpen,
   });
-  const { data: travelPlanOverview } = useTravelPlanOverview(tripId);
+  const { data: travelPlanOverview } = useTravelPlanOverview(tripId, {
+    enabled:
+      activeTab !== 'Planner' && Boolean(trip) && !trip?.planningSummary,
+  });
   const {
     data: travelPlan,
     isLoading: travelPlanLoading,
@@ -161,7 +164,6 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
     refetch: refetchMembers,
   } = useTripMembers(tripId, {
     enabled: activeTab === 'Members',
-    refetchInterval: activeTab === 'Members' ? 5_000 : false,
   });
   const { data: searchedUsers = [] } = useSearchUsers(debouncedQuery);
 
@@ -178,27 +180,13 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
     }
   }, [membersPayloadCount, tripMembersCount, refetch]);
 
-  // Recover missed membership updates immediately on window focus or network reconnect
-  React.useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const syncMembership = () => {
-      void refetch();
-      if (activeTab === 'Members') {
-        void refetchMembers();
-      }
-    };
-    window.addEventListener('focus', syncMembership);
-    window.addEventListener('online', syncMembership);
-    return () => {
-      window.removeEventListener('focus', syncMembership);
-      window.removeEventListener('online', syncMembership);
-    };
-  }, [activeTab, refetch, refetchMembers]);
-
   const isOwner = useMemo(() => isUserTripOwner(trip, user), [trip, user]);
   const isAdmin = useMemo(() => isUserTripAdmin(trip, user), [trip, user]);
   const canEdit = useMemo(() => isUserTripEditor(trip, user), [trip, user]);
-  const { data: joinRequests = [] } = usePendingJoinRequests(tripId, isAdmin);
+  const { data: joinRequests = [] } = usePendingJoinRequests(
+    tripId,
+    isAdmin && ((trip?.pendingJoinRequestsCount ?? 1) > 0 || activeTab === 'Members'),
+  );
   const workspaceRef = React.useRef<HTMLDivElement | null>(null);
 
   const focusTab = (tab: TripTabId) => {
@@ -432,7 +420,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             style={{
               borderColor: 'rgba(255,255,255,0.6)',
               backgroundColor:
-                'color-mix(in oklab, var(--token-semantic-colors-surface-raised) 91%, transparent)',
+                'color-mix(in oklab, var(--token-semantic-colors-surface-raised) 76%, transparent)',
               boxShadow: '0 12px 40px rgba(0,0,0,0.2)',
             }}
           >
@@ -672,11 +660,13 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             trip={trip}
             plannedBudget={
               travelPlan?.budgetOverview?.total ??
-              travelPlanOverview?.budgetOverview?.total
+              travelPlanOverview?.budgetOverview?.total ??
+              trip?.planningSummary?.plannedBudget
             }
             planningProgressOverall={
+              travelPlan?.planningProgress?.overall ??
               travelPlanOverview?.planningProgress?.overall ??
-              travelPlan?.planningProgress?.overall
+              trip?.planningSummary?.planningProgressOverall
             }
             pendingSettlementsCount={pendingSettlementsCount}
             pendingSettlementAmount={pendingSettlementAmount}
@@ -744,10 +734,11 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                           `/trips/${tripId}/stops/${stop._id || stop.id}`,
                         )
                       }
-                      className="flex min-w-[210px] flex-1 items-center gap-3 rounded-2xl border p-3 text-left transition-transform hover:-translate-y-0.5"
+                      className="flex min-w-[210px] flex-1 items-center gap-3 rounded-2xl border p-3 text-left transition-transform hover:-translate-y-0.5 backdrop-blur-sm"
                       style={{
                         borderColor: 'var(--token-semantic-colors-border-subtle)',
-                        backgroundColor: 'var(--token-semantic-colors-surface-background)',
+                        backgroundColor:
+                          'color-mix(in oklab, var(--token-semantic-colors-surface-background) 56%, transparent)',
                       }}
                     >
                       <span

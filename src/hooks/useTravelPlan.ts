@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tripsApi } from '@/api/trips';
 import type {
   IActivationValidation,
@@ -74,7 +74,9 @@ export function useTravelPlan(
       return unwrapped ?? (response.data as ITravelPlan);
     },
     enabled: Boolean(tripId) && (options?.enabled ?? true),
-    staleTime: 30_000,
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -101,7 +103,9 @@ export function useTravelPlanSection(
       return unwrapped ?? (response.data as ITravelPlan);
     },
     enabled: Boolean(tripId && section) && (options?.enabled ?? true),
-    staleTime: 30_000,
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -140,6 +144,9 @@ export function useBudgetAnalysis(tripId: string) {
       return unwrapDirectPayload<IBudgetAnalysis>(response.data);
     },
     enabled: Boolean(tripId),
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -164,6 +171,9 @@ export function useUrgentChecklist(tripId: string, enabled = true) {
       return Array.isArray(unwrapped) ? unwrapped : [];
     },
     enabled: Boolean(tripId) && enabled,
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -272,6 +282,9 @@ export function useUpcomingFlights(tripId: string, enabled = true) {
       return Array.isArray(unwrapped) ? unwrapped : [];
     },
     enabled: Boolean(tripId) && enabled,
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -450,6 +463,9 @@ export function useExpiringDocuments(tripId: string, enabled = true) {
       return Array.isArray(unwrapped) ? unwrapped : [];
     },
     enabled: Boolean(tripId) && enabled,
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -484,6 +500,9 @@ export function useGetContacts(tripId: string) {
       return Array.isArray(unwrapped) ? unwrapped : [];
     },
     enabled: Boolean(tripId),
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -543,6 +562,9 @@ export function useValidateActivation(tripId: string, enabled = true) {
       return unwrapDirectPayload<IActivationValidation>(response.data);
     },
     enabled: Boolean(tripId) && enabled,
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -588,6 +610,9 @@ export function usePlanningProgress(tripId: string) {
       return unwrapDirectPayload<IPlanningProgressResponse>(response.data);
     },
     enabled: Boolean(tripId),
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -599,6 +624,9 @@ export function usePlanSummary(tripId: string) {
       return unwrapDirectPayload<ITripSummaryResponse>(response.data);
     },
     enabled: Boolean(tripId),
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 

@@ -2,52 +2,83 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/AuthContext';
 
-const LIVE_FEED_COOLDOWN_MS = 2_000;
+const LIVE_FEED_COOLDOWN_MS = 30_000;
+const LIVE_FEED_POLL_INTERVAL_MS = 60_000;
+const LIVE_FEED_COALESCE_MS = 150;
+
+const LIVE_TOP_KEYS = new Set([
+  'notifications',
+  'invitations',
+  'admin-join-requests',
+  'settlements',
+  'ledger',
+  'dashboard',
+  'trips',
+  'expenses',
+]);
 
 /**
  * Web real-time synchronization adapter.
- * Raw JWTs remain HttpOnly in Next.js BFF cookies and are never exposed to client JS
- * for direct Socket.IO handshake, so this hook maintains live freshness through
- * visibility-aware React Query invalidation and coalesced periodic background polling.
+ * Coalesces visibility/online bursts and refetches only active queries whose
+ * domain staleTime has elapsed—so returning to a still-fresh browser tab
+ * causes zero redundant API calls while stale feeds stay current.
  */
 export function useSocket() {
   const { isAuthenticated, isInitialized } = useAuth();
   const queryClient = useQueryClient();
   const lastRefreshAtRef = useRef<number>(0);
+  const coalesceTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!isInitialized || !isAuthenticated || typeof window === 'undefined') return;
 
-    const triggerLiveInvalidation = () => {
+    const triggerLiveRefresh = (forceReconnect = false) => {
       if (document.visibilityState !== 'visible' || !navigator.onLine) return;
       const now = Date.now();
-      if (now - lastRefreshAtRef.current < LIVE_FEED_COOLDOWN_MS) {
+      if (!forceReconnect && now - lastRefreshAtRef.current < LIVE_FEED_COOLDOWN_MS) {
         return;
       }
-      lastRefreshAtRef.current = now;
-      const liveKeys = new Set(['notifications', 'settlements', 'ledger', 'dashboard', 'trips', 'expenses']);
-      void queryClient.invalidateQueries(
-        { predicate: query => liveKeys.has(String(query.queryKey[0])), refetchType: 'active' },
-        { cancelRefetch: false },
-      );
+      if (coalesceTimerRef.current) {
+        window.clearTimeout(coalesceTimerRef.current);
+      }
+      coalesceTimerRef.current = window.setTimeout(() => {
+        coalesceTimerRef.current = null;
+        if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+        lastRefreshAtRef.current = Date.now();
+        void queryClient.refetchQueries(
+          {
+            predicate: (query) =>
+              LIVE_TOP_KEYS.has(String(query.queryKey[0])) && query.isStale(),
+            type: 'active',
+          },
+          { cancelRefetch: false },
+        );
+      }, LIVE_FEED_COALESCE_MS);
     };
 
-    const refreshLiveFeeds = () => {
+    const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        triggerLiveInvalidation();
+        triggerLiveRefresh(false);
       }
     };
 
     const handleOnline = () => {
-      triggerLiveInvalidation();
+      triggerLiveRefresh(true);
     };
 
-    document.addEventListener('visibilitychange', refreshLiveFeeds);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('online', handleOnline);
-    const interval = window.setInterval(refreshLiveFeeds, 20_000);
+    const interval = window.setInterval(
+      () => triggerLiveRefresh(false),
+      LIVE_FEED_POLL_INTERVAL_MS,
+    );
 
     return () => {
-      document.removeEventListener('visibilitychange', refreshLiveFeeds);
+      if (coalesceTimerRef.current) {
+        window.clearTimeout(coalesceTimerRef.current);
+        coalesceTimerRef.current = null;
+      }
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('online', handleOnline);
       window.clearInterval(interval);
     };
@@ -61,8 +92,6 @@ export function useSocket() {
     void _tripId;
   }, []);
 
-  // BFF keeps JWTs HttpOnly, so live updates run via visibility-aware React Query polling
-  // rather than a direct client Socket.IO handshake.
   const isPolling = isInitialized && isAuthenticated;
 
   return {

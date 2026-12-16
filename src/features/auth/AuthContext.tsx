@@ -46,6 +46,7 @@ import {
 } from '@/lib/roleHelpers';
 import { clearClientSessionData } from '@/lib/sessionCleanup';
 import { useThemeStore, cancelThemePreferenceSync, type ThemeMode } from '@/stores/theme.store';
+import { setActiveQueryRegion, setActiveQueryScope } from '@/lib/queryScope';
 import { useRegionStore } from '@/stores/region.store';
 import { useWishlistStore } from '@/stores/wishlist.store';
 import {
@@ -367,6 +368,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const teardownLocalSession = useCallback(() => {
     authEpochRef.current += 1;
     lastUserIdRef.current = null;
+    setActiveQueryScope(null);
     setUserState(null);
     setVendor(null);
     setHasVendorAccount(false);
@@ -393,6 +395,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         queryClient.clear();
       }
       lastUserIdRef.current = resolvedUser._id;
+      setActiveQueryScope(
+        resolvedUser._id,
+        typeof payload.regionCode === 'string' ? payload.regionCode : getRegionCode(),
+      );
       setUserState(resolvedUser);
       setVendor(normalizeVendor(payload.vendor));
       setHasVendorAccount(Boolean(payload.hasVendorAccount || payload.vendor));
@@ -1168,7 +1174,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const setRegionCode = async (region: RegionCode) => {
     await setClientRegionCode(region);
+    setActiveQueryRegion(region);
     setRegionState(region);
+    void queryClient.cancelQueries();
+    queryClient.clear();
   };
 
   const switchRole = async (newRole: 'user' | 'admin' | 'business') => {

@@ -202,7 +202,7 @@ export function AppSidebar({
           style={{
             padding: 'var(--token-primitive-spacing-2)',
             marginBottom: 'var(--token-primitive-spacing-2)',
-            borderColor: 'var(--token-semantic-colors-border-subtle)',
+            borderColor: 'var(--token-semantic-colors-border-default)',
           }}
         >
           <Link
@@ -235,10 +235,10 @@ export function AppSidebar({
                   Wakeru
                 </span>
                 <span
-                  className="uppercase mt-0.5"
+                  className="uppercase mt-0.5 font-semibold"
                   style={{
                     fontSize: 'var(--token-semantic-typography-2xs-size)',
-                    color: 'var(--token-semantic-colors-text-tertiary)',
+                    color: 'var(--token-semantic-colors-text-secondary)',
                   }}
                 >
                   {isBusinessMode ? 'Partner Hub' : 'Travel & Expense'}
@@ -252,11 +252,11 @@ export function AppSidebar({
               type="button"
               onClick={onMobileClose}
               aria-label="Close navigation menu"
-              className="inline-flex items-center justify-center rounded-lg cursor-pointer"
+              className="inline-flex items-center justify-center rounded-lg cursor-pointer transition-colors hover:bg-[var(--token-semantic-colors-surface-sunken)]"
               style={{
                 minWidth: 'var(--token-semantic-sizes-touch-target-min)',
                 minHeight: 'var(--token-semantic-sizes-touch-target-min)',
-                color: 'var(--token-semantic-colors-text-secondary)',
+                color: 'var(--token-semantic-colors-text-primary)',
               }}
             >
               <AppIcon name="x" size={18} />
@@ -266,11 +266,11 @@ export function AppSidebar({
               type="button"
               onClick={onToggleCollapsed}
               aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="hidden md:inline-flex items-center justify-center rounded-lg cursor-pointer"
+              className="hidden md:inline-flex items-center justify-center rounded-lg cursor-pointer transition-colors hover:bg-[var(--token-semantic-colors-surface-sunken)]"
               style={{
                 minWidth: 'var(--token-semantic-sizes-control-sm)',
                 minHeight: 'var(--token-semantic-sizes-control-sm)',
-                color: 'var(--token-semantic-colors-text-secondary)',
+                color: 'var(--token-semantic-colors-text-primary)',
               }}
             >
               <AppIcon name={collapsed ? 'chevron-right' : 'chevron-left'} size={16} />
@@ -301,7 +301,9 @@ export function AppSidebar({
                   onClick={onMobileClose}
                   aria-current={active ? 'page' : undefined}
                   title={!showLabels ? item.label : undefined}
-                  className="flex items-center rounded-xl text-xs font-semibold transition-colors"
+                  className={`flex items-center rounded-xl text-xs font-semibold transition-colors ${
+                    active ? '' : 'hover:bg-[var(--token-semantic-colors-surface-sunken)]'
+                  }`}
                   style={{
                     minHeight: 'var(--token-semantic-sizes-touch-target-min)',
                     paddingInline: 'var(--token-primitive-spacing-3)',
@@ -311,7 +313,7 @@ export function AppSidebar({
                       : 'transparent',
                     color: active
                       ? 'var(--token-semantic-colors-interaction-primary-default)'
-                      : 'var(--token-semantic-colors-text-secondary)',
+                      : 'var(--token-semantic-colors-text-primary)',
                     borderWidth: 'var(--token-semantic-borders-default)',
                     borderStyle: 'solid',
                     borderColor: active
@@ -350,7 +352,7 @@ export function AppSidebar({
                     style={{
                       fontSize: 'var(--token-semantic-typography-2xs-size)',
                       letterSpacing: 'var(--token-primitive-letter-spacing-label)',
-                      color: 'var(--token-semantic-colors-text-tertiary)',
+                      color: 'var(--token-semantic-colors-text-secondary)',
                     }}
                   >
                     <span>{section.title}</span>
@@ -371,7 +373,9 @@ export function AppSidebar({
                             href={item.route}
                             onClick={onMobileClose}
                             aria-current={active ? 'page' : undefined}
-                            className="flex items-center rounded-lg text-xs font-medium transition-colors"
+                            className={`flex items-center rounded-lg text-xs font-semibold transition-colors ${
+                              active ? '' : 'hover:bg-[var(--token-semantic-colors-surface-sunken)]'
+                            }`}
                             style={{
                               minHeight: 'var(--token-semantic-sizes-control-md)',
                               paddingInline: 'var(--token-primitive-spacing-3)',
@@ -381,7 +385,7 @@ export function AppSidebar({
                                 : 'transparent',
                               color: active
                                 ? 'var(--token-semantic-colors-interaction-primary-default)'
-                                : 'var(--token-semantic-colors-text-secondary)',
+                                : 'var(--token-semantic-colors-text-primary)',
                             }}
                           >
                             <AppIcon name={item.icon} size={16} />
@@ -424,12 +428,12 @@ export function AppSidebar({
               <Link
                 href="/admin"
                 onClick={onMobileClose}
-                className="flex items-center rounded-lg text-xs font-semibold"
+                className="flex items-center rounded-lg text-xs font-semibold transition-colors hover:bg-[var(--token-semantic-colors-surface-sunken)]"
                 style={{
                   minHeight: 'var(--token-semantic-sizes-control-md)',
                   paddingInline: 'var(--token-primitive-spacing-3)',
                   gap: 'var(--token-primitive-spacing-2-5)',
-                  color: 'var(--token-semantic-colors-text-secondary)',
+                  color: 'var(--token-semantic-colors-text-primary)',
                 }}
               >
                 <AppIcon name="shield-check" size={16} />
@@ -473,7 +477,7 @@ export function AppSidebar({
                       className="truncate"
                       style={{
                         fontSize: 'var(--token-semantic-typography-2xs-size)',
-                        color: 'var(--token-semantic-colors-text-tertiary)',
+                        color: 'var(--token-semantic-colors-text-secondary)',
                       }}
                     >
                       {user?.email}
@@ -542,11 +546,17 @@ export function AppSidebar({
         className={
           mobileOnly
             ? 'hidden'
-            : 'hidden md:block fixed top-3 left-3 bottom-3 glass-panel overflow-hidden transition-all'
+            : 'hidden md:block fixed top-3 left-3 bottom-3 overflow-hidden transition-all'
         }
         style={{
           zIndex: 'var(--token-semantic-z-index-overlay)',
           borderRadius: 'var(--token-semantic-radii-card)',
+          border: 'var(--token-semantic-borders-default) solid var(--token-semantic-colors-border-default)',
+          backgroundColor:
+            'color-mix(in oklab, var(--token-semantic-colors-surface-raised) 94%, transparent)',
+          backdropFilter: 'blur(var(--token-primitive-blur-lg)) saturate(1.2)',
+          WebkitBackdropFilter: 'blur(var(--token-primitive-blur-lg)) saturate(1.2)',
+          boxShadow: 'var(--token-semantic-shadows-raised)',
           transitionDuration: 'var(--token-semantic-motion-duration-normal)',
           width: collapsed
             ? 'var(--token-semantic-sizes-sidebar-collapsed)'

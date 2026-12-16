@@ -253,6 +253,7 @@ export interface ThemeStore {
   isDark: boolean;
   fontPreset: FontPreset;
   cardStyle: CardStyle;
+  cardStyleExplicit: boolean;
   backgroundType: BackgroundType;
   backgroundColor: string | null;
   fontColor: string | null;
@@ -350,14 +351,17 @@ function getInitialSnapshot() {
     fontRaw === 'rounded' || fontRaw === 'serif' || fontRaw === 'mono'
       ? fontRaw
       : 'system';
+  const bgTypeRaw = readStr('backgroundType');
+  const backgroundType: BackgroundType =
+    bgTypeRaw === 'image' || bgTypeRaw === 'video' ? bgTypeRaw : 'color';
+  const cardStyleExplicit = readStr('wakeru-card-style-explicit') === '1';
   const cardRaw = readStr('cardSurfaceStyle') || readStr('cardStyle');
   const cardStyle: CardStyle =
     cardRaw === 'glass' || cardRaw === 'soft' || cardRaw === 'outlined'
       ? cardRaw
-      : 'solid';
-  const bgTypeRaw = readStr('backgroundType');
-  const backgroundType: BackgroundType =
-    bgTypeRaw === 'image' || bgTypeRaw === 'video' ? bgTypeRaw : 'color';
+      : backgroundType !== 'color' && !cardStyleExplicit
+        ? 'glass'
+        : 'solid';
   const backgroundColor = readStr('backgroundColor');
   let fontColor = readStr('fontColor');
   if (fontColor && !isSafeFontColor(fontColor, isDark)) {
@@ -395,6 +399,7 @@ function getInitialSnapshot() {
     isDark,
     fontPreset,
     cardStyle,
+    cardStyleExplicit,
     backgroundType,
     backgroundColor: isSafeBackgroundColor(backgroundColor, isDark) ? backgroundColor : null,
     fontColor,
@@ -482,7 +487,8 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
   setCardStyle: (cardStyle) => {
     writeStr('cardStyle', cardStyle);
     writeStr('cardSurfaceStyle', cardStyle);
-    set({ cardStyle });
+    writeStr('wakeru-card-style-explicit', '1');
+    set({ cardStyle, cardStyleExplicit: true });
     applyThemeToDom({
       mode: get().mode,
       preset: get().preset,
@@ -534,7 +540,24 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
 
   setBackgroundType: (type) => {
     writeStr('backgroundType', type);
-    set({ backgroundType: type });
+    const shouldAutoGlass =
+      (type === 'image' || type === 'video') &&
+      !get().cardStyleExplicit &&
+      get().cardStyle === 'solid';
+    if (shouldAutoGlass) {
+      writeStr('cardStyle', 'glass');
+      writeStr('cardSurfaceStyle', 'glass');
+      set({ backgroundType: type, cardStyle: 'glass' });
+      applyThemeToDom({
+        mode: get().mode,
+        preset: get().preset,
+        isDark: get().isDark,
+        fontPreset: get().fontPreset,
+        cardStyle: 'glass',
+      });
+    } else {
+      set({ backgroundType: type });
+    }
     syncWithBackend(get());
   },
 
@@ -621,6 +644,7 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
       'fontPreset',
       'cardStyle',
       'cardSurfaceStyle',
+      'wakeru-card-style-explicit',
       'backgroundColor',
       'backgroundImage',
       'backgroundVideo',
@@ -648,6 +672,7 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
       isDark,
       fontPreset: defaultFont,
       cardStyle: defaultCard,
+      cardStyleExplicit: false,
       fontColor: null,
       backgroundColor: null,
       backgroundImage: 'cover_1',

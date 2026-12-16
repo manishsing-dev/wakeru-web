@@ -95,8 +95,27 @@ export function getApiBaseUrl(): string {
   return '/api/v1';
 }
 
+const regionChangeListeners = new Set<(regionCode: RegionCode) => void>();
+
+export function subscribeRegionChange(
+  listener: (regionCode: RegionCode) => void,
+): () => void {
+  regionChangeListeners.add(listener);
+  return () => {
+    regionChangeListeners.delete(listener);
+  };
+}
+
 export async function setRegionCode(regionCode: RegionCode): Promise<void> {
   activeRegionCode = regionCode;
+  inFlightGetRequests.clear();
+  for (const listener of regionChangeListeners) {
+    try {
+      listener(regionCode);
+    } catch {
+      // Ignore listener errors
+    }
+  }
   if (typeof document !== 'undefined') {
     document.cookie = `wakeru_region_code=${encodeURIComponent(regionCode)}; Path=/; SameSite=Lax; Max-Age=${30 * 24 * 60 * 60}`;
   }
@@ -115,9 +134,13 @@ const RETRYABLE_STATUS_CODES = new Set([408, 429, 500, 502, 503, 504]);
 let refreshPromise: Promise<boolean> | null = null;
 let logoutInFlight = false;
 const sessionExpiredListeners = new Set<() => void>();
+const inFlightGetRequests = new Map<string, Promise<unknown>>();
 
 export function setLogoutInFlight(inFlight: boolean): void {
   logoutInFlight = inFlight;
+  if (inFlight) {
+    inFlightGetRequests.clear();
+  }
 }
 
 export function subscribeSessionExpired(listener: () => void): () => void {
@@ -347,83 +370,112 @@ export async function fetchClient<T>(
 
   const canRetryTransient = !skipRetry && isRetryableMethod(method, headers);
 
-  let attempt = 0;
-  let hasRetried401 = false;
+  const canDedupeGet =
+    method === 'GET' &&
+    responseType === 'json' &&
+    !requestOptions.signal &&
+    !logoutInFlight;
+  const resolvedRegion = regionCode || getRegionCode();
+  const dedupeKey = `${resolvedRegion}:${requestUrl}`;
 
-  while (true) {
-    let response: Response;
-    try {
-      response = await fetch(requestUrl, {
-        ...requestOptions,
-        method,
-        body: serializedBody,
-        headers,
-        credentials: 'include',
-        cache: 'no-store',
-      });
-    } catch (error) {
-      if (canRetryTransient && attempt < MAX_TRANSIENT_RETRIES) {
+  if (canDedupeGet) {
+    const existing = inFlightGetRequests.get(dedupeKey);
+    if (existing) {
+      return existing as Promise<T>;
+    }
+  }
+
+  const execute = async (): Promise<T> => {
+    let attempt = 0;
+    let hasRetried401 = false;
+
+    while (true) {
+      let response: Response;
+      try {
+        response = await fetch(requestUrl, {
+          ...requestOptions,
+          method,
+          body: serializedBody,
+          headers,
+          credentials: 'include',
+          cache: 'no-store',
+        });
+      } catch (error) {
+        if (canRetryTransient && attempt < MAX_TRANSIENT_RETRIES) {
+          attempt += 1;
+          await sleep(50 * 2 ** (attempt - 1));
+          continue;
+        }
+        throw new APIError(
+          0,
+          'NETWORK_ERROR',
+          error instanceof Error
+            ? error.message
+            : 'Network error. Please check your connection.',
+        );
+      }
+
+      if (
+        response.status === 401 &&
+        !hasRetried401 &&
+        !skipAuthRefresh &&
+        shouldAttemptAuthRefresh(endpoint)
+      ) {
+        hasRetried401 = true;
+        const refreshed = await refreshBffSession();
+        if (refreshed) {
+          continue;
+        }
+        emitSessionExpired();
+      } else if (
+        response.status === 401 &&
+        hasRetried401 &&
+        shouldAttemptAuthRefresh(endpoint)
+      ) {
+        emitSessionExpired();
+      }
+
+      if (
+        canRetryTransient &&
+        RETRYABLE_STATUS_CODES.has(response.status) &&
+        attempt < MAX_TRANSIENT_RETRIES
+      ) {
         attempt += 1;
         await sleep(50 * 2 ** (attempt - 1));
         continue;
       }
-      throw new APIError(
-        0,
-        'NETWORK_ERROR',
-        error instanceof Error
-          ? error.message
-          : 'Network error. Please check your connection.',
-      );
-    }
 
-    if (
-      response.status === 401 &&
-      !hasRetried401 &&
-      !skipAuthRefresh &&
-      shouldAttemptAuthRefresh(endpoint)
-    ) {
-      hasRetried401 = true;
-      const refreshed = await refreshBffSession();
-      if (refreshed) {
-        continue;
+      const responseBody = await readResponseBody(response, responseType);
+
+      if (!response.ok) {
+        throwApiError(response, responseBody);
       }
-      emitSessionExpired();
-    } else if (
-      response.status === 401 &&
-      hasRetried401 &&
-      shouldAttemptAuthRefresh(endpoint)
-    ) {
-      emitSessionExpired();
+
+      if (
+        responseType === 'json' &&
+        responseBody &&
+        typeof responseBody === 'object' &&
+        'success' in responseBody &&
+        !(responseBody as { success?: boolean }).success
+      ) {
+        throwApiError(response, responseBody);
+      }
+
+      return responseBody as T;
     }
+  };
 
-    if (
-      canRetryTransient &&
-      RETRYABLE_STATUS_CODES.has(response.status) &&
-      attempt < MAX_TRANSIENT_RETRIES
-    ) {
-      attempt += 1;
-      await sleep(50 * 2 ** (attempt - 1));
-      continue;
-    }
-
-    const responseBody = await readResponseBody(response, responseType);
-
-    if (!response.ok) {
-      throwApiError(response, responseBody);
-    }
-
-    if (
-      responseType === 'json' &&
-      responseBody &&
-      typeof responseBody === 'object' &&
-      'success' in responseBody &&
-      !(responseBody as { success?: boolean }).success
-    ) {
-      throwApiError(response, responseBody);
-    }
-
-    return responseBody as T;
+  if (!canDedupeGet) {
+    return execute();
   }
+
+  const pending = execute().finally(() => {
+    if (inFlightGetRequests.get(dedupeKey) === pending) {
+      inFlightGetRequests.delete(dedupeKey);
+    }
+  });
+  inFlightGetRequests.set(dedupeKey, pending);
+  return pending;
 }
 
 export const apiClient = {

@@ -87,6 +87,11 @@ export interface ITrip {
   template?: 'quick' | 'domestic' | 'international';
   clonedFromBlueprintSlug?: string;
   plannedGroupSize?: number;
+  planningSummary?: {
+    plannedBudget: number;
+    planningProgressOverall: number;
+  };
+  pendingJoinRequestsCount?: number;
   createdAt: string;
   updatedAt: string;
 }

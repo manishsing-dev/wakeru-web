@@ -1403,7 +1403,7 @@ dialog::backdrop {
   overflow: clip;
   border-radius: 1.125rem;
   border: 1px solid var(--token-semantic-colors-border-subtle);
-  background: color-mix(in oklab, var(--token-semantic-colors-surface-overlay) 92%, transparent);
+  background: color-mix(in oklab, var(--token-semantic-colors-surface-overlay) 74%, transparent);
   -webkit-backdrop-filter: blur(14px) saturate(1.25);
   backdrop-filter: blur(14px) saturate(1.25);
   box-shadow: var(--token-semantic-shadows-card);

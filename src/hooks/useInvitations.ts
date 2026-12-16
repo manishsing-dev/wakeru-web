@@ -17,7 +17,8 @@ export function usePendingInvitations(enabled = true) {
       }
       return [];
     },
-    staleTime: 10000,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -28,7 +29,8 @@ export function useSentInvitations() {
       const response = await invitationsApi.getSent();
       return response.data?.invitations || [];
     },
-    staleTime: 15000,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -40,6 +42,8 @@ export function useInvitation(invitationId: string) {
       return response.data?.invitation ?? null;
     },
     enabled: Boolean(invitationId),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
   });
 }
 

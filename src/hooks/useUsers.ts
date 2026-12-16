@@ -373,8 +373,10 @@ export function useValidateContrast() {
 
 export function useUserConsent(enabled = true) {
   return useQuery({
-    queryKey: ['users', 'consent'],
+    queryKey: queryKeys.users.consent(),
     enabled,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
     queryFn: async () => {
       const response = await usersApi.getConsent();
       return response.data?.consent ?? null;
@@ -392,9 +394,9 @@ export function useUpdateUserConsent() {
     },
     onSuccess: (consent) => {
       if (consent) {
-        queryClient.setQueryData(['users', 'consent'], consent);
+        queryClient.setQueryData(queryKeys.users.consent(), consent);
       }
-      void queryClient.invalidateQueries({ queryKey: ['users', 'consent'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.users.consent() });
       void queryClient.invalidateQueries({ queryKey: ['users', 'preferences'] });
     },
   });

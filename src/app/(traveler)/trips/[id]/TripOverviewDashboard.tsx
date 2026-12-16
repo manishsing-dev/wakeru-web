@@ -14,9 +14,9 @@ import {
 import { getRealDestinationStops } from './tripDestinationUtils';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Button } from '@/design-system/components/Button';
+import { GlassCard } from '@/design-system/components/GlassCard';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
 import { SimpleBarChart, SimpleDonut } from '@/components/charts/Charts';
-import { BackgroundPattern } from '@/components/background-patterns';
 
 type OverviewTab = 'budget' | 'categories' | 'activity';
 type DateRange = 'all' | 'recent';
@@ -160,20 +160,18 @@ export function TripOverviewDashboard({
         : 'Activity';
 
   return (
-    <section
-      className="relative isolate overflow-hidden rounded-[28px] border"
+    <GlassCard
+      variant="medium"
+      padding="none"
+      pattern="section"
+      patternDensity="subtle"
+      className="rounded-[28px] border"
       style={{
         borderColor: 'var(--token-semantic-colors-border-subtle)',
-        backgroundColor: 'var(--token-semantic-colors-surface-overlay)',
-        boxShadow: 'var(--token-semantic-shadows-card)',
       }}
+      role="region"
       aria-label="Trip spending overview"
     >
-      <BackgroundPattern
-        variant="section"
-        density="subtle"
-        className="absolute inset-0 -z-10"
-      />
       <div className="chip-scroll-strip flex-nowrap justify-start gap-2 border-b px-4 py-3.5 sm:px-7">
         <ScrollableTabs<OverviewTab>
           tabs={[
@@ -365,7 +363,8 @@ export function TripOverviewDashboard({
                 className="flex min-h-[168px] min-w-0 flex-col justify-between rounded-[16px] border p-3.5 sm:p-4"
                 style={{
                   borderColor: 'var(--token-semantic-colors-border-subtle)',
-                  backgroundColor: 'var(--token-semantic-colors-surface-background)',
+                  backgroundColor:
+                    'color-mix(in oklab, var(--token-semantic-colors-surface-background) 52%, transparent)',
                 }}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -441,7 +440,8 @@ export function TripOverviewDashboard({
                 className="rounded-xl border p-3 flex flex-col justify-between gap-2"
                 style={{
                   borderColor: 'var(--token-semantic-colors-border-subtle)',
-                  backgroundColor: 'var(--token-semantic-colors-surface-background)',
+                  backgroundColor:
+                    'color-mix(in oklab, var(--token-semantic-colors-surface-background) 52%, transparent)',
                 }}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -484,7 +484,8 @@ export function TripOverviewDashboard({
                 className="rounded-xl border p-3 flex flex-col justify-between gap-2"
                 style={{
                   borderColor: 'var(--token-semantic-colors-border-subtle)',
-                  backgroundColor: 'var(--token-semantic-colors-surface-background)',
+                  backgroundColor:
+                    'color-mix(in oklab, var(--token-semantic-colors-surface-background) 52%, transparent)',
                 }}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -532,7 +533,8 @@ export function TripOverviewDashboard({
                 className="rounded-xl border p-3 flex flex-col justify-between gap-1.5"
                 style={{
                   borderColor: 'var(--token-semantic-colors-border-subtle)',
-                  backgroundColor: 'var(--token-semantic-colors-surface-background)',
+                  backgroundColor:
+                    'color-mix(in oklab, var(--token-semantic-colors-surface-background) 52%, transparent)',
                 }}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -619,7 +621,7 @@ export function TripOverviewDashboard({
                             : 'transparent',
                         backgroundColor:
                           index === 0
-                            ? 'var(--token-semantic-colors-surface-background)'
+                            ? 'color-mix(in oklab, var(--token-semantic-colors-surface-background) 52%, transparent)'
                             : 'transparent',
                       }}
                     >
@@ -735,7 +737,7 @@ export function TripOverviewDashboard({
           Add expense
         </Button>
       </div>
-    </section>
+    </GlassCard>
   );
 }
 
@@ -753,7 +755,8 @@ function MetricTile({
       className="min-w-0 rounded-xl border p-3"
       style={{
         borderColor: 'var(--token-semantic-colors-border-subtle)',
-        backgroundColor: 'var(--token-semantic-colors-surface-background)',
+        backgroundColor:
+          'color-mix(in oklab, var(--token-semantic-colors-surface-background) 52%, transparent)',
       }}
     >
       <p

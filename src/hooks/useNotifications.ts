@@ -54,9 +54,9 @@ export function useNotifications(
   return useQuery({
     queryKey: queryKeys.notifications.all(filters),
     enabled: isInitialized && isAuthenticated,
-    staleTime: 8_000,
-    refetchOnWindowFocus: 'always',
-    refetchOnReconnect: 'always',
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: true,
     refetchInterval: options?.refetchInterval ?? false,
     retry: false,
     queryFn: async (): Promise<NotificationsListPayload> => {
@@ -95,9 +95,9 @@ export function useUnreadCount() {
         return 0;
       }
     },
-    staleTime: 8_000,
-    refetchOnWindowFocus: 'always',
-    refetchOnReconnect: 'always',
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: true,
     retry: false,
   });
 }

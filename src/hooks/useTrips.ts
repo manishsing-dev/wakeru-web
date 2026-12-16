@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -79,7 +80,9 @@ export function useMyTrips(filters?: {
     },
     initialPageParam: 1,
     retry: 1,
-    staleTime: Infinity,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -96,7 +99,8 @@ export function useLatestTrip() {
       });
       return response.data?.trips?.[0] || null;
     },
-    staleTime: Infinity,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -110,9 +114,10 @@ export function useTrip(tripId: string) {
       return response.data?.trip ?? null;
     },
     enabled: isInitialized && isAuthenticated && Boolean(tripId),
-    staleTime: 30_000,
-    refetchOnWindowFocus: true,
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
     refetchOnReconnect: true,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -124,7 +129,9 @@ export function useTripSummary(tripId: string) {
       return response.data?.summary ?? null;
     },
     enabled: Boolean(tripId),
-    staleTime: Infinity,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -136,7 +143,9 @@ export function useTripStory(tripId: string) {
       return response.data?.story ?? null;
     },
     enabled: Boolean(tripId),
-    staleTime: Infinity,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -151,11 +160,12 @@ export function useTripMembers(
       return response.data;
     },
     enabled: Boolean(tripId) && (options?.enabled ?? true),
-    staleTime: 10_000,
-    refetchOnWindowFocus: true,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
     refetchOnReconnect: true,
     refetchInterval: options?.refetchInterval ?? false,
     refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
   });
 }
 

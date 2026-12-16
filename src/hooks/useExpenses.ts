@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -43,6 +44,9 @@ export function useStopExpenses(
       return response.data;
     },
     enabled: Boolean(stopId),
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -63,6 +67,9 @@ export function useInfiniteStopExpenses(
     getNextPageParam: getNextExpensePage,
     initialPageParam: 1,
     enabled: Boolean(stopId),
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -74,6 +81,9 @@ export function useStopExpenseSummary(stopId: string) {
       return response.data;
     },
     enabled: Boolean(stopId),
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -88,7 +98,9 @@ export function useTripExpenses(
       return response.data;
     },
     enabled: Boolean(tripId),
-    staleTime: Infinity,
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -109,7 +121,9 @@ export function useInfiniteTripExpenses(
     getNextPageParam: getNextExpensePage,
     initialPageParam: 1,
     enabled: Boolean(tripId),
-    staleTime: Infinity,
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -120,6 +134,9 @@ export function useMyExpenses(filters?: ExpensesQueryParams) {
       const response = await expensesApi.getMyExpenses(filters);
       return response.data;
     },
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -136,6 +153,9 @@ export function useInfiniteMyExpenses(filters?: ExpensesQueryParams) {
     },
     getNextPageParam: getNextExpensePage,
     initialPageParam: 1,
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -147,6 +167,9 @@ export function useExpense(expenseId: string) {
       return response.data?.expense ?? null;
     },
     enabled: Boolean(expenseId),
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -346,12 +369,15 @@ export function useMarkSplitPaid() {
 
 export function useTripAnalytics(tripId: string) {
   return useQuery({
-    queryKey: [...queryKeys.expenses.byTrip(tripId), 'analytics'],
+    queryKey: queryKeys.expenses.byTripAnalytics(tripId),
     queryFn: async () => {
       const response = await expensesApi.getTripAnalytics(tripId);
       return response.data;
     },
     enabled: Boolean(tripId),
+    staleTime: 45_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
   });
 }
 
