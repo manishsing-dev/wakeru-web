@@ -231,4 +231,10 @@ export const queryKeys = {
     list: (params?: Record<string, unknown>) =>
       ['devLogs', 'list', params ?? {}] as const,
   },
+  mcp: {
+    all: ['mcp'] as const,
+    connections: ['mcp', 'connections'] as const,
+    connectionDetail: (grantId: string) => ['mcp', 'connection', grantId] as const,
+    auditLogs: (params?: Record<string, unknown>) => ['mcp', 'auditLogs', params ?? {}] as const,
+  },
 } as const;

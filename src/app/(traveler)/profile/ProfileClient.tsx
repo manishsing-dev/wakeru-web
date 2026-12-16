@@ -535,6 +535,12 @@ export function ProfileClient() {
                 onPress={() => router.push('/privacy')}
               />
               <MenuRow
+                icon="sparkles"
+                title="AI & MCP Access"
+                sub="Connected AI assistants, trip permissions & audit logs"
+                onPress={() => router.push('/settings/integrations/mcp')}
+              />
+              <MenuRow
                 icon="shield-check"
                 title="Two-Factor Authentication"
                 sub={

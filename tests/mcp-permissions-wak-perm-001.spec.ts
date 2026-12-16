@@ -1,0 +1,311 @@
+import { test, expect } from '@playwright/test';
+
+const TEST_USER = {
+  _id: 'usr_manish',
+  id: 'usr_manish',
+  name: 'Manish',
+  displayName: 'Manish',
+  email: 'manish@wakeru.test',
+  role: 'user',
+  activeMode: 'customer',
+  preferences: {
+    theme: 'light',
+    defaultCurrency: 'INR',
+    language: 'en',
+    timezone: 'Asia/Kolkata',
+  },
+};
+
+const OPERATION_DESCRIPTORS = [
+  {
+    operation: 'read_trips',
+    label: 'Read authorized trips & itinerary',
+    description: 'View trip metadata, members, stops, and day-by-day plans.',
+    defaultMode: 'always_allow',
+    allowedModes: ['always_allow', 'deny'],
+    riskLevel: 'low',
+  },
+  {
+    operation: 'add_itinerary',
+    label: 'Add / update itinerary activities',
+    description: 'Append activities and itinerary days via single or bulk itinerary tools.',
+    defaultMode: 'ask_first',
+    allowedModes: ['always_allow', 'ask_first', 'deny'],
+    riskLevel: 'low',
+  },
+  {
+    operation: 'add_stop',
+    label: 'Add / update destination stops',
+    description: 'Append destination stops and FX metadata to authorized trips.',
+    defaultMode: 'ask_first',
+    allowedModes: ['always_allow', 'ask_first', 'deny'],
+    riskLevel: 'low',
+  },
+  {
+    operation: 'create_trip',
+    label: 'Create trip',
+    description: 'Create new trips with optional initial stops and itinerary items.',
+    defaultMode: 'ask_first',
+    allowedModes: ['always_allow', 'ask_first', 'deny'],
+    riskLevel: 'medium',
+  },
+  {
+    operation: 'invite_members',
+    label: 'Invite members',
+    description: 'Send trip invitations to collaborators.',
+    defaultMode: 'ask_first',
+    allowedModes: ['ask_first', 'deny'],
+    riskLevel: 'high',
+  },
+  {
+    operation: 'manage_expenses',
+    label: 'Manage expenses',
+    description: 'Create or modify shared expenses (requires confirmation).',
+    defaultMode: 'ask_first',
+    allowedModes: ['ask_first', 'deny'],
+    riskLevel: 'high',
+  },
+  {
+    operation: 'delete_trip',
+    label: 'Delete / destructive changes',
+    description: 'Archive, permanently delete, or change trip ownership/roles.',
+    defaultMode: 'ask_first',
+    allowedModes: ['ask_first', 'deny'],
+    riskLevel: 'high',
+  },
+  {
+    operation: 'settlement_confirm',
+    label: 'Payments & settlement confirmation',
+    description: 'Initiate, confirm, or revert settlement payments.',
+    defaultMode: 'ask_first',
+    allowedModes: ['ask_first', 'deny'],
+    riskLevel: 'high',
+  },
+];
+
+test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
+  test('renders connected AI clients, safety floor, grant-expansion confirmation modal, revoke flow & mobile layout', async ({
+    context,
+    page,
+  }) => {
+    await context.addCookies([
+      {
+        name: 'wakeru_access_token',
+        value: 'qa_demo_token',
+        url: 'http://localhost:3000',
+      },
+    ]);
+
+    let connectionState: any = {
+      grantId: 'mcpg_claude_1',
+      clientId: 'cli_claude_1',
+      clientName: 'Claude Desktop',
+      status: 'active',
+      scopes: ['trips:read', 'trips:write', 'trips:invite'],
+      resource: 'http://localhost:3000/mcp',
+      lastUsedAt: new Date().toISOString(),
+      grantExpiresAt: new Date(Date.now() + 30 * 86400_000).toISOString(),
+      revokedAt: null,
+      createdAt: new Date().toISOString(),
+      policy: {
+        preset: 'ask_first',
+        tripScopeMode: 'all',
+        selectedTripIds: [],
+        rules: {
+          read_trips: 'always_allow',
+          add_itinerary: 'ask_first',
+          add_stop: 'ask_first',
+          create_trip: 'ask_first',
+          invite_members: 'ask_first',
+          manage_expenses: 'ask_first',
+          delete_trip: 'ask_first',
+          settlement_confirm: 'ask_first',
+        },
+        policyVersion: 1,
+        expiresAt: new Date(Date.now() + 30 * 86400_000).toISOString(),
+        expiryOption: '30d',
+      },
+    };
+
+    let putBodyReceived: any = null;
+    let revokeCalled = false;
+
+    await page.route('**/api/**', async (route) => {
+      const url = route.request().url();
+      const method = route.request().method();
+
+      if (url.includes('/api/v1/auth/me')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            success: true,
+            data: { user: TEST_USER, vendor: null, hasVendorAccount: false, regionCode: 'IN' },
+          }),
+        });
+      }
+
+      if (url.includes('/api/v1/mcp/connections/mcpg_claude_1/permissions/preview')) {
+        const body = route.request().postDataJSON();
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            success: true,
+            data: {
+              grantId: 'mcpg_claude_1',
+              clientName: 'Claude Desktop',
+              currentPreset: connectionState.policy.preset,
+              proposedPreset: body.preset,
+              currentTripScopeMode: connectionState.policy.tripScopeMode,
+              proposedTripScopeMode: body.tripScopeMode,
+              addedAlwaysAllow: body.preset === 'planner' ? ['add_itinerary', 'add_stop'] : [],
+              narrowedOperations: [],
+              widenedTripScope: false,
+              extendedExpiry: false,
+              requiresConfirmation: body.preset === 'planner',
+              effectiveRules: {
+                ...connectionState.policy.rules,
+                add_itinerary: 'always_allow',
+                add_stop: 'always_allow',
+              },
+              selectedTripIds: body.selectedTripIds || [],
+              proposedExpiresAt: new Date(Date.now() + 30 * 86400_000).toISOString(),
+            },
+          }),
+        });
+      }
+
+      if (url.includes('/api/v1/mcp/connections/mcpg_claude_1/permissions') && method === 'PUT') {
+        const body = route.request().postDataJSON();
+        putBodyReceived = body;
+        connectionState = {
+          ...connectionState,
+          policy: {
+            ...connectionState.policy,
+            preset: body.preset,
+            tripScopeMode: body.tripScopeMode,
+            selectedTripIds: body.selectedTripIds || [],
+            rules: {
+              ...connectionState.policy.rules,
+              add_itinerary: 'always_allow',
+              add_stop: 'always_allow',
+            },
+            policyVersion: 2,
+          },
+        };
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true, data: connectionState.policy }),
+        });
+      }
+
+      if (url.includes('/api/v1/mcp/connections/mcpg_claude_1/revoke') && method === 'POST') {
+        revokeCalled = true;
+        connectionState = { ...connectionState, status: 'revoked', revokedAt: new Date().toISOString() };
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true, message: 'MCP connection revoked' }),
+        });
+      }
+
+      if (url.includes('/api/v1/mcp/connections')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            success: true,
+            data: {
+              connections: [connectionState],
+              availableTrips: [
+                { id: 'trip_goa_1', title: 'Goa Weekend', status: 'active', baseCurrency: 'INR', myRole: 'owner' },
+                { id: 'trip_bali_2', title: 'Bali Retreat', status: 'planning', baseCurrency: 'INR', myRole: 'owner' },
+              ],
+              operationDescriptors: OPERATION_DESCRIPTORS,
+            },
+          }),
+        });
+      }
+
+      if (url.includes('/api/v1/mcp/audit-logs')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            success: true,
+            data: {
+              logs: [
+                {
+                  id: 'aud_1',
+                  clientId: 'cli_claude_1',
+                  clientName: 'Claude Desktop',
+                  grantId: 'mcpg_claude_1',
+                  operation: 'add_stop',
+                  action: 'add_stops',
+                  tripId: 'trip_goa_1',
+                  targetId: null,
+                  decision: 'executed',
+                  outcome: 'success',
+                  correlationId: 'mcp_test_corr_1',
+                  metadata: { mode: 'always_allow' },
+                  createdAt: new Date().toISOString(),
+                },
+              ],
+              totalCount: 1,
+              page: 1,
+              limit: 15,
+            },
+          }),
+        });
+      }
+
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, data: {} }),
+      });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/settings/integrations/mcp');
+
+    await expect(page.getByRole('heading', { name: 'AI & MCP Access Controls' })).toBeVisible();
+    await expect(page.getByText('Claude Desktop').first()).toBeVisible();
+
+    // High-risk Invite members must have Always Allow disabled
+    const inviteGroup = page.getByRole('group', { name: 'Invite members permission' });
+    await expect(inviteGroup.getByRole('button', { name: 'Always Allow' })).toBeDisabled();
+
+    // Switch to Planner Mode and restrict to selected trip
+    await page.getByRole('button', { name: /Planner Mode/i }).click();
+    await page.getByRole('button', { name: /Only selected trips/i }).click();
+    await page.getByText('Goa Weekend').click();
+
+    await page.getByRole('button', { name: 'Save Permissions' }).click();
+
+    // Confirmation modal opens because Always Allow was added
+    await expect(page.getByText('Confirm Expanded AI Access')).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm Expanded Access' }).click();
+
+    await expect.poll(() => putBodyReceived?.confirmExpansion).toBe(true);
+    expect(putBodyReceived.selectedTripIds).toEqual(['trip_goa_1']);
+
+    // Mobile viewport overflow check + audit log visibility on clean mobile load
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/settings/integrations/mcp');
+    await expect(page.getByRole('heading', { name: 'AI & MCP Access Controls' })).toBeVisible();
+    const overflowInfo = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflowInfo.scrollWidth).toBeLessThanOrEqual(overflowInfo.innerWidth + 2);
+    await expect(page.getByText('mcp_test_corr_1').first()).toBeVisible();
+
+    // Revoke client via confirmation dialog
+    await page.getByRole('button', { name: 'Disconnect Client' }).click();
+    await page.getByRole('button', { name: 'Disconnect Client' }).last().click();
+    await expect.poll(() => revokeCalled).toBe(true);
+  });
+});

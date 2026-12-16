@@ -98,6 +98,7 @@ const TRAVELER_SECTIONS: NavSection[] = [
       { id: 'insights', label: 'Insights', icon: 'sparkles', route: '/insights', tag: 'pro' },
       { id: 'appearance', label: 'Appearance', icon: 'palette', route: '/appearance' },
       { id: 'plans', label: 'Plans & Billing', icon: 'tag', route: '/plans' },
+      { id: 'mcp-access', label: 'AI & MCP Access', icon: 'sparkles', route: '/settings/integrations/mcp' },
       { id: 'privacy', label: 'Privacy & Security', icon: 'lock', route: '/privacy' },
     ],
   },
