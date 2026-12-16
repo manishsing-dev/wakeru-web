@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'https://wakeru.onrender.com/api/v1';
 
-test('Backend Health & Reachability - Verifies live backend responds with standard envelope', async () => {
-  try {
+const RUN_LIVE_INTEGRATION = process.env.RUN_LIVE_INTEGRATION === 'true';
+
+test(
+  'Backend Health & Reachability - Verifies live backend responds with standard envelope',
+  { skip: !RUN_LIVE_INTEGRATION },
+  async () => {
     const res = await fetch(`${BACKEND_URL}/auth/me`, {
       method: 'GET',
       headers: {
@@ -18,17 +22,13 @@ test('Backend Health & Reachability - Verifies live backend responds with standa
     const json = await res.json();
     assert.strictEqual(json.success, false, 'Should have success: false envelope');
     assert.ok(json.error, 'Should contain error object');
-  } catch (err: unknown) {
-    if ((err as Error).name === 'TimeoutError') {
-      console.warn('Backend server cold start timeout (expected on free Render tier). Skipping test.');
-    } else {
-      throw err;
-    }
-  }
-});
+  },
+);
 
-test('Backend Health & Reachability - Verifies protected trips endpoint requires authentication', async () => {
-  try {
+test(
+  'Backend Health & Reachability - Verifies protected trips endpoint requires authentication',
+  { skip: !RUN_LIVE_INTEGRATION },
+  async () => {
     const res = await fetch(`${BACKEND_URL}/trips`, {
       method: 'GET',
       headers: {
@@ -41,11 +41,5 @@ test('Backend Health & Reachability - Verifies protected trips endpoint requires
     const json = await res.json();
     assert.strictEqual(json.success, false);
     assert.ok(json.error);
-  } catch (err: unknown) {
-    if ((err as Error).name === 'TimeoutError') {
-      console.warn('Backend server cold start timeout. Skipping test.');
-    } else {
-      throw err;
-    }
-  }
-});
+  },
+);

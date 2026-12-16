@@ -29,6 +29,7 @@ const ACTION_TITLES: Record<string, string> = {
   create_trip: 'Approve Trip Creation',
   add_stop: 'Approve Adding Destination Stop',
   add_itinerary_activity: 'Approve Adding Itinerary Activity',
+  add_itinerary_activities: 'Approve Adding Itinerary Activities',
   send_invite: 'Approve Sending Member Invitations',
 };
 
@@ -221,6 +222,21 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
                       {String(stop.countryName || stop.country || 'Unspecified')}{' '}
                       {stop.country ? <code>({String(stop.country)})</code> : null} ·{' '}
                       {String(stop.currency || 'INR')}
+                      {stop.currentExchangeRate !== undefined && stop.currentExchangeRate !== null
+                        ? ` (FX ${String(stop.currentExchangeRate)})`
+                        : ''}
+                      {stop.budget !== undefined && stop.budget !== null
+                        ? ` · Budget ${String(stop.budget)}`
+                        : ''}
+                      {stop.startDate || stop.endDate ? (
+                        <span className="block opacity-80">
+                          Dates: {stop.startDate ? String(stop.startDate).slice(0, 10) : '—'} to{' '}
+                          {stop.endDate ? String(stop.endDate).slice(0, 10) : '—'}
+                        </span>
+                      ) : null}
+                      {stop.notes ? (
+                        <span className="block opacity-80">Notes: {String(stop.notes)}</span>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -299,7 +315,11 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
                   ? 'Approved! Return to your AI assistant to complete execution.'
                   : record.status === 'executed'
                     ? 'This approved action has already been executed safely.'
-                    : 'This approval request is no longer pending.'}
+                    : record.status === 'partial_failed'
+                      ? 'This action partially completed and needs recovery inspection. Check the saved trip before retrying.'
+                      : record.status === 'cancelled'
+                        ? 'This approval was cancelled because its OAuth grant was revoked.'
+                        : 'This approval request is no longer pending.'}
               </p>
             )}
           </form>

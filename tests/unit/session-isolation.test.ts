@@ -52,6 +52,7 @@ test('clearClientSessionData wipes user-scoped localStorage, sessionStorage, and
     'wakeru:voucher_bookings_v1': '{"b1":{}}',
     'wakeru:vouchers_v1': '{"v1":{}}',
     wakeru_saved_venues_v1: '["v1"]',
+    wakeru_saved_venues: '["v_legacy"]',
     wakeru_wishlist_ids_v1: '["v1"]',
     wakeru_last_active_mode: 'vendor',
     dismiss_onboarding: 'true',
@@ -84,6 +85,7 @@ test('clearClientSessionData wipes user-scoped localStorage, sessionStorage, and
   assert.equal(localMock.getItem('wakeru:voucher_bookings_v1'), null);
   assert.equal(localMock.getItem('wakeru:vouchers_v1'), null);
   assert.equal(localMock.getItem('wakeru_saved_venues_v1'), null);
+  assert.equal(localMock.getItem('wakeru_saved_venues'), null);
   assert.equal(localMock.getItem('wakeru_wishlist_ids_v1'), null);
   assert.equal(localMock.getItem('wakeru_last_active_mode'), null);
   assert.equal(localMock.getItem('dismiss_onboarding'), null);

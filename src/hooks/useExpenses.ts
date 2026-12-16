@@ -29,10 +29,17 @@ export function useStopExpenses(
   stopId: string,
   filters?: ExpensesQueryParams,
 ) {
+  const normalizedFilters: ExpensesQueryParams = {
+    limit: 50,
+    ...filters,
+  };
   return useQuery({
-    queryKey: queryKeys.expenses.byStop(stopId, filters),
+    queryKey: queryKeys.expenses.byStop(stopId, normalizedFilters),
     queryFn: async () => {
-      const response = await expensesApi.getStopExpenses(stopId, filters);
+      const response = await expensesApi.getStopExpenses(
+        stopId,
+        normalizedFilters,
+      );
       return response.data;
     },
     enabled: Boolean(stopId),

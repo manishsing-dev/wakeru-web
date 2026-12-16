@@ -22,7 +22,7 @@ import type {
   VendorOrganizationPortfolio,
 } from '@/types/local.types';
 
-const SAVED_VENUES_KEY = 'wakeru_saved_venues';
+const SAVED_VENUES_KEY = 'wakeru_saved_venues_v1';
 
 function unwrap<T>(res: { data?: T } | T): T {
   if (res && typeof res === 'object' && 'data' in res && res.data !== undefined) {

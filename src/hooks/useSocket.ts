@@ -58,11 +58,15 @@ export function useSocket() {
     void _tripId;
   }, []);
 
-  const isConnected = isAuthenticated;
+  // BFF keeps JWTs HttpOnly, so live updates run via visibility-aware React Query polling
+  // rather than a direct client Socket.IO handshake.
+  const isPolling = isInitialized && isAuthenticated;
 
   return {
     socket: null,
-    isConnected,
+    isConnected: false,
+    isPolling,
+    transport: 'polling' as const,
     joinTrip,
     leaveTrip,
   };

@@ -2,6 +2,7 @@ const USER_LOCAL_STORAGE_KEYS = [
   'wakeru:voucher_bookings_v1',
   'wakeru:vouchers_v1',
   'wakeru_saved_venues_v1',
+  'wakeru_saved_venues',
   'wakeru_wishlist_ids_v1',
   'wakeru_last_active_mode',
   'dismiss_onboarding',
