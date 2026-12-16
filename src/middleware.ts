@@ -37,6 +37,7 @@ const PROTECTED_PREFIXES = [
   '/vendor',
   '/admin',
   '/oauth/authorize',
+  '/mcp/approvals',
 ];
 
 function hasSessionCookie(request: NextRequest): boolean {

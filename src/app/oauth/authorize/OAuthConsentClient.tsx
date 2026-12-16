@@ -45,12 +45,14 @@ const SCOPE_LABELS: Record<string, { title: string; detail: string }> = {
       'List trips you belong to, inspect stop currencies/dates, view day-by-day itineraries, and preview un-saved trip drafts.',
   },
   'trips:write': {
-    title: 'Create & edit trips, stops & activities',
-    detail: 'Currently disabled in this staging environment.',
+    title: 'Create trips, stops & activities (with per-action approval)',
+    detail:
+      'Prepare trip, stop, and itinerary saves that only execute after you approve each exact preview.',
   },
   'trips:invite': {
-    title: 'Send trip member invitations',
-    detail: 'Currently disabled in this staging environment.',
+    title: 'Prepare & send member-only trip invitations (with per-action approval)',
+    detail:
+      'Preview trip member invitations and dispatch them only after you approve the recipient list.',
   },
 };
 
@@ -369,10 +371,24 @@ export function OAuthConsentClient() {
                   color: 'var(--token-semantic-colors-text-secondary)',
                 }}
               >
-                Read-only &amp; draft mode: writing trips/stops/activities and
-                sending invitations are currently disabled on this staging server.
+                {!context.writesEnabled && !context.invitesEnabled
+                  ? 'Read-only & draft mode: writing trips/stops/activities and sending invitations are currently disabled on this server.'
+                  : !context.writesEnabled
+                    ? 'Trip write tools are currently disabled on this server.'
+                    : 'Direct trip invitation tools are currently disabled on this server.'}
               </p>
-            ) : null}
+            ) : (
+              <p
+                className="rounded-xl border px-3 py-2 text-xs"
+                style={{
+                  borderColor: 'var(--token-semantic-colors-border-subtle)',
+                  backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+                  color: 'var(--token-semantic-colors-text-secondary)',
+                }}
+              >
+                Write and invitation tools require your separate confirmation for each action before saving or notifying anyone.
+              </p>
+            )}
 
             <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
               <Button
