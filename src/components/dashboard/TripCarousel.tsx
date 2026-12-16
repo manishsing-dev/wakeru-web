@@ -3,14 +3,12 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { DashboardTripPreview } from '@/api/dashboard';
 import type { ITrip } from '@/types/trip.types';
-import { formatCurrency, formatDateRange } from '@/lib/formatters';
-import { getTripCoverImage, GUARANTEED_FALLBACK_COVER } from '@/lib/tripImage';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { Skeleton } from '@/design-system/components/Feedback';
-import { AvatarGroup } from '@/design-system/components/Primitives';
+import { TripCard } from '@/design-system/components/TripCard';
 import { Typography } from '@/design-system/components/Typography';
 
 export interface TripCarouselProps {
@@ -25,14 +23,6 @@ export interface TripCarouselProps {
   onCreateTrip: () => void;
   onSeeAll: () => void;
 }
-
-const IMAGE_CHIP_STYLE: React.CSSProperties = {
-  borderRadius: 'var(--token-semantic-radii-pill)',
-  borderColor: 'color-mix(in oklab, var(--token-semantic-colors-interaction-on-primary) 28%, transparent)',
-  backgroundColor: 'var(--token-component-colors-modal-backdrop)',
-  color: 'var(--token-semantic-colors-interaction-on-primary)',
-  fontSize: 'var(--token-semantic-typography-overline-size)',
-};
 
 export function TripCarousel({
   trips,
@@ -49,6 +39,7 @@ export function TripCarousel({
   const headingId = useId();
   const trackRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const programmaticScroll = useRef<number | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
 
   const count = trips.length;
@@ -65,8 +56,10 @@ export function TripCarousel({
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    const left = Math.max(0, Math.min(target.offsetLeft - container.offsetLeft, container.scrollWidth - container.clientWidth));
+    programmaticScroll.current = Math.abs(container.scrollLeft - left) > 1 ? left : null;
     container.scrollTo({
-      left: target.offsetLeft - container.offsetLeft,
+      left,
       behavior: prefersReduced ? 'auto' : 'smooth',
     });
     setActiveIndex(index);
@@ -81,6 +74,10 @@ export function TripCarousel({
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
         const scrollLeft = container.scrollLeft;
+        if (programmaticScroll.current !== null) {
+          if (Math.abs(scrollLeft - programmaticScroll.current) <= 2) programmaticScroll.current = null;
+          return;
+        }
         let closestIdx = 0;
         let minDistance = Infinity;
         for (let i = 0; i < count; i += 1) {
@@ -259,8 +256,10 @@ export function TripCarousel({
             aria-roledescription={hasMultiple ? 'carousel' : undefined}
             aria-label={hasMultiple ? 'Trips carousel' : undefined}
             tabIndex={hasMultiple ? 0 : undefined}
+            onPointerDown={() => { programmaticScroll.current = null; }}
+            onWheel={() => { programmaticScroll.current = null; }}
             onKeyDown={(e) => {
-              if (!hasMultiple) return;
+              if (!hasMultiple || e.target !== e.currentTarget) return;
               if (e.key === 'ArrowRight') {
                 e.preventDefault();
                 scrollToIndex(Math.min(count - 1, clampedActiveIndex + 1));
@@ -281,11 +280,6 @@ export function TripCarousel({
           >
             {trips.map((trip, index) => {
               const id = trip.tripId || trip._id || trip.id;
-              const coverUrl = getTripCoverImage(trip);
-              const dateRange = formatDateRange(trip.startDate, trip.endDate);
-              const avatars = (trip.memberPreviews || [])
-                .map((m) => m.photoURL || m.avatar || '')
-                .filter(Boolean);
               const isEnded =
                 !isActiveList ||
                 (typeof trip.daysLeft === 'number' && trip.daysLeft < 0);
@@ -294,7 +288,7 @@ export function TripCarousel({
                 : trip.daysLeft === 0
                   ? 'Last day'
                   : 'Active';
-              const memberSummary = `${trip.memberCount || 1} traveler${(trip.memberCount || 1) === 1 ? '' : 's'}`;
+
 
               return (
                 <div
@@ -304,163 +298,18 @@ export function TripCarousel({
                   }}
                   className={
                     hasMultiple
-                      ? 'w-[86%] shrink-0 snap-start sm:w-[70%] md:w-[60%] lg:w-[49%] xl:w-[46%]'
-                      : 'w-full'
+                      ? 'w-[86%] min-w-0 max-w-[390px] shrink-0 snap-start sm:w-[350px] lg:w-[365px]'
+                      : 'w-full max-w-[420px]'
                   }
                 >
-                  <Card
-                    variant="outlined"
-                    padding="none"
-                    className="group flex h-full flex-col overflow-hidden transition-colors"
-                    style={{
-                      borderColor:
-                        index === clampedActiveIndex && hasMultiple
-                          ? 'var(--token-semantic-colors-interaction-primary-default)'
-                          : 'var(--token-semantic-colors-border-default)',
-                    }}
-                  >
-                    {/* Clickable Cover Area (avoids nested interactive buttons) */}
-                    <button
-                      type="button"
-                      disabled={!id}
-                      onClick={() => id && onOpenTrip(id)}
-                      className="relative block h-40 w-full shrink-0 cursor-pointer overflow-hidden text-left sm:h-44"
-                      style={{
-                        background:
-                          'linear-gradient(135deg, color-mix(in oklab, var(--token-semantic-colors-interaction-primary-default) 24%, var(--token-semantic-colors-surface-sunken)) 0%, var(--token-semantic-colors-surface-sunken) 100%)',
-                      }}
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={coverUrl}
-                        alt=""
-                        aria-hidden="true"
-                        onError={(e) => {
-                          const target = e.currentTarget;
-                          if (target.dataset.fallbackApplied === '1') {
-                            target.style.display = 'none';
-                            return;
-                          }
-                          target.dataset.fallbackApplied = '1';
-                          target.src = GUARANTEED_FALLBACK_COVER;
-                        }}
-                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0"
-                        style={{
-                          background:
-                            'linear-gradient(180deg, color-mix(in oklab, var(--token-semantic-colors-text-primary) 52%, transparent) 0%, transparent 44%, color-mix(in oklab, var(--token-semantic-colors-text-primary) 78%, transparent) 100%)',
-                        }}
-                      />
-
-                      <div className="absolute inset-x-3 top-3 flex items-center justify-between gap-2 sm:inset-x-4 sm:top-3.5">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <span
-                            className="max-w-[65%] truncate border px-2.5 py-0.5 font-semibold"
-                            style={IMAGE_CHIP_STYLE}
-                          >
-                            {trip.destination || 'Trip'}
-                          </span>
-                          <span
-                            className="shrink-0 border px-2.5 py-0.5 font-semibold"
-                            style={IMAGE_CHIP_STYLE}
-                          >
-                            {statusLabel}
-                          </span>
-                        </div>
-                        {avatars.length > 0 ? (
-                          <span
-                            className="rounded-full border p-0.5"
-                            style={{
-                              borderColor:
-                                'color-mix(in oklab, var(--token-semantic-colors-interaction-on-primary) 30%, transparent)',
-                              backgroundColor: 'var(--token-component-colors-modal-backdrop)',
-                            }}
-                          >
-                            <AvatarGroup urls={avatars} max={3} size="xs" />
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <div className="absolute inset-x-3 bottom-3 sm:inset-x-4 sm:bottom-3.5">
-                        <Typography
-                          variant="h3"
-                          weight="bold"
-                          color="textInverse"
-                          truncate
-                        >
-                          {trip.title}
-                        </Typography>
-                        <div
-                          className="mt-1 flex items-center gap-1.5"
-                          style={{ color: 'var(--token-semantic-colors-interaction-on-primary)' }}
-                        >
-                          <AppIcon name="users" size={13} />
-                          <Typography variant="caption" color="textInverse" truncate>
-                            {memberSummary}
-                          </Typography>
-                        </div>
-                      </div>
-                    </button>
-
-                    {/* Solid Card Footer */}
-                    <div className="flex flex-1 items-center justify-between gap-3 px-3.5 py-3 sm:px-4">
-                      <button
-                        type="button"
-                        disabled={!id}
-                        onClick={() => id && onOpenTrip(id)}
-                        className="min-w-0 flex-1 cursor-pointer space-y-1 text-left"
-                      >
-                        <div className="flex items-center gap-1.5">
-                          <AppIcon
-                            name="calendar"
-                            size={13}
-                            color="var(--token-semantic-colors-text-tertiary)"
-                            className="shrink-0"
-                          />
-                          <Typography variant="caption" color="textSecondary" truncate>
-                            {dateRange || 'Flexible dates'}
-                          </Typography>
-                        </div>
-                        <div className="flex items-baseline gap-1.5">
-                          <Typography variant="overline" color="textTertiary">
-                            Spent
-                          </Typography>
-                          <p
-                            className="text-base font-extrabold tracking-tight tabular-nums"
-                            style={{
-                              fontFamily: 'var(--token-semantic-typography-numeric-family)',
-                              fontVariantNumeric:
-                                'var(--token-semantic-typography-currency-variant)',
-                              color: 'var(--token-semantic-colors-text-primary)',
-                            }}
-                          >
-                            {formatCurrency(
-                              trip.totalSpent || 0,
-                              trip.baseCurrency || baseCurrency,
-                            )}
-                          </p>
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={onOpenFinance}
-                        aria-label={`Open finance overview for ${trip.title}`}
-                        title="Open finance overview"
-                        className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors hover:bg-surface-muted"
-                        style={{
-                          borderColor: 'var(--token-semantic-colors-border-default)',
-                          backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-                          color: 'var(--token-semantic-colors-text-link)',
-                        }}
-                      >
-                        <AppIcon name="bar-chart-2" size={16} />
-                      </button>
-                    </div>
-                  </Card>
+                  <TripCard
+                    trip={trip}
+                    selected={index === clampedActiveIndex && hasMultiple}
+                    statusLabel={statusLabel}
+                    fallbackCurrency={baseCurrency}
+                    onOpenTrip={onOpenTrip}
+                    onOpenFinance={onOpenFinance}
+                  />
                 </div>
               );
             })}
