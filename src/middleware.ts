@@ -36,6 +36,7 @@ const PROTECTED_PREFIXES = [
   '/tabs',
   '/vendor',
   '/admin',
+  '/oauth/authorize',
 ];
 
 function hasSessionCookie(request: NextRequest): boolean {
