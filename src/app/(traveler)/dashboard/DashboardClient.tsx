@@ -7,9 +7,10 @@ import { formatCurrency } from '@/lib/formatters';
 import { SimpleBarChart } from '@/components/charts/Charts';
 import {
   ExploreSkylineArtwork,
-  HeroHorizonBackdrop,
 } from '@/components/dashboard/DashboardArtwork';
-import { BackgroundPattern } from '@/components/background-patterns';
+import { ThemeBackdrop } from '@/components/theming/ThemeBackdrop';
+import { useDashboardSeasonalTheme } from '@/hooks/useSeasonalThemes';
+import { useThemeStore } from '@/stores/theme.store';
 import { JoinedTripBanner } from '@/components/dashboard/JoinedTripBanner';
 import { MoneyOverviewWidget } from '@/components/dashboard/MoneyOverviewWidget';
 import { NewUserDashboard } from '@/components/dashboard/NewUserDashboard';
@@ -125,6 +126,19 @@ export function DashboardClient() {
     'Traveler';
 
   const journey = useUserJourneyState();
+  const isDarkSurface = useThemeStore((s) => s.isDark);
+  const backgroundType = useThemeStore((s) => s.backgroundType);
+  const backgroundColor = useThemeStore((s) => s.backgroundColor);
+  const backgroundImage = useThemeStore((s) => s.backgroundImage);
+  const backgroundVideo = useThemeStore((s) => s.backgroundVideo);
+  const seasonalThemesEnabled = useThemeStore((s) => s.seasonalThemesEnabled);
+  const hasExplicitUserWallpaper =
+    (backgroundType === 'image' && Boolean(backgroundImage)) ||
+    (backgroundType === 'video' && Boolean(backgroundVideo)) ||
+    (backgroundType === 'color' && Boolean(backgroundColor));
+  const { data: dashboardSeasonalTheme } = useDashboardSeasonalTheme(
+    !hasExplicitUserWallpaper && seasonalThemesEnabled,
+  );
   const greeting = isHydrated ? getGreeting() : { text: 'Welcome back' };
   const balancesQuery = useDashboardBalances();
   const tripsQuery = useDashboardTrips();
@@ -319,11 +333,13 @@ export function DashboardClient() {
           boxShadow: 'var(--token-semantic-shadows-card)',
         }}
       >
-        <HeroHorizonBackdrop fadeTo="raised" />
-        <BackgroundPattern
-          variant="hero"
-          density="minimal"
-          className="absolute inset-0 z-0"
+        <ThemeBackdrop
+          surface="dashboard"
+          theme={dashboardSeasonalTheme}
+          userWallpaperActive={hasExplicitUserWallpaper}
+          seasonalDisabled={!seasonalThemesEnabled}
+          fadeTo="raised"
+          isDarkSurface={isDarkSurface}
         />
 
         <div className="relative z-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">

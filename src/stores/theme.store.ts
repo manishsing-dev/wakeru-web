@@ -244,6 +244,7 @@ export interface BackendAppearancePayload {
   backgroundBlur?: number;
   backgroundImagePosition?: ImagePosition;
   backgroundPattern?: Partial<BackgroundPatternPreferences> | null;
+  seasonalThemesEnabled?: boolean;
 }
 
 export interface ThemeStore {
@@ -262,6 +263,7 @@ export interface ThemeStore {
   backgroundPattern: BackgroundPatternPreferences;
   backgroundPatternLoaded: boolean;
   backgroundPatternOwnerId: string | null;
+  seasonalThemesEnabled: boolean;
   landingAccent: LandingAccent;
 
   setMode: (mode: ThemeMode) => void;
@@ -283,6 +285,7 @@ export interface ThemeStore {
     pattern: BackgroundPatternPreferences,
     options?: { sync?: boolean; userId?: string | null },
   ) => void;
+  setSeasonalThemesEnabled: (enabled: boolean, options?: { sync?: boolean }) => void;
   resetAccountPatternState: () => void;
   resetToDefaults: () => void;
   rehydrateFromStorage: () => void;
@@ -321,6 +324,7 @@ const syncWithBackend = (state: ThemeStore) => {
           backgroundBlur: state.backgroundBlur,
           backgroundImagePosition: state.backgroundImagePosition,
           backgroundPattern: state.backgroundPattern,
+          seasonalThemesEnabled: state.seasonalThemesEnabled,
         },
       })
       .catch(() => {
@@ -401,6 +405,7 @@ function getInitialSnapshot() {
     backgroundPattern: { ...DEFAULT_BACKGROUND_PATTERN },
     backgroundPatternLoaded: false,
     backgroundPatternOwnerId: null as string | null,
+    seasonalThemesEnabled: readStr('wakeru-seasonal-themes-enabled') !== 'false',
     landingAccent,
   };
 }
@@ -581,6 +586,15 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
     }));
     applyPatternToDom(normalized);
     if (options?.sync) {
+      syncWithBackend(get());
+    }
+  },
+
+  setSeasonalThemesEnabled: (enabled, options) => {
+    const normalized = Boolean(enabled);
+    writeStr('wakeru-seasonal-themes-enabled', normalized ? 'true' : 'false');
+    set({ seasonalThemesEnabled: normalized });
+    if (options?.sync !== false) {
       syncWithBackend(get());
     }
   },
@@ -792,6 +806,14 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
         updates.backgroundPattern = normalizedPattern;
         updates.backgroundPatternLoaded = true;
         applyPatternToDom(normalizedPattern);
+        hasUpdates = true;
+      }
+      if (typeof appearance.seasonalThemesEnabled === 'boolean') {
+        updates.seasonalThemesEnabled = appearance.seasonalThemesEnabled;
+        writeStr(
+          'wakeru-seasonal-themes-enabled',
+          appearance.seasonalThemesEnabled ? 'true' : 'false',
+        );
         hasUpdates = true;
       }
     }

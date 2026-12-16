@@ -13,6 +13,8 @@ import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { Switch } from '@/design-system/components/Primitives';
 import { Typography } from '@/design-system/components/Typography';
+import { usersApi } from '@/api/users';
+import { useThemeStore } from '@/stores/theme.store';
 import { showToast } from '@/stores/toast.store';
 
 type FailedAction =
@@ -21,8 +23,12 @@ type FailedAction =
 
 export function BackgroundPatternSettingsSection() {
   const switchId = useId();
+  const seasonalSwitchId = useId();
   const headingId = useId();
   const { enabled, style, isSaving, setEnabled, setStyle } = useBackgroundPattern();
+  const seasonalThemesEnabled = useThemeStore((s) => s.seasonalThemesEnabled);
+  const setSeasonalThemesEnabled = useThemeStore((s) => s.setSeasonalThemesEnabled);
+  const [savingSeasonal, setSavingSeasonal] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [lastFailedAction, setLastFailedAction] = useState<FailedAction | null>(null);
 
@@ -77,6 +83,30 @@ export function BackgroundPatternSettingsSection() {
       void handleToggle(lastFailedAction.nextEnabled);
     } else {
       void handleStyleChange(lastFailedAction.nextStyle);
+    }
+  };
+
+  const handleToggleSeasonal = async (nextEnabled: boolean) => {
+    const prev = seasonalThemesEnabled;
+    setSavingSeasonal(true);
+    setSeasonalThemesEnabled(nextEnabled, { sync: false });
+    try {
+      await usersApi.updatePreferences({
+        appearance: { seasonalThemesEnabled: nextEnabled },
+      });
+      showToast.success(
+        nextEnabled ? 'Seasonal Event Themes Enabled' : 'Seasonal Event Themes Disabled',
+        nextEnabled
+          ? 'Subtle holiday accents appear on your dashboard greeting when you have no personal wallpaper.'
+          : 'Your dashboard greeting now always keeps Wakeru’s clean default look.',
+      );
+    } catch (err: unknown) {
+      setSeasonalThemesEnabled(prev, { sync: false });
+      const msg =
+        err instanceof Error ? err.message : 'Unable to save seasonal decoration preference.';
+      showToast.error('Save Failed', msg);
+    } finally {
+      setSavingSeasonal(false);
     }
   };
 
@@ -333,6 +363,55 @@ export function BackgroundPatternSettingsSection() {
               : 'Enable above to preview pattern accents in your current theme.'}
           </Typography>
         </div>
+      </div>
+
+      {/* Traveler Seasonal Event Opt-Out Switch */}
+      <div
+        className="flex items-center justify-between gap-4 border p-3.5 transition-colors"
+        style={{
+          borderRadius: 'var(--token-semantic-radii-control)',
+          backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+          borderColor: 'var(--token-semantic-colors-border-subtle)',
+        }}
+      >
+        <label htmlFor={seasonalSwitchId} className="min-w-0 flex-1 cursor-pointer space-y-0.5">
+          <span className="flex items-center gap-2">
+            <AppIcon
+              name="sparkles"
+              size={16}
+              color={
+                seasonalThemesEnabled
+                  ? 'var(--token-semantic-colors-interaction-primary-default)'
+                  : 'var(--token-semantic-colors-text-tertiary)'
+              }
+            />
+            <span
+              className="text-sm font-semibold"
+              style={{ color: 'var(--token-semantic-colors-text-primary)' }}
+            >
+              Seasonal Event Decorations
+            </span>
+            <Badge variant={seasonalThemesEnabled ? 'info' : 'neutral'} size="sm">
+              {seasonalThemesEnabled ? 'Allowed' : 'Opted Out'}
+            </Badge>
+          </span>
+          <span
+            className="block text-xs"
+            style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+          >
+            {seasonalThemesEnabled
+              ? 'Display subtle active holiday backdrops on your dashboard greeting (personal wallpapers still win).'
+              : 'Opted out — seasonal dashboard accents are hidden without changing your wallpaper.'}
+          </span>
+        </label>
+
+        <Switch
+          id={seasonalSwitchId}
+          checked={seasonalThemesEnabled}
+          disabled={savingSeasonal}
+          label="Seasonal Event Decorations"
+          onChange={(next) => void handleToggleSeasonal(next)}
+        />
       </div>
     </Card>
   );

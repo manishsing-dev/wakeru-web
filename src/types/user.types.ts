@@ -29,6 +29,7 @@ export interface IUserPreferences {
       enabled: boolean;
       style: BackgroundPatternStyle;
     };
+    seasonalThemesEnabled?: boolean;
   };
 }
 

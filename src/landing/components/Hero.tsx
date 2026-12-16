@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
+import { ThemeBackdrop } from "@/components/theming/ThemeBackdrop";
+import { usePublicLandingSeasonalTheme } from "@/hooks/useSeasonalThemes";
 import { CountUp, MaskLines, Reveal, CardPattern, inr, Avatar, Dot, usePrefersReduced } from "../lib/ui";
 import { IconArrow, IconCheck, IconPin, IconPlane, IconReceipt, IconRoute, IconTicket } from "../lib/icons";
 
@@ -98,6 +99,7 @@ export default function Hero() {
   const [di, setDi] = useState(0);
   const bgRef = useRef<HTMLDivElement>(null);
   const reduced = usePrefersReduced();
+  const { data: seasonalTheme } = usePublicLandingSeasonalTheme();
   const d = DESTS[di];
 
   useEffect(() => {
@@ -138,28 +140,12 @@ export default function Hero() {
           'linear-gradient(135deg, #ffffff 0%, color-mix(in oklab, var(--landing-primary) 9%, #ffffff) 52%, color-mix(in oklab, var(--landing-primary) 16%, #f8fafc) 100%)',
       }}
     >
-      {/* Crisp travel backdrop: smooth radial/angled fade blends white-teal atmosphere into clear scenic photo */}
+      {/* Crisp backdrop: ThemeBackdrop supports both Wakeru default and published seasonal events */}
       <div ref={bgRef} className="pointer-events-none absolute -inset-y-10 inset-x-0 overflow-hidden will-change-transform">
-        <Image src="/image.png" alt="" aria-hidden fill priority sizes="100vw" className="object-cover object-center lg:object-right opacity-95" />
-        <div
-          className="hidden lg:block absolute inset-0"
-          style={{
-            background:
-              'linear-gradient(102deg, #ffffff 0%, color-mix(in oklab, var(--landing-primary) 7%, #ffffff) 26%, rgba(255,255,255,0.82) 45%, rgba(248,250,252,0.44) 64%, rgba(248,250,252,0.16) 82%, transparent 100%)',
-          }}
-        />
-        <div
-          className="lg:hidden absolute inset-0"
-          style={{
-            background:
-              'linear-gradient(180deg, rgba(255,255,255,0.92) 0%, color-mix(in oklab, var(--landing-primary) 8%, rgba(255,255,255,0.85)) 60%, rgba(248,250,252,0.72) 100%)',
-          }}
-        />
-        <div
-          className="absolute inset-x-0 bottom-0 h-28"
-          style={{
-            background: 'linear-gradient(to top, rgba(248,250,252,0.9) 0%, transparent 100%)',
-          }}
+        <ThemeBackdrop
+          surface="landing"
+          theme={seasonalTheme}
+          defaultLandingImageSrc="/image.png"
         />
       </div>
 

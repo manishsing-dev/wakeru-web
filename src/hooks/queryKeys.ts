@@ -237,4 +237,10 @@ export const queryKeys = {
     connectionDetail: (grantId: string) => ['mcp', 'connection', grantId] as const,
     auditLogs: (params?: Record<string, unknown>) => ['mcp', 'auditLogs', params ?? {}] as const,
   },
+  seasonalThemes: {
+    all: ['seasonalThemes'] as const,
+    publicLanding: ['seasonalThemes', 'publicLanding'] as const,
+    dashboard: ['seasonalThemes', 'dashboard'] as const,
+    adminCatalog: ['seasonalThemes', 'adminCatalog'] as const,
+  },
 } as const;
