@@ -209,8 +209,8 @@ export function InvitationsClient({
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="mx-auto w-full max-w-4xl space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"
@@ -260,22 +260,25 @@ export function InvitationsClient({
         </div>
       </div>
 
-      <SegmentedTabs<InviteTab>
-        tabs={[
-          { key: 'received', label: 'Received', count: pendingInvites.length },
-          { key: 'sent', label: 'Sent', count: sentInvitations.length },
-          {
-            key: 'join_requests',
-            label: 'Join Requests',
-            count: adminJoinRequests.length,
-          },
-        ]}
-        activeKey={activeTab}
-        onChange={setActiveTab}
-        size="sm"
-      />
+      <div className="shrink-0">
+        <SegmentedTabs<InviteTab>
+          tabs={[
+            { key: 'received', label: 'Received', count: pendingInvites.length },
+            { key: 'sent', label: 'Sent', count: sentInvitations.length },
+            {
+              key: 'join_requests',
+              label: 'Join Requests',
+              count: adminJoinRequests.length,
+            },
+          ]}
+          activeKey={activeTab}
+          onChange={setActiveTab}
+          size="sm"
+        />
+      </div>
 
-      {activeTab === 'received' ? (
+      <div className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+        {activeTab === 'received' ? (
         isLoading ? (
           <div className="space-y-3">
             <Skeleton height={116} />
@@ -521,6 +524,7 @@ export function InvitationsClient({
           })}
         </div>
       )}
+      </div>
 
       {/* Invitation Detail Modal (API-183) */}
       <Modal

@@ -548,9 +548,9 @@ export function FriendsClient() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="mx-auto w-full max-w-6xl space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">
       {/* Top Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <Typography variant="h2" weight="bold" color="textPrimary" truncate>
             Friends &amp; Companions
@@ -581,7 +581,7 @@ export function FriendsClient() {
       </header>
 
       {/* Compact KPI Summary Strip */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           {
             label: 'Companions',
@@ -668,20 +668,17 @@ export function FriendsClient() {
       </div>
 
       {/* Main 12-Column Workspace */}
-      <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-12">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:min-h-0 lg:flex-1 lg:items-stretch lg:grid-cols-12">
         {/* Left 8 Columns: Tabbed Companions, Requests & Trip Invites */}
         <section
-          className="min-w-0 overflow-hidden border lg:col-span-8"
+          className="glass-panel flex min-w-0 flex-col overflow-hidden lg:col-span-8 lg:h-full"
           style={{
             borderRadius: 'var(--token-semantic-radii-card)',
-            borderColor: 'var(--token-semantic-colors-border-subtle)',
-            backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-            boxShadow: 'var(--token-semantic-shadows-card)',
           }}
         >
           {/* Tab Header */}
           <div
-            className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-5"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-5"
             style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
           >
             <div
@@ -761,7 +758,7 @@ export function FriendsClient() {
             ) : null}
           </div>
 
-          <div className="space-y-4 p-4 sm:p-5">
+          <div className="space-y-4 p-4 sm:p-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
             {/* TAB 1: COMPANIONS */}
             {activeTab === 'friends' ? (
               friendsQuery.isError ? (
@@ -1319,7 +1316,7 @@ export function FriendsClient() {
                 No new suggestions right now. Invite companions anytime using their email.
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2 lg:max-h-[420px] lg:overflow-y-auto lg:pr-1">
                 {visibleSuggestions.map((person) => {
                   const alreadyPending = pendingTargetIds.has(person.userId);
                   const isSendingThis = pendingSuggestionId === person.userId;

@@ -8,6 +8,7 @@ import type { IStop, ITripMember } from '@/types/trip.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
+import { GlassCard } from '@/design-system/components/GlassCard';
 import { SegmentedTabs, type SegmentedTabItem } from '@/design-system/components/SegmentedControl';
 import { TripItineraryTimeline } from './TripItineraryTimeline';
 import { TravelPlanOverviewBar } from './TravelPlanOverviewBar';
@@ -165,94 +166,90 @@ export function TravelPlanWorkspace({
   };
 
   return (
-    <div
-      className="space-y-4 rounded-[24px] border p-3.5 pb-20 sm:p-5 lg:pb-5"
-      style={{
-        borderColor: 'var(--token-semantic-colors-border-subtle)',
-        backgroundColor: 'color-mix(in oklab, #faf8f3 86%, var(--token-semantic-colors-surface-background))',
-      }}
-    >
+    <div className="space-y-4 pb-20 lg:pb-5">
       {/* Compact Planner Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <nav
-            aria-label="Planner breadcrumb"
-            className="flex flex-wrap items-center gap-1.5 text-xs"
-            style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
-          >
-            <Link href="/trips" className="hover:underline">
-              Trips
-            </Link>
-            <span>/</span>
-            <span className="truncate font-medium" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-              {tripTitle}
-            </span>
-            <span>/</span>
-            <span className="font-semibold" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
-              Planner
-            </span>
-          </nav>
-
-          <h1
-            className="truncate text-2xl font-extrabold tracking-tight sm:text-3xl"
-            style={{ color: 'var(--token-semantic-colors-text-primary)' }}
-          >
-            {tripTitle}
-          </h1>
-
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <AppIcon name="calendar" size={13} />
-              {formatDateRange(tripStartDate, tripEndDate || tripStartDate)} · {activeMembersCount}{' '}
-              {activeMembersCount === 1 ? 'traveller' : 'travellers'}
-            </span>
-            <button
-              type="button"
-              onClick={() => setDetailsOpen((o) => !o)}
-              className="inline-flex cursor-pointer items-center gap-1 font-semibold hover:underline"
-              style={{ color: 'var(--token-semantic-colors-interaction-primary-default)' }}
+      <GlassCard variant="medium" padding="md" className="rounded-2xl">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <nav
+              aria-label="Planner breadcrumb"
+              className="flex flex-wrap items-center gap-1.5 text-xs"
+              style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
             >
-              <AppIcon name={detailsOpen ? 'chevron-up' : 'chevron-down'} size={13} />
-              <span>{detailsOpen ? 'Hide trip details' : 'Trip details & budget'}</span>
-            </button>
+              <Link href="/trips" className="hover:underline">
+                Trips
+              </Link>
+              <span>/</span>
+              <span className="truncate font-medium" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                {tripTitle}
+              </span>
+              <span>/</span>
+              <span className="font-semibold" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
+                Planner
+              </span>
+            </nav>
+
+            <h1
+              className="truncate text-2xl font-extrabold tracking-tight sm:text-3xl"
+              style={{ color: 'var(--token-semantic-colors-text-primary)' }}
+            >
+              {tripTitle}
+            </h1>
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                <AppIcon name="calendar" size={13} />
+                {formatDateRange(tripStartDate, tripEndDate || tripStartDate)} · {activeMembersCount}{' '}
+                {activeMembersCount === 1 ? 'traveller' : 'travellers'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setDetailsOpen((o) => !o)}
+                className="inline-flex cursor-pointer items-center gap-1 font-semibold hover:underline"
+                style={{ color: 'var(--token-semantic-colors-interaction-primary-default)' }}
+              >
+                <AppIcon name={detailsOpen ? 'chevron-up' : 'chevron-down'} size={13} />
+                <span>{detailsOpen ? 'Hide trip details' : 'Trip details & budget'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            {onOpenMoreTools ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onOpenMoreTools}
+                leftIcon={<AppIcon name="more-horizontal" size={15} />}
+              >
+                More
+              </Button>
+            ) : null}
+
+            {canEdit ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handlePrimaryPlannerAction}
+                leftIcon={<AppIcon name="plus" size={15} />}
+                className="hidden sm:inline-flex"
+              >
+                Add activity
+              </Button>
+            ) : directionsUrl ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handlePrimaryPlannerAction}
+                leftIcon={<AppIcon name="map-pin" size={15} />}
+                className="hidden sm:inline-flex"
+              >
+                Open directions
+              </Button>
+            ) : null}
           </div>
         </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          {onOpenMoreTools ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onOpenMoreTools}
-              leftIcon={<AppIcon name="more-horizontal" size={15} />}
-            >
-              More
-            </Button>
-          ) : null}
-
-          {canEdit ? (
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handlePrimaryPlannerAction}
-              leftIcon={<AppIcon name="plus" size={15} />}
-              className="hidden sm:inline-flex"
-            >
-              Add activity
-            </Button>
-          ) : directionsUrl ? (
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handlePrimaryPlannerAction}
-              leftIcon={<AppIcon name="map-pin" size={15} />}
-              className="hidden sm:inline-flex"
-            >
-              Open directions
-            </Button>
-          ) : null}
-        </div>
-      </div>
+      </GlassCard>
 
       {/* Collapsible Trip Details & Plan Budget Disclosure */}
       {detailsOpen ? (
@@ -310,13 +307,7 @@ export function TravelPlanWorkspace({
             {(missingCategories.length > 0 ||
               tasksDueToday.length > 0 ||
               unownedTasks.length > 0) ? (
-              <div
-                className="space-y-2.5 rounded-2xl border p-4"
-                style={{
-                  borderColor: 'var(--token-semantic-colors-border-subtle)',
-                  backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-                }}
-              >
+              <GlassCard variant="medium" padding="md" className="space-y-2.5 rounded-2xl">
                 <div className="flex items-center justify-between gap-2">
                   <p
                     className="text-sm font-bold"
@@ -331,7 +322,7 @@ export function TravelPlanWorkspace({
                   />
                 </div>
 
-                <div className="space-y-1.5 text-xs">
+                <div className="max-h-[220px] space-y-1.5 overflow-y-auto pr-1 text-xs">
                   {missingCategories.length > 0 ? (
                     <button
                       type="button"
@@ -374,18 +365,12 @@ export function TravelPlanWorkspace({
                     </div>
                   ))}
                 </div>
-              </div>
+              </GlassCard>
             ) : null}
 
             {/* Upcoming Booking Card (only if not already shown inside active timeline day) */}
             {nextUnlinkedStay ? (
-              <div
-                className="space-y-2 rounded-2xl border p-4"
-                style={{
-                  borderColor: 'var(--token-semantic-colors-border-subtle)',
-                  backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-                }}
-              >
+              <GlassCard variant="medium" padding="md" className="space-y-2 rounded-2xl">
                 <div className="flex items-center justify-between gap-2">
                   <p
                     className="text-sm font-bold"
@@ -424,15 +409,9 @@ export function TravelPlanWorkspace({
                     </p>
                   </div>
                 </div>
-              </div>
+              </GlassCard>
             ) : nextUnlinkedFlight ? (
-              <div
-                className="space-y-2 rounded-2xl border p-4"
-                style={{
-                  borderColor: 'var(--token-semantic-colors-border-subtle)',
-                  backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-                }}
-              >
+              <GlassCard variant="medium" padding="md" className="space-y-2 rounded-2xl">
                 <p
                   className="text-sm font-bold"
                   style={{ color: 'var(--token-semantic-colors-text-primary)' }}
@@ -459,7 +438,7 @@ export function TravelPlanWorkspace({
                     </p>
                   </div>
                 </div>
-              </div>
+              </GlassCard>
             ) : null}
           </div>
         </div>
@@ -493,10 +472,8 @@ export function TravelPlanWorkspace({
       {/* Mobile Sticky Thumb-Reach Primary Action */}
       {(canEdit || directionsUrl) ? (
         <div
-          className="fixed inset-x-0 bottom-0 z-30 border-t px-4 py-2.5 sm:hidden"
+          className="glass-panel-prominent fixed inset-x-0 bottom-0 z-30 border-t px-4 py-2.5 sm:hidden"
           style={{
-            borderColor: 'var(--token-semantic-colors-border-subtle)',
-            backgroundColor: 'color-mix(in oklab, var(--token-semantic-colors-surface-raised) 95%, transparent)',
             paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom, 0px))',
           }}
         >

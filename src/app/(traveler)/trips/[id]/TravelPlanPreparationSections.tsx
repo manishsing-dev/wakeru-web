@@ -330,7 +330,7 @@ export function TravelPlanChecklistPanel({
         </form>
       ) : null}
 
-      <div className="space-y-2">
+      <div className="max-h-[300px] space-y-2 overflow-y-auto pr-1">
         {checklist.length === 0 ? (
           <p
             className="rounded-xl border border-dashed px-3 py-4 text-center text-xs"
@@ -351,8 +351,11 @@ export function TravelPlanChecklistPanel({
             return (
               <div
                 key={cid || `${entry.item}-${idx}`}
-                className="flex items-center justify-between gap-2 rounded-xl border p-2.5"
-                style={{ borderColor: 'var(--token-semantic-colors-border-default)' }}
+                className="flex items-center justify-between gap-2 rounded-xl border p-2.5 backdrop-blur-sm"
+                style={{
+                  borderColor: 'var(--token-semantic-colors-border-default)',
+                  backgroundColor: 'color-mix(in oklab, var(--token-semantic-colors-surface-background) 56%, transparent)',
+                }}
               >
                 <button
                   type="button"
@@ -744,7 +747,7 @@ export function TravelPlanPackingAndDocs({
               : 'No personal packing items here yet. Generate a starter list or add an item.'}
           </p>
         ) : (
-          <div className="space-y-3">
+          <div className="max-h-[380px] space-y-3 overflow-y-auto pr-1">
             {packingCategories.map((cat) => {
               const categoryId = cat._id || '';
               return (
@@ -892,7 +895,7 @@ export function TravelPlanPackingAndDocs({
             No travel documents tracked yet.
           </p>
         ) : (
-          <div className="space-y-2.5">
+          <div className="max-h-[380px] space-y-2.5 overflow-y-auto pr-1">
             {docs.map((doc, idx) => {
               const docNumber = doc.documentNumber || doc.number;
               return (
@@ -1293,7 +1296,7 @@ export function TravelPlanContactsPanel({
           No contacts with phone numbers or addresses saved yet.
         </p>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="grid max-h-[380px] grid-cols-1 gap-3 overflow-y-auto pr-1 md:grid-cols-2">
           {savedContacts.map((contact, idx) => {
             const cid = contact._id || contact.id || '';
             const cType = contact.type || 'emergency';
@@ -1307,10 +1310,10 @@ export function TravelPlanContactsPanel({
             return (
               <article
                 key={cid || `${contact.name}-${idx}`}
-                className="space-y-2 rounded-2xl border p-3.5"
+                className="space-y-2 rounded-2xl border p-3.5 backdrop-blur-sm"
                 style={{
                   borderColor: 'var(--token-semantic-colors-border-subtle)',
-                  backgroundColor: 'var(--token-semantic-colors-surface-background)',
+                  backgroundColor: 'color-mix(in oklab, var(--token-semantic-colors-surface-background) 60%, transparent)',
                 }}
               >
                 <div className="flex items-start justify-between gap-2">

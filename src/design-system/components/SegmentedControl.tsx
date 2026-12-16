@@ -107,7 +107,7 @@ function TabRail<K extends string>({
       ref={listRef}
       role="tablist"
       aria-label={ariaLabel}
-      className={`flex max-w-full items-center overflow-x-auto border scrollbar-none ${compact ? 'segmented-tabs-compact gap-0.5 p-0.5' : isNeutral ? 'gap-1 p-1' : 'gap-1 p-1.5'} ${isNeutral ? 'rounded-full' : 'rounded-2xl'} ${stretch ? 'w-full' : 'w-fit'} ${className}`}
+      className={`flex max-w-full items-center overflow-x-auto border backdrop-blur-md scrollbar-none ${compact ? 'segmented-tabs-compact gap-0.5 p-0.5' : isNeutral ? 'gap-1 p-1' : 'gap-1 p-1.5'} ${isNeutral ? 'rounded-full' : 'rounded-2xl'} ${stretch ? 'w-full' : 'w-fit'} ${className}`}
       style={{
         borderColor: isNeutral
           ? 'var(--token-semantic-colors-border-default)'
@@ -115,10 +115,10 @@ function TabRail<K extends string>({
             ? `color-mix(in srgb, ${activeTabAccent} 24%, var(--token-semantic-colors-border-subtle))`
             : 'var(--token-semantic-colors-border-subtle)',
         background: isNeutral
-          ? 'var(--token-semantic-colors-surface-background)'
+          ? 'color-mix(in oklab, var(--token-semantic-colors-surface-background) 74%, transparent)'
           : activeTabAccent
-            ? `color-mix(in srgb, ${activeTabAccent} 4%, var(--token-semantic-colors-surface-sunken))`
-            : 'var(--token-semantic-colors-surface-sunken)',
+            ? `color-mix(in srgb, ${activeTabAccent} 4%, color-mix(in oklab, var(--token-semantic-colors-surface-sunken) 72%, transparent))`
+            : 'color-mix(in oklab, var(--token-semantic-colors-surface-sunken) 72%, transparent)',
         boxShadow: isNeutral
           ? 'var(--token-semantic-shadows-card)'
           : activeTabAccent

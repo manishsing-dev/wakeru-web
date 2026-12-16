@@ -39,3 +39,44 @@ test('GlassCard and TripOverviewDashboard apply frosted glass translucency over 
   assert.match(glassCard, /hasWallpaperBackdrop\s*=\s*backgroundType === 'image' \|\| backgroundType === 'video'/);
   assert.match(overview, /<GlassCard[\s\S]*?aria-label="Trip spending overview"/);
 });
+
+test('Planner renders over transparent layout with GlassCard panels and bounded scroll containers', () => {
+  const workspace = fs.readFileSync(
+    path.join(process.cwd(), 'src/app/(traveler)/trips/[id]/TravelPlanWorkspace.tsx'),
+    'utf8',
+  );
+  const timeline = fs.readFileSync(
+    path.join(process.cwd(), 'src/app/(traveler)/trips/[id]/TripItineraryTimeline.tsx'),
+    'utf8',
+  );
+  const prep = fs.readFileSync(
+    path.join(process.cwd(), 'src/app/(traveler)/trips/[id]/TravelPlanPreparationSections.tsx'),
+    'utf8',
+  );
+
+  assert.ok(!workspace.includes('#faf8f3'));
+  assert.match(workspace, /<GlassCard/);
+  assert.match(timeline, /max-h-\[400px\][\s\S]*?overflow-y-auto/);
+  assert.match(prep, /max-h-\[300px\][\s\S]*?overflow-y-auto/);
+});
+
+test('Notifications and list pages lock page height on desktop and scroll only the list container', () => {
+  const notifications = fs.readFileSync(
+    path.join(process.cwd(), 'src/app/(traveler)/notifications/NotificationsClient.tsx'),
+    'utf8',
+  );
+  const settlements = fs.readFileSync(
+    path.join(process.cwd(), 'src/app/(traveler)/settlements/SettlementsListClient.tsx'),
+    'utf8',
+  );
+  const friends = fs.readFileSync(
+    path.join(process.cwd(), 'src/app/(traveler)/friends/FriendsClient.tsx'),
+    'utf8',
+  );
+
+  for (const src of [notifications, settlements, friends]) {
+    assert.match(src, /lg:h-\[calc\(100dvh-7\.5rem\)\][\s\S]*?lg:overflow-hidden/);
+    assert.match(src, /lg:overflow-y-auto/);
+  }
+  assert.match(notifications, /<GlassCard[\s\S]*?pattern="header"/);
+});

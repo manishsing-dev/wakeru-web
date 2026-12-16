@@ -14,7 +14,7 @@ import type { IBudgetOverview, ITravelPlan } from '@/types/travelPlan.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
-import { Card } from '@/design-system/components/Card';
+import { GlassCard } from '@/design-system/components/GlassCard';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
@@ -254,8 +254,8 @@ export function TravelPlanOverviewBar({
     <div className="space-y-3">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {/* 1. Compact Trip Details Card */}
-        <Card
-          variant="outlined"
+        <GlassCard
+          variant="medium"
           padding="sm"
           className="flex min-w-0 flex-col justify-between gap-2.5"
         >
@@ -318,11 +318,11 @@ export function TravelPlanOverviewBar({
               </p>
             ) : null}
           </div>
-        </Card>
+        </GlassCard>
 
         {/* 2. Honest Plan Budget Breakdown Card */}
-        <Card
-          variant="outlined"
+        <GlassCard
+          variant="medium"
           padding="sm"
           className="flex min-w-0 flex-col justify-between gap-2.5"
         >
@@ -417,7 +417,7 @@ export function TravelPlanOverviewBar({
               </p>
             )}
           </div>
-        </Card>
+        </GlassCard>
       </div>
 
       {/* Edit Overview Modal */}

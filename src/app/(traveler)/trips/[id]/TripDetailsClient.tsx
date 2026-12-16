@@ -886,6 +886,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               tripEndDate={trip.endDate}
               hasNextPage={Boolean(hasMoreExpenses)}
               isFetchingNextPage={isFetchingMoreExpenses}
+              containerClassName="max-h-[520px] overflow-y-auto pr-1"
               onExpenseClick={(expense) =>
                 router.push(`/expenses/${expense._id || expense.id}`)
               }
@@ -953,7 +954,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                 description="Share an invite link or invite friends to collaborate on this trip."
               />
             ) : (
-            <div className="space-y-2.5">
+            <div className="max-h-[520px] space-y-2.5 overflow-y-auto pr-1">
               {members.map((m) => (
                 <Card
                   key={m.userId || m.id}

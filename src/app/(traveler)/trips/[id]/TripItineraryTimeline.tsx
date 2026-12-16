@@ -22,6 +22,7 @@ import { getStopDisplayLabel, isPlaceholderStop } from './tripDestinationUtils';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
+import { GlassCard } from '@/design-system/components/GlassCard';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 
@@ -706,7 +707,7 @@ export function TripItineraryTimeline({
           style={{
             ...NUMERIC_STYLE,
             borderColor: 'var(--token-semantic-colors-border-subtle)',
-            backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+            backgroundColor: 'color-mix(in oklab, var(--token-semantic-colors-surface-sunken) 72%, transparent)',
             color: formattedTime
               ? 'var(--token-semantic-colors-text-primary)'
               : 'var(--token-semantic-colors-text-tertiary)',
@@ -717,10 +718,10 @@ export function TripItineraryTimeline({
 
         {/* Activity card */}
         <div
-          className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5"
+          className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 backdrop-blur-sm"
           style={{
             borderColor: 'var(--token-semantic-colors-border-subtle)',
-            backgroundColor: 'var(--token-semantic-colors-surface-raised)',
+            backgroundColor: 'color-mix(in oklab, var(--token-semantic-colors-surface-background) 60%, transparent)',
           }}
         >
           <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -885,14 +886,14 @@ export function TripItineraryTimeline({
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setSelectedKey(entry.key)}
-                className="flex min-w-[54px] shrink-0 snap-start cursor-pointer flex-col items-center justify-center rounded-xl border px-3 py-2 transition-colors"
+                className="flex min-w-[54px] shrink-0 snap-start cursor-pointer flex-col items-center justify-center rounded-xl border px-3 py-2 backdrop-blur-md transition-colors"
                 style={{
                   borderColor: selected
                     ? 'var(--token-semantic-colors-interaction-primary-default)'
                     : 'var(--token-semantic-colors-border-subtle)',
                   backgroundColor: selected
                     ? 'var(--token-semantic-colors-interaction-primary-default)'
-                    : 'var(--token-semantic-colors-surface-raised)',
+                    : 'color-mix(in oklab, var(--token-semantic-colors-surface-raised) 74%, transparent)',
                   color: selected
                     ? 'var(--token-semantic-colors-interaction-on-primary)'
                     : 'var(--token-semantic-colors-text-primary)',
@@ -931,8 +932,8 @@ export function TripItineraryTimeline({
 
         <div className="flex shrink-0 items-center gap-2">
           <span
-            className="text-xs font-medium"
-            style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+            className="glass-panel-subtle rounded-full px-2.5 py-1 text-xs font-medium"
+            style={{ color: 'var(--token-semantic-colors-text-primary)' }}
           >
             {plannedCount} of {entries.length} {entries.length === 1 ? 'day' : 'days'} planned
           </span>
@@ -951,13 +952,11 @@ export function TripItineraryTimeline({
 
       {/* Selected Day Card */}
       {activeEntry ? (
-        <section
-          className="rounded-2xl border p-4 sm:p-5"
-          style={{
-            borderColor: 'var(--token-semantic-colors-border-subtle)',
-            backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-            boxShadow: 'var(--token-semantic-shadows-card)',
-          }}
+        <GlassCard
+          variant="medium"
+          padding="md"
+          className="rounded-2xl sm:p-5"
+          role="region"
           aria-label={`Day ${activeEntry.dayNumber} timeline`}
         >
           {/* Day Card Header */}
@@ -1096,7 +1095,7 @@ export function TripItineraryTimeline({
                 ) : null}
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="max-h-[400px] space-y-4 overflow-y-auto pr-1">
                 {timedActivities.length > 0 ? (
                   <div>
                     {timedActivities.map((act, idx) =>
@@ -1166,7 +1165,7 @@ export function TripItineraryTimeline({
               ) : null}
             </div>
           </div>
-        </section>
+        </GlassCard>
       ) : null}
 
       {/* Add / Edit Day or Activity Modal */}

@@ -321,8 +321,9 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
   const ledgerStatus = ledgerBalances?.status || (isSettledNet ? 'settled' : isPositiveNet ? 'in_credit' : 'in_debt');
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto w-full max-w-4xl space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">
       <PageHeroBanner
+        className="shrink-0"
         eyebrow="SETTLEMENT LEDGER"
         title="Settlements"
         subtitle="Authoritative cross-trip balances and counterparty settlements."
@@ -341,7 +342,7 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
       />
 
       {/* Unified Settlement & Ledger Summary Card */}
-      <GlassCard variant="prominent" padding="lg" pattern="hero" patternDensity="subtle">
+      <GlassCard variant="prominent" padding="lg" pattern="hero" patternDensity="subtle" className="shrink-0">
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -434,56 +435,59 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
       </GlassCard>
 
       {/* Segmented Control */}
-      <SegmentedTabs<TabType>
-        tabs={[
-          { key: 'receivable', label: `To Receive (${receivableRows.length})` },
-          { key: 'payable', label: `To Pay (${payableRows.length})` },
-          { key: 'settled', label: `Settled (${settledRows.length})` },
-        ]}
-        activeKey={activeTab}
-        onChange={setActiveTab}
-      />
+      <div className="shrink-0">
+        <SegmentedTabs<TabType>
+          tabs={[
+            { key: 'receivable', label: `To Receive (${receivableRows.length})` },
+            { key: 'payable', label: `To Pay (${payableRows.length})` },
+            { key: 'settled', label: `Settled (${settledRows.length})` },
+          ]}
+          activeKey={activeTab}
+          onChange={setActiveTab}
+        />
+      </div>
 
       {/* Counterparty List */}
-      {displayedList.length === 0 ? (
-        <Card variant="outlined" padding="lg">
-          <EmptyState
-            icon="check-circle"
-            title={
-              activeTab === 'receivable'
-                ? 'No Receivables Pending'
-                : activeTab === 'payable'
-                  ? 'Nothing to Pay'
-                  : 'No Settled Balances Yet'
-            }
-            description={
-              activeTab === 'receivable'
-                ? 'Everyone has settled up what they owe you across active trips.'
-                : activeTab === 'payable'
-                  ? 'You do not owe any pending trip transfers right now.'
-                  : 'Completed settlements across your trips will appear here.'
-            }
-            actionLabel="Browse Trips"
-            onAction={() => router.push('/trips')}
-          />
-        </Card>
-      ) : (
-        <div className="space-y-3">
-          {displayedList.map((row) => {
-            const isReceivable = row.direction === 'owes_you';
-            const isSettled = row.direction === 'settled' || activeTab === 'settled';
-            const badge = STATUS_BADGE[row.statusKey] || STATUS_BADGE.pending;
-
-            const navigateToDetail = () => {
-              if (row.primaryTripId) {
-                router.push(`/settlements/${row.primaryTripId}`);
-              } else {
-                router.push('/trips');
+      <div className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+        {displayedList.length === 0 ? (
+          <Card variant="outlined" padding="lg">
+            <EmptyState
+              icon="check-circle"
+              title={
+                activeTab === 'receivable'
+                  ? 'No Receivables Pending'
+                  : activeTab === 'payable'
+                    ? 'Nothing to Pay'
+                    : 'No Settled Balances Yet'
               }
-            };
+              description={
+                activeTab === 'receivable'
+                  ? 'Everyone has settled up what they owe you across active trips.'
+                  : activeTab === 'payable'
+                    ? 'You do not owe any pending trip transfers right now.'
+                    : 'Completed settlements across your trips will appear here.'
+              }
+              actionLabel="Browse Trips"
+              onAction={() => router.push('/trips')}
+            />
+          </Card>
+        ) : (
+          <div className="space-y-3 pb-1">
+            {displayedList.map((row) => {
+              const isReceivable = row.direction === 'owes_you';
+              const isSettled = row.direction === 'settled' || activeTab === 'settled';
+              const badge = STATUS_BADGE[row.statusKey] || STATUS_BADGE.pending;
 
-            return (
-              <Card key={row.key} variant="outlined" padding="md">
+              const navigateToDetail = () => {
+                if (row.primaryTripId) {
+                  router.push(`/settlements/${row.primaryTripId}`);
+                } else {
+                  router.push('/trips');
+                }
+              };
+
+              return (
+                <GlassCard key={row.key} variant="medium" padding="md">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <button
                     type="button"
@@ -569,11 +573,12 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
                     </button>
                   </div>
                 </div>
-              </Card>
-            );
-          })}
-        </div>
-      )}
+                </GlassCard>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

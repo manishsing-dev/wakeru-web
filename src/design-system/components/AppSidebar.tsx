@@ -352,7 +352,8 @@ export function AppSidebar({
                     style={{
                       fontSize: 'var(--token-semantic-typography-2xs-size)',
                       letterSpacing: 'var(--token-primitive-letter-spacing-label)',
-                      color: 'var(--token-semantic-colors-text-secondary)',
+                      color: 'var(--token-semantic-colors-text-primary)',
+                      opacity: 0.72,
                     }}
                   >
                     <span>{section.title}</span>
@@ -552,10 +553,7 @@ export function AppSidebar({
           zIndex: 'var(--token-semantic-z-index-overlay)',
           borderRadius: 'var(--token-semantic-radii-card)',
           border: 'var(--token-semantic-borders-default) solid var(--token-semantic-colors-border-default)',
-          backgroundColor:
-            'color-mix(in oklab, var(--token-semantic-colors-surface-raised) 94%, transparent)',
-          backdropFilter: 'blur(var(--token-primitive-blur-lg)) saturate(1.2)',
-          WebkitBackdropFilter: 'blur(var(--token-primitive-blur-lg)) saturate(1.2)',
+          backgroundColor: 'var(--token-semantic-colors-surface-raised)',
           boxShadow: 'var(--token-semantic-shadows-raised)',
           transitionDuration: 'var(--token-semantic-motion-duration-normal)',
           width: collapsed

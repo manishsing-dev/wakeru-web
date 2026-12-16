@@ -320,8 +320,9 @@ export function RemindersClient({
     allReminders.length === 0;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto w-full max-w-4xl space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">
       <PageHeroBanner
+        className="shrink-0"
         eyebrow="PRODUCTIVITY"
         title="Reminders & Payment Pings"
         subtitle="Manage settlement nudges, budget alerts, and custom travel reminders."
@@ -339,7 +340,7 @@ export function RemindersClient({
       />
 
       {/* KPIs */}
-      <GlassCard variant="prominent" padding="md">
+      <GlassCard variant="prominent" padding="md" className="shrink-0">
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 tabular-nums">
           <div>
             <Typography variant="caption" color="textSecondary">
@@ -378,7 +379,7 @@ export function RemindersClient({
       </GlassCard>
 
       {/* Search & Filters */}
-      <div className="space-y-3">
+      <div className="shrink-0 space-y-3">
         <div className="flex flex-col gap-3 sm:flex-row">
           <div className="flex-1">
             <Input
@@ -416,36 +417,37 @@ export function RemindersClient({
         />
       </div>
 
-      {isLoading ? (
-        <div className="space-y-3">
-          <Skeleton height={100} />
-          <Skeleton height={100} />
-        </div>
-      ) : filteredReminders.length === 0 ? (
-        <Card variant="outlined" padding="lg">
-          <EmptyState
-            icon="bell"
-            title="No Reminders Found"
-            description="Create a reminder for settlements, trip checkpoints, or budgets."
-            actionLabel="Create Reminder"
-            onAction={() => setCreateOpen(true)}
-          />
-        </Card>
-      ) : (
-        <div className="space-y-6">
-          {groupedSections.map((section) => (
-            <div key={section.key} className="space-y-3">
-              <Typography variant="caption" weight="bold" color="textSecondary">
-                {section.title.toUpperCase()} ({section.items.length})
-              </Typography>
-              {section.items.map((rem) => {
-                const isPaused = rem.status === 'paused';
-                const overdue = isReminderOverdue(rem);
-                const isPaymentType =
-                  rem.type === 'payment' || rem.type === 'settlement';
+      <div className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+        {isLoading ? (
+          <div className="space-y-3">
+            <Skeleton height={100} />
+            <Skeleton height={100} />
+          </div>
+        ) : filteredReminders.length === 0 ? (
+          <Card variant="outlined" padding="lg">
+            <EmptyState
+              icon="bell"
+              title="No Reminders Found"
+              description="Create a reminder for settlements, trip checkpoints, or budgets."
+              actionLabel="Create Reminder"
+              onAction={() => setCreateOpen(true)}
+            />
+          </Card>
+        ) : (
+          <div className="space-y-6 pb-1">
+            {groupedSections.map((section) => (
+              <div key={section.key} className="space-y-3">
+                <Typography variant="caption" weight="bold" color="textSecondary">
+                  {section.title.toUpperCase()} ({section.items.length})
+                </Typography>
+                {section.items.map((rem) => {
+                  const isPaused = rem.status === 'paused';
+                  const overdue = isReminderOverdue(rem);
+                  const isPaymentType =
+                    rem.type === 'payment' || rem.type === 'settlement';
 
-                return (
-                  <Card key={rem._id} variant="outlined" padding="md" className="space-y-3">
+                  return (
+                    <GlassCard key={rem._id} variant="medium" padding="md" className="space-y-3">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -574,13 +576,14 @@ export function RemindersClient({
                         </div>
                       </div>
                     </div>
-                  </Card>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      )}
+                    </GlassCard>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Create Reminder Modal */}
       <Modal

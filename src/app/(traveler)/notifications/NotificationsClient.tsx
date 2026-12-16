@@ -34,15 +34,14 @@ import { showToast } from '@/stores/toast.store';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
-import { Card } from '@/design-system/components/Card';
 import {
   EmptyState,
   RetryErrorState,
   Skeleton,
 } from '@/design-system/components/Feedback';
+import { GlassCard } from '@/design-system/components/GlassCard';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
-import { PatternSurface } from '@/components/background-patterns';
 
 type FilterType = 'ALL' | 'UNREAD' | 'ACTIONABLE' | 'FINANCE' | 'TRIPS';
 
@@ -703,15 +702,13 @@ export function NotificationsClient() {
   const statsUnread = Number(statsData?.unread ?? unreadCount);
 
   return (
-    <div className="space-y-6">
-      <PatternSurface
-        variant="header"
-        density="subtle"
-        className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border px-4 py-3.5 sm:px-5"
-        style={{
-          borderColor: 'var(--token-semantic-colors-border-subtle)',
-          backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-        }}
+    <div className="w-full min-w-0 space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">
+      <GlassCard
+        variant="medium"
+        padding="md"
+        pattern="header"
+        patternDensity="subtle"
+        className="flex shrink-0 flex-wrap items-center justify-between gap-4 rounded-2xl sm:px-5"
       >
         <div className="space-y-1">
           <Typography variant="h1" weight="bold" color="textPrimary">
@@ -788,58 +785,61 @@ export function NotificationsClient() {
             </>
           ) : null}
         </div>
-      </PatternSurface>
+      </GlassCard>
 
-      <ScrollableTabs
-        tabs={filterTabs}
-        activeKey={activeFilter}
-        onChange={setActiveFilter}
-        size="sm"
-        ariaLabel="Filter notifications"
-      />
-
-      {isLoading ? (
-        <div className="space-y-3">
-          <Skeleton height={88} />
-          <Skeleton height={88} />
-          <Skeleton height={88} />
-        </div>
-      ) : isError ? (
-        <RetryErrorState
-          title="Unable to load notifications"
-          message={
-            error instanceof Error
-              ? error.message
-              : 'Please try again in a moment.'
-          }
-          onRetry={() => void refetch()}
+      <div className="shrink-0">
+        <ScrollableTabs
+          tabs={filterTabs}
+          activeKey={activeFilter}
+          onChange={setActiveFilter}
+          size="sm"
+          ariaLabel="Filter notifications"
         />
-      ) : filtered.length === 0 ? (
-        <EmptyState
-          icon="bell"
-          title="No notifications"
-          description={
-            activeFilter === 'ALL'
-              ? 'New trip invites, split alerts, and settlement updates will appear here.'
-              : 'No notifications match the selected filter.'
-          }
-          actionLabel={activeFilter !== 'ALL' ? 'Show All' : undefined}
-          onAction={activeFilter !== 'ALL' ? () => setActiveFilter('ALL') : undefined}
-        />
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {filtered.map((item) => {
-            const iconName = TYPE_ICONS[item.type] || 'bell';
-            const busy = actionInProgressId === item._id;
-            const customButtons = item.actionButtons;
+      </div>
 
-            return (
-              <Card
-                key={item._id}
-                variant="outlined"
-                padding="md"
-                className="space-y-3"
-              >
+      <div className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+        {isLoading ? (
+          <div className="space-y-3">
+            <Skeleton height={88} />
+            <Skeleton height={88} />
+            <Skeleton height={88} />
+          </div>
+        ) : isError ? (
+          <RetryErrorState
+            title="Unable to load notifications"
+            message={
+              error instanceof Error
+                ? error.message
+                : 'Please try again in a moment.'
+            }
+            onRetry={() => void refetch()}
+          />
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon="bell"
+            title="No notifications"
+            description={
+              activeFilter === 'ALL'
+                ? 'New trip invites, split alerts, and settlement updates will appear here.'
+                : 'No notifications match the selected filter.'
+            }
+            actionLabel={activeFilter !== 'ALL' ? 'Show All' : undefined}
+            onAction={activeFilter !== 'ALL' ? () => setActiveFilter('ALL') : undefined}
+          />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pb-1">
+            {filtered.map((item) => {
+              const iconName = TYPE_ICONS[item.type] || 'bell';
+              const busy = actionInProgressId === item._id;
+              const customButtons = item.actionButtons;
+
+              return (
+                <GlassCard
+                  key={item._id}
+                  variant="medium"
+                  padding="md"
+                  className="space-y-3"
+                >
                 <div className="flex items-start justify-between gap-3">
                   <button
                     type="button"
@@ -961,11 +961,12 @@ export function NotificationsClient() {
                     </Button>
                   </div>
                 ) : null}
-              </Card>
-            );
-          })}
-        </div>
-      )}
+                </GlassCard>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
