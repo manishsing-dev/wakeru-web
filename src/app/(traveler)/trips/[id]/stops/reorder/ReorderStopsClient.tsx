@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useReorderStops, useTrip } from '@/hooks/useTrips';
+import { resolveCountryName } from '@/constants/countries';
 import type { IStop } from '@/types/trip.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Button } from '@/design-system/components/Button';
@@ -124,7 +125,7 @@ function ReorderStopsInner({
                     {idx + 1}. {item.name}
                   </Typography>
                   <Typography variant="caption" color="textSecondary">
-                    {item.country || item.currency || ''}
+                    {resolveCountryName(item.country, item.countryCode) || item.currency || ''}
                   </Typography>
                 </div>
               </div>

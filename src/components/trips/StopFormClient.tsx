@@ -5,8 +5,11 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { locationApi } from '@/api/location';
 import { LeafletMap } from '@/components/map/LeafletMap';
 import {
+  buildStopCountryPayload,
   COUNTRY_CURRENCY_MAP,
   POPULAR_COUNTRY_CODES,
+  resolveCountryCode,
+  resolveCountryName,
   SUPPORTED_CURRENCIES,
 } from '@/constants/countries';
 import { useEntitlements } from '@/hooks/useEntitlements';
@@ -126,8 +129,14 @@ function StopFormInner({
   const [name, setName] = useState(existingStop?.name || '');
   const [city, setCity] = useState(existingStop?.city || existingStop?.name || '');
   const [emoji, setEmoji] = useState(existingStop?.emoji || '📍');
-  const [country, setCountry] = useState(existingStop?.country || '');
-  const [countryCode, setCountryCode] = useState(existingStop?.countryCode || '');
+  const initialIsoCode =
+    resolveCountryCode(existingStop?.countryCode) ||
+    resolveCountryCode(existingStop?.country) ||
+    '';
+  const initialCountryName =
+    resolveCountryName(existingStop?.country, initialIsoCode) || '';
+  const [country, setCountry] = useState(initialCountryName);
+  const [countryCode, setCountryCode] = useState(initialIsoCode);
   const [currency, setCurrency] = useState(existingStop?.currency || baseCurrency);
   const [exchangeRate, setExchangeRate] = useState(
     existingStop?.currentExchangeRate
@@ -212,19 +221,28 @@ function StopFormInner({
         const rec = suggestion as Record<string, unknown>;
         const suggestedCity = String(rec.city || rec.name || rec.suggestedName || '').trim();
         const suggestedCountry = String(rec.country || '').trim();
-        const suggestedCode = String(rec.countryCode || '').trim().toUpperCase();
+        const suggestedCode =
+          resolveCountryCode(
+            String(rec.countryCode || ''),
+            supportedCountries,
+          ) ||
+          resolveCountryCode(suggestedCountry, supportedCountries) ||
+          '';
+        const suggestedDisplay =
+          resolveCountryName(suggestedCountry, suggestedCode, supportedCountries) ||
+          '';
 
-        if (suggestedCity || suggestedCountry) {
+        if (suggestedCity || suggestedDisplay) {
           setSuggestedPlaceNote(
-            `Suggested destination: ${[suggestedCity, suggestedCountry].filter(Boolean).join(', ')}`,
+            `Suggested destination: ${[suggestedCity, suggestedDisplay].filter(Boolean).join(', ')}`,
           );
         }
         if (suggestedCity) {
           setName((prev) => (prev.trim() ? prev : suggestedCity));
           setCity((prev) => (prev.trim() ? prev : suggestedCity));
         }
-        if (suggestedCountry) {
-          setCountry((prev) => (prev.trim() ? prev : suggestedCountry));
+        if (suggestedDisplay) {
+          setCountry((prev) => (prev.trim() ? prev : suggestedDisplay));
         }
         if (suggestedCode) {
           setCountryCode(suggestedCode);
@@ -244,14 +262,16 @@ function StopFormInner({
 
   const handleCountrySelect = async (nextCountryName: string) => {
     setCountry(nextCountryName);
-    const matched = supportedCountries.find(
-      (c) =>
-        String(c.name || '').toLowerCase() === nextCountryName.trim().toLowerCase() ||
-        String(c.code || '').toLowerCase() === nextCountryName.trim().toLowerCase(),
-    );
-    const matchedCode = String(matched?.code || matched?.iso2 || '').trim().toUpperCase();
-    if (!matchedCode) return;
+    const matchedCode = resolveCountryCode(nextCountryName, supportedCountries) || '';
     setCountryCode(matchedCode);
+    if (!matchedCode) return;
+    const matchedDisplay = resolveCountryName(nextCountryName, matchedCode, supportedCountries);
+    if (
+      matchedDisplay &&
+      nextCountryName.trim().toUpperCase() === matchedCode
+    ) {
+      setCountry(matchedDisplay);
+    }
     const info = await getCurrencyInfo(matchedCode).catch(() => null);
     const resolvedCur = String(
       (info as Record<string, unknown> | null)?.currency ||
@@ -312,6 +332,16 @@ function StopFormInner({
       return;
     }
 
+    const { isoCode, error: countryError } = buildStopCountryPayload(
+      country,
+      countryCode,
+      supportedCountries,
+    );
+    if (countryError) {
+      showToast.warning('Invalid Country', countryError);
+      return;
+    }
+
     const numericBudget = budget.trim() ? Number(budget) : undefined;
     const numericRate = exchangeRate.trim() ? Number(exchangeRate) : 1;
 
@@ -319,8 +349,7 @@ function StopFormInner({
       name: name.trim(),
       city: city.trim() || name.trim(),
       emoji,
-      country: country.trim() || undefined,
-      countryCode: countryCode.trim().toUpperCase() || undefined,
+      country: isoCode || undefined,
       currency,
       currentExchangeRate:
         Number.isFinite(numericRate) && numericRate > 0 ? numericRate : 1,
@@ -644,8 +673,13 @@ function StopFormInner({
                           setAddress(item.address || label);
                           if (item.currency) setCurrency(item.currency);
                           if (item.countryCode) {
-                            setCountryCode(item.countryCode);
-                            void getCurrencyInfo(item.countryCode)
+                            const normalizedCode = item.countryCode.trim().toUpperCase();
+                            setCountryCode(normalizedCode);
+                            setCountry(
+                              resolveCountryName(undefined, normalizedCode, supportedCountries) ||
+                                normalizedCode,
+                            );
+                            void getCurrencyInfo(normalizedCode)
                               .then((curInfo) => {
                                 const resolvedCur = String(
                                   (curInfo as Record<string, unknown> | null)?.currency ||

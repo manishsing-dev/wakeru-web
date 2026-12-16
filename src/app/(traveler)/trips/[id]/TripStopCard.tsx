@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { formatCurrency, formatDateRange } from '@/lib/formatters';
 import type { IStop } from '@/types/trip.types';
+import { resolveCountryCode, resolveCountryName } from '@/constants/countries';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { getStopDisplayLabel, isPlaceholderStop } from './tripDestinationUtils';
 
@@ -22,6 +23,8 @@ export function TripStopCard({
   const spentRatio = budget > 0 ? spentLocal / budget : 0;
   const isPlaceholder = isPlaceholderStop(stop, tripTitle);
   const displayLabel = getStopDisplayLabel(stop, tripTitle);
+  const countryIsoCode = resolveCountryCode(stop.countryCode || stop.country);
+  const countryDisplayName = resolveCountryName(stop.country, countryIsoCode);
 
   return (
     <Link
@@ -94,7 +97,7 @@ export function TripStopCard({
               color: 'var(--token-semantic-colors-text-secondary)',
             }}
           >
-            {stop.countryCode || stop.currency || baseCurrency}
+            {countryIsoCode || stop.currency || baseCurrency}
           </span>
         </div>
         <span
@@ -145,7 +148,7 @@ export function TripStopCard({
           <span aria-hidden="true">·</span>
           {isPlaceholder
             ? `Unpinned · ${stop.currency || baseCurrency}`
-            : stop.country || stop.currency || baseCurrency}
+            : countryDisplayName || stop.currency || baseCurrency}
         </p>
       </div>
 

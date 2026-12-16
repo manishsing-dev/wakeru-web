@@ -248,6 +248,9 @@ export function CreateTripClient() {
       initialStop: destination
         ? {
             name: destination.name,
+            ...(destination.countryCode
+              ? { country: destination.countryCode.trim().toUpperCase() }
+              : {}),
             location: {
               lat: destination.latitude,
               lng: destination.longitude,

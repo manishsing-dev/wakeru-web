@@ -710,6 +710,93 @@ export function getCountryByCode(code?: string): CountryData | undefined {
   return COUNTRY_CURRENCY_MAP[code.toUpperCase()];
 }
 
+export interface CountryLookupEntry {
+  code?: string;
+  iso2?: string;
+  name?: string;
+  country?: string;
+}
+
+/**
+ * Resolves either a 2-letter ISO code ("ID", "IN") or a country name ("Indonesia", "India")
+ * into its uppercase 2-letter ISO code. Returns undefined when unrecognized.
+ */
+export function resolveCountryCode(
+  value?: string | null,
+  extraCountries: CountryLookupEntry[] = [],
+): string | undefined {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) return undefined;
+  const upper = trimmed.toUpperCase();
+  if (/^[A-Z]{2}$/.test(upper)) {
+    return upper;
+  }
+  const lower = trimmed.toLowerCase();
+  const fromExtra = extraCountries.find(
+    (entry) =>
+      String(entry.name || entry.country || '').trim().toLowerCase() === lower ||
+      String(entry.code || entry.iso2 || '').trim().toLowerCase() === lower,
+  );
+  const extraCode = String(fromExtra?.code || fromExtra?.iso2 || '').trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(extraCode)) {
+    return extraCode;
+  }
+  const fromWorld = WORLD_COUNTRIES.find(
+    (entry) =>
+      entry.name.toLowerCase() === lower || entry.code.toLowerCase() === lower,
+  );
+  return fromWorld?.code;
+}
+
+/**
+ * Resolves a human-readable country name ("Indonesia", "India") for UI display
+ * from API stop payloads where `country` stores a 2-letter ISO code.
+ */
+export function resolveCountryName(
+  country?: string | null,
+  countryCode?: string | null,
+  extraCountries: CountryLookupEntry[] = [],
+): string | undefined {
+  const code = resolveCountryCode(countryCode) || resolveCountryCode(country, extraCountries);
+  if (code) {
+    const matchedExtra = extraCountries.find(
+      (entry) => String(entry.code || entry.iso2 || '').trim().toUpperCase() === code,
+    );
+    const extraName = String(matchedExtra?.name || matchedExtra?.country || '').trim();
+    if (extraName) return extraName;
+    const known = getCountryByCode(code);
+    if (known) return known.name;
+  }
+  const rawCountry = String(country || '').trim();
+  if (rawCountry) return rawCountry;
+  return code;
+}
+
+/**
+ * Normalizes stop form country inputs so the UI keeps the readable country name
+ * while the API payload sends a 2-letter uppercase ISO code (`ID`, `IN`, ...).
+ */
+export function buildStopCountryPayload(
+  countryInput?: string | null,
+  countryCodeInput?: string | null,
+  extraCountries: CountryLookupEntry[] = [],
+): { isoCode?: string; error?: string } {
+  const trimmedName = String(countryInput || '').trim();
+  const trimmedCode = String(countryCodeInput || '').trim();
+  if (!trimmedName && !trimmedCode) {
+    return {};
+  }
+  const resolved =
+    resolveCountryCode(trimmedName, extraCountries) ||
+    resolveCountryCode(trimmedCode, extraCountries);
+  if (!resolved || !/^[A-Z]{2}$/.test(resolved)) {
+    return {
+      error: 'Select a valid country or 2-letter ISO code (e.g. ID, IN).',
+    };
+  }
+  return { isoCode: resolved };
+}
+
 export function getCurrencyInfo(code?: string): CurrencyData {
   const found = SUPPORTED_CURRENCIES.find(c => c.code === code?.toUpperCase());
   if (found) return found;

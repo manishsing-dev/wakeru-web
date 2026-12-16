@@ -29,6 +29,7 @@ import {
 import { useSearchUsers } from '@/hooks/useUsers';
 import { useDebounce } from '@/hooks/useDebounce';
 import { formatCurrency, formatDateRange, getInitials } from '@/lib/formatters';
+import { resolveCountryName } from '@/constants/countries';
 import { copyToClipboard, shareContent } from '@/lib/share';
 import { getTripCoverImage } from '@/lib/tripImage';
 import {
@@ -774,7 +775,9 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                         >
                           {placeholder
                             ? `Tap to add destination · ${stop.currency || baseCurrency}`
-                            : stop.country || stop.currency || baseCurrency}
+                            : resolveCountryName(stop.country, stop.countryCode) ||
+                              stop.currency ||
+                              baseCurrency}
                         </span>
                       </span>
                       <span

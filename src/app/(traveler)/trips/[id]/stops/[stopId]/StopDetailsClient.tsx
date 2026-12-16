@@ -13,6 +13,7 @@ import {
   useUpdateStopRate,
 } from '@/hooks/useTrips';
 import { formatCurrency, formatDateRange, getCategoryMeta } from '@/lib/formatters';
+import { resolveCountryCode, resolveCountryName } from '@/constants/countries';
 import { TripExpenseTimeline } from '../../TripExpenseTimeline';
 import { getStopDisplayLabel } from '../../tripDestinationUtils';
 import { showConfirmDialog } from '@/stores/dialog.store';
@@ -270,12 +271,17 @@ export function StopDetailsClient({
                   {stop ? getStopDisplayLabel(stop, trip?.title) : 'Stop Details'}
                 </Typography>
                 <Badge variant="neutral" label={localCurrency} />
-                {stop?.countryCode ? (
-                  <Badge variant="neutral" label={stop.countryCode} />
+                {(stop?.countryCode || stop?.country) ? (
+                  <Badge
+                    variant="neutral"
+                    label={resolveCountryCode(stop.countryCode || stop.country) || ''}
+                  />
                 ) : null}
               </div>
               <Typography variant="bodySm" color="textSecondary">
-                {stop?.country ? `${stop.country} · ` : ''}
+                {(stop?.country || stop?.countryCode)
+                  ? `${resolveCountryName(stop.country, stop.countryCode)} · `
+                  : ''}
                 {formatDateRange(stop?.startDate, stop?.endDate)}
               </Typography>
             </div>
