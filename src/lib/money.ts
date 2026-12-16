@@ -99,11 +99,62 @@ export function toMajorUnits(
   return decimals === 0 ? minorAmount : minorAmount / 10 ** decimals;
 }
 
+type ParsedDecimal = { coeff: bigint; scale: number };
+
+function parseFiniteDecimal(value: number): ParsedDecimal {
+  const str = value.toString().trim();
+  const [mantissa = '0', expStr] = str.split(/[eE]/);
+  const exp = expStr ? Number.parseInt(expStr, 10) : 0;
+  const neg = mantissa.startsWith('-');
+  const unsigned = neg ? mantissa.slice(1) : mantissa;
+  const [intPart = '0', fracPart = ''] = unsigned.split('.');
+  const digits = `${intPart}${fracPart}`.replace(/^0+(?=\d)/, '') || '0';
+  const rawScale = fracPart.length - exp;
+  if (rawScale < 0) {
+    const padded = `${digits}${'0'.repeat(-rawScale)}`;
+    return { coeff: BigInt(neg ? `-${padded}` : padded), scale: 0 };
+  }
+  return { coeff: BigInt(neg ? `-${digits}` : digits), scale: rawScale };
+}
+
+function pow10BigInt(exp: number): bigint {
+  return exp <= 0 ? BigInt(1) : BigInt(`1${'0'.repeat(exp)}`);
+}
+
+function roundHalfUpMajorToMinor(majorAmount: number, decimals: number): number {
+  if (!Number.isFinite(majorAmount)) return 0;
+  const { coeff, scale } = parseFiniteDecimal(majorAmount);
+  if (coeff <= BigInt(0)) return 0;
+  const diff = decimals - scale;
+  if (diff >= 0) {
+    return Number(coeff * pow10BigInt(diff));
+  }
+  const denom = pow10BigInt(-diff);
+  const q = coeff / denom;
+  const r = coeff % denom;
+  return Number(r * BigInt(2) >= denom ? q + BigInt(1) : q);
+}
+
+function convertMinorHalfUp(
+  localMinor: number,
+  localDecimals: number,
+  exchangeRate: number,
+  baseDecimals: number,
+): number {
+  if (!Number.isFinite(exchangeRate) || exchangeRate <= 0 || localMinor <= 0) return 0;
+  const parsedRate = parseFiniteDecimal(exchangeRate);
+  const numerator = BigInt(localMinor) * parsedRate.coeff * pow10BigInt(baseDecimals);
+  const denom = pow10BigInt(localDecimals + parsedRate.scale);
+  const q = numerator / denom;
+  const r = numerator % denom;
+  return Number(r * BigInt(2) >= denom ? q + BigInt(1) : q);
+}
+
 function roundedMinorUnits(
   majorAmount: number,
   currency: CurrencyCode,
 ): number {
-  return Math.round((majorAmount + Number.EPSILON) * 10 ** getCurrencyConfig(currency).decimals);
+  return roundHalfUpMajorToMinor(majorAmount, getCurrencyConfig(currency).decimals);
 }
 
 export function createMoney(
@@ -292,6 +343,41 @@ export interface ExpenseSplitParams {
   allTripMembers?: Array<{ userId: string; displayName: string }>;
 }
 
+/** Allocate minor units by largest remainder using exact decimal scaling (matches Decimal backend). */
+export function allocateMinorUnits(total: number, weights: number[]): number[] {
+  if (
+    !Number.isSafeInteger(total) ||
+    total < 0 ||
+    weights.length === 0 ||
+    weights.some(weight => !Number.isFinite(weight) || weight < 0)
+  ) {
+    return weights.map(() => 0);
+  }
+  const parsed = weights.map(parseFiniteDecimal);
+  const maxScale = parsed.reduce((max, p) => (p.scale > max ? p.scale : max), 0);
+  const scaledWeights = parsed.map(p => p.coeff * pow10BigInt(maxScale - p.scale));
+  const sum = scaledWeights.reduce((acc, w) => acc + w, BigInt(0));
+  if (sum <= BigInt(0)) return weights.map(() => 0);
+
+  const totalBig = BigInt(total);
+  const entries = scaledWeights.map((weight, index) => {
+    const product = totalBig * weight;
+    return {
+      index,
+      amount: Number(product / sum),
+      remainder: product % sum,
+    };
+  });
+  const remaining = total - entries.reduce((acc, entry) => acc + entry.amount, 0);
+  const order = [...entries].sort((a, b) => {
+    if (b.remainder > a.remainder) return 1;
+    if (b.remainder < a.remainder) return -1;
+    return a.index - b.index;
+  });
+  for (let i = 0; i < remaining; i++) order[i % order.length].amount++;
+  return entries.map(entry => entry.amount);
+}
+
 export function calculateExpenseSplitsMinor(
   params: ExpenseSplitParams,
 ): ExpenseSplitMinor[] {
@@ -309,9 +395,10 @@ export function calculateExpenseSplitsMinor(
   const totalMinor = roundedMinorUnits(amountLocal, localCurrency);
   if (amountLocal <= 0) return [];
 
-  const baseAmount = (localMinor: number) => Math.round(
-    toMajorUnits(localMinor, localCurrency) * exchangeRate * 10 ** getCurrencyConfig(baseCurrency).decimals,
-  );
+  const localDecimals = getCurrencyConfig(localCurrency).decimals;
+  const baseDecimals = getCurrencyConfig(baseCurrency).decimals;
+  const baseAmount = (localMinor: number) =>
+    convertMinorHalfUp(localMinor, localDecimals, exchangeRate, baseDecimals);
   const makeSplit = (
     userId: string,
     displayName: string,
@@ -326,52 +413,65 @@ export function calculateExpenseSplitsMinor(
     isPaid: userId === payerId,
   });
 
-  switch (splitMethod) {
-    case 'personal': {
-      const payer = allTripMembers.find((member) => member.userId === payerId);
-      return [makeSplit(payerId, payer?.displayName || 'Payer', totalMinor)];
-    }
-    case 'equal': {
-      if (memberIds.length === 0) return [];
-      const quotient = Math.floor(totalMinor / memberIds.length);
-      const remainder = totalMinor - quotient * memberIds.length;
-      return memberIds.map((userId, index) => {
-        const member = allTripMembers.find((item) => item.userId === userId);
-        return makeSplit(
-          userId,
-          member?.displayName || 'Member',
-          quotient + (index < remainder ? 1 : 0),
+  const calculate = (): ExpenseSplitMinor[] => {
+    switch (splitMethod) {
+      case 'personal': {
+        const payer = allTripMembers.find((member) => member.userId === payerId);
+        return [makeSplit(payerId, payer?.displayName || 'Payer', totalMinor)];
+      }
+      case 'equal': {
+        const uniqueIds = [...new Set(memberIds)];
+        if (uniqueIds.length === 0) return [];
+        const amounts = allocateMinorUnits(totalMinor, uniqueIds.map(() => 1));
+        return uniqueIds.map((userId, index) => {
+          const member = allTripMembers.find((item) => item.userId === userId);
+          return makeSplit(
+            userId,
+            member?.displayName || 'Member',
+            amounts[index],
+          );
+        });
+      }
+      case 'percentage': {
+        const weights = members.map(member => member.percentage || 0);
+        const valid = Math.abs(weights.reduce((a, b) => a + b, 0) - 100) <= 0.01 && weights.every(weight => weight >= 0);
+        const amounts = valid ? allocateMinorUnits(totalMinor, weights) : weights.map(weight => Math.round(totalMinor * weight / 100));
+        return members.map((member, index) => {
+          const percentage = member.percentage || 0;
+          const amountLocalMinor = amounts[index];
+          return makeSplit(member.userId, member.displayName, amountLocalMinor, { percentage });
+        });
+      }
+      case 'exact':
+        return members.map((member) => makeSplit(
+          member.userId,
+          member.displayName,
+          roundedMinorUnits(member.amountLocal || 0, localCurrency),
+        ));
+      case 'shares': {
+        if (members.length === 0) return [];
+        const totalShares = members.reduce(
+          (sum, member) => sum + (member.shares && member.shares > 0 ? member.shares : 1),
+          0,
         );
-      });
+        if (totalShares <= 0) return [];
+        const amounts = allocateMinorUnits(totalMinor, members.map(member => member.shares && member.shares > 0 ? member.shares : 1));
+        return members.map((member, index) => {
+          const shares = member.shares && member.shares > 0 ? member.shares : 1;
+          const amountLocalMinor = amounts[index];
+          return makeSplit(member.userId, member.displayName, amountLocalMinor, { shares });
+        });
+      }
+      default:
+        return [];
     }
-    case 'percentage':
-      return members.map((member) => {
-        const percentage = member.percentage || 0;
-        const amountLocalMinor = Math.round((totalMinor * percentage) / 100);
-        return makeSplit(member.userId, member.displayName, amountLocalMinor, { percentage });
-      });
-    case 'exact':
-      return members.map((member) => makeSplit(
-        member.userId,
-        member.displayName,
-        roundedMinorUnits(member.amountLocal || 0, localCurrency),
-      ));
-    case 'shares': {
-      if (members.length === 0) return [];
-      const totalShares = members.reduce(
-        (sum, member) => sum + (member.shares && member.shares > 0 ? member.shares : 1),
-        0,
-      );
-      if (totalShares <= 0) return [];
-      return members.map((member) => {
-        const shares = member.shares && member.shares > 0 ? member.shares : 1;
-        const amountLocalMinor = Math.round((totalMinor * shares) / totalShares);
-        return makeSplit(member.userId, member.displayName, amountLocalMinor, { shares });
-      });
-    }
-    default:
-      return [];
-  }
+  };
+  const splits = calculate();
+  const localAmounts = splits.map(split => split.amountLocalMinor);
+  // Invalid/incomplete drafts retain their amounts rather than appearing balanced.
+  if (localAmounts.reduce((a, b) => a + b, 0) !== totalMinor) return splits;
+  const baseAmounts = allocateMinorUnits(baseAmount(totalMinor), localAmounts);
+  return splits.map((split, index) => ({ ...split, amountBaseMinor: baseAmounts[index] }));
 }
 
 export function validateSplitInputs(params: {
@@ -400,7 +500,7 @@ export function validateSplitInputs(params: {
       (sum, member) => sum + roundedMinorUnits(member.amountLocal || 0, localCurrency),
       0,
     );
-    if (Math.abs(totalExactMinor - roundedMinorUnits(amountLocal, localCurrency)) > 1) {
+    if (totalExactMinor !== roundedMinorUnits(amountLocal, localCurrency)) {
       return {
         isValid: false,
         error: `Exact amounts must equal total expense amount (${amountLocal}).`,

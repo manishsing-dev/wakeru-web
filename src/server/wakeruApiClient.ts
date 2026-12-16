@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {
   ACCESS_TOKEN_COOKIE,
   REFRESH_TOKEN_COOKIE,
@@ -60,23 +60,18 @@ export function getUpstreamApiBaseUrl(): string {
   return serverEnv.WAKERU_API_BASE_URL.replace(/\/+$/, '');
 }
 
-export interface RefreshedSessionTokens {
-  accessToken: string;
-  refreshToken?: string;
-}
+import {
+  type RefreshedSessionTokens,
+  type SessionRefreshResponse,
+  refreshSessionTokensWithCoordinator,
+} from './refreshCoordinator';
 
-export interface SessionRefreshResponse {
-  status: number;
-  data: unknown;
-  tokens?: RefreshedSessionTokens;
-}
+export type { RefreshedSessionTokens, SessionRefreshResponse };
 
 export interface UpstreamApiEnvelope extends Record<string, unknown> {
   success?: boolean;
   data?: Record<string, unknown>;
 }
-
-const refreshInFlight = new Map<string, Promise<SessionRefreshResponse>>();
 
 function createTimeoutSignal(timeoutMs: number): AbortSignal | undefined {
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
@@ -91,88 +86,16 @@ function isAbortOrTimeoutError(err: unknown): boolean {
   return name === 'TimeoutError' || name === 'AbortError';
 }
 
-async function performSessionRefresh(
-  refreshToken: string,
-  regionCode: SupportedRegionCode,
-): Promise<SessionRefreshResponse> {
-  const response = await fetch(`${getUpstreamApiBaseUrl()}/auth/refresh-token`, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      'X-Region-Code': regionCode,
-      'Idempotency-Key': randomUUID(),
-    },
-    body: JSON.stringify({ refreshToken }),
-    cache: 'no-store',
-    signal: createTimeoutSignal(15_000),
-  });
-  const text = await response.text();
-  let data: unknown;
-  try {
-    data = text ? JSON.parse(text) : undefined;
-  } catch {
-    data = { success: false, message: text || response.statusText };
-  }
-
-  if (!response.ok) {
-    return { status: response.status, data };
-  }
-
-  const root = data && typeof data === 'object'
-    ? data as Record<string, unknown>
-    : {};
-  const payload = root.data && typeof root.data === 'object'
-    ? root.data as Record<string, unknown>
-    : root;
-  const tokenData = payload.tokens && typeof payload.tokens === 'object'
-    ? payload.tokens as Record<string, unknown>
-    : payload;
-  const accessToken = tokenData.accessToken;
-  const rotatedRefreshToken = tokenData.refreshToken;
-
-  if (typeof accessToken !== 'string' || accessToken.length === 0) {
-    return {
-      status: 502,
-      data: {
-        success: false,
-        error: {
-          code: 'AUTH_INVALID_RESPONSE',
-          message: 'Upstream refresh did not return an access token.',
-        },
-      },
-    };
-  }
-
-  return {
-    status: response.status,
-    data,
-    tokens: {
-      accessToken,
-      ...(typeof rotatedRefreshToken === 'string' && rotatedRefreshToken
-        ? { refreshToken: rotatedRefreshToken }
-        : {}),
-    },
-  };
-}
-
 export async function refreshSessionTokens(
   refreshToken: string,
   regionCode: SupportedRegionCode,
 ): Promise<SessionRefreshResponse> {
-  const key = createHash('sha256').update(refreshToken).digest('hex');
-  const current = refreshInFlight.get(key);
-  if (current) return current;
-
-  const pending = performSessionRefresh(refreshToken, regionCode);
-  refreshInFlight.set(key, pending);
-  try {
-    return await pending;
-  } finally {
-    if (refreshInFlight.get(key) === pending) {
-      refreshInFlight.delete(key);
-    }
-  }
+  return refreshSessionTokensWithCoordinator(
+    refreshToken,
+    regionCode,
+    getUpstreamApiBaseUrl(),
+    serverEnv.NODE_ENV,
+  );
 }
 
 export function isVendorScopedPath(apiPath: string, method = 'GET'): boolean {

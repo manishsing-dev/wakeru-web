@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -10,6 +11,7 @@ import {
 } from '../../src/api/client.ts';
 import { clearClientSessionData } from '../../src/lib/sessionCleanup.ts';
 import { useWishlistStore } from '../../src/stores/wishlist.store.ts';
+import { refreshSessionTokensWithCoordinator } from '../../src/server/refreshCoordinator.ts';
 
 const originalFetch = globalThis.fetch;
 const originalWindow = globalThis.window;
@@ -176,4 +178,69 @@ test('AuthContext and BFF auth/me enforce React Query clearing and refresh resto
   assert.ok(authMeSrc.includes('refreshSessionTokens'), 'BFF /auth/me must restore session via refreshToken');
   assert.ok(authMeSrc.includes('no-store'), 'BFF /auth/me must disable caching');
   assert.ok(travelerLayoutSrc.includes("router.replace(`/login"), 'Traveler layout must redirect unauthenticated users');
+});
+
+test('WEB-02: useSocket is wired at the authenticated TravelerShell boundary with coalesced polling state', () => {
+  const root = resolve(process.cwd());
+  const travelerLayoutSrc = readFileSync(resolve(root, 'src/app/(traveler)/layout.tsx'), 'utf8');
+  const useSocketSrc = readFileSync(resolve(root, 'src/hooks/useSocket.ts'), 'utf8');
+
+  assert.ok(travelerLayoutSrc.includes("import { useSocket } from '@/hooks/useSocket';"));
+  assert.ok(travelerLayoutSrc.includes('useSocket();'));
+  assert.ok(useSocketSrc.includes('LIVE_FEED_COOLDOWN_MS'));
+  assert.ok(useSocketSrc.includes('isConnected: false'));
+  assert.ok(useSocketSrc.includes("transport: 'polling' as const"));
+});
+
+test('WEB-04: refreshSessionTokens deduplicates concurrent refreshes and attaches BFF HMAC proof', async () => {
+  const prevSecret = process.env.WAKERU_BFF_REFRESH_SECRET;
+  const secret = 'test-bff-refresh-coordination-secret-32chars!';
+  process.env.WAKERU_BFF_REFRESH_SECRET = secret;
+
+  let calls = 0;
+  let capturedProof: string | null = null;
+  const refreshToken = 'rt-concurrent-fixture-token';
+  const expectedProof = createHmac('sha256', secret)
+    .update(`wakeru-bff-refresh-v1:${refreshToken}`)
+    .digest('hex');
+
+  let releaseFetch!: () => void;
+  const gate = new Promise<void>((resolveGate) => {
+    releaseFetch = resolveGate;
+  });
+
+  globalThis.fetch = (async (_input, init) => {
+    calls += 1;
+    const headers = new Headers(init?.headers);
+    capturedProof = headers.get('X-Wakeru-Bff-Refresh-Proof');
+    await gate;
+    return Response.json({
+      success: true,
+      data: {
+        tokens: {
+          accessToken: 'at-rotated-1',
+          refreshToken: 'rt-rotated-1',
+        },
+      },
+    });
+  }) as typeof fetch;
+
+  try {
+    const p1 = refreshSessionTokensWithCoordinator(refreshToken, 'IN', 'https://api.wakeru.test/api/v1', 'production');
+    const p2 = refreshSessionTokensWithCoordinator(refreshToken, 'IN', 'https://api.wakeru.test/api/v1', 'production');
+    await new Promise((r) => setTimeout(r, 10));
+    releaseFetch();
+    const [r1, r2] = await Promise.all([p1, p2]);
+
+    assert.equal(calls, 1);
+    assert.equal(capturedProof, expectedProof);
+    assert.equal(r1.tokens?.accessToken, 'at-rotated-1');
+    assert.equal(r2.tokens?.refreshToken, 'rt-rotated-1');
+  } finally {
+    if (prevSecret === undefined) {
+      delete process.env.WAKERU_BFF_REFRESH_SECRET;
+    } else {
+      process.env.WAKERU_BFF_REFRESH_SECRET = prevSecret;
+    }
+  }
 });
