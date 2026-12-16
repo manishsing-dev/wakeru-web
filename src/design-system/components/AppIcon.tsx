@@ -13,12 +13,16 @@ import {
   Award,
   Banknote,
   BarChart2,
+  Barcode,
+  BedDouble,
   Bell,
   Briefcase,
   Building2,
+  Bus,
   Calendar,
   Camera,
   Car,
+  CarTaxiFront,
   Check,
   CheckCircle2,
   CheckSquare,
@@ -53,6 +57,7 @@ import {
   Hotel,
   Image as ImageIcon,
   Info,
+  KeyRound,
   Layers,
   Lock,
   LogOut,
@@ -70,6 +75,8 @@ import {
   Phone,
   PieChart,
   Plane,
+  PlaneLanding,
+  PlaneTakeoff,
   Plus,
   PlusCircle,
   QrCode,
@@ -91,6 +98,8 @@ import {
   Tag,
   Tags,
   Ticket,
+  Train,
+  TrainFront,
   Trash2,
   TrendingDown,
   TrendingUp,
@@ -109,6 +118,16 @@ import {
 
 export type AppIconName =
   | 'plane'
+  | 'plane-takeoff'
+  | 'plane-landing'
+  | 'train'
+  | 'train-front'
+  | 'bus'
+  | 'car-taxi-front'
+  | 'ship'
+  | 'key-round'
+  | 'bed-double'
+  | 'barcode'
   | 'compass'
   | 'receipt'
   | 'wallet'
@@ -215,7 +234,12 @@ const LEGACY_NAME_MAP: Record<string, string> = {
   'account-group': 'users',
   'map-marker-path': 'navigation',
   'silverware-fork-knife': 'utensils',
-  taxi: 'car',
+  taxi: 'car-taxi-front',
+  cab: 'car-taxi-front',
+  train: 'train-front',
+  bus: 'bus',
+  ferry: 'ship',
+  'car-rental': 'key-round',
   'currency-usd': 'dollar-sign',
   checkmark: 'check',
   'check-circle-2': 'check-circle',
@@ -300,12 +324,16 @@ const ICON_MAP: Record<string, LucideIcon> = {
   award: Award,
   banknote: Banknote,
   'bar-chart-2': BarChart2,
+  barcode: Barcode,
+  'bed-double': BedDouble,
   bell: Bell,
   briefcase: Briefcase,
   building: Building2,
+  bus: Bus,
   calendar: Calendar,
   camera: Camera,
   car: Car,
+  'car-taxi-front': CarTaxiFront,
   check: Check,
   'check-circle': CheckCircle2,
   'circle-check': CheckCircle2,
@@ -342,6 +370,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   hotel: Hotel,
   image: ImageIcon,
   info: Info,
+  'key-round': KeyRound,
   layers: Layers,
   lock: Lock,
   'log-out': LogOut,
@@ -359,6 +388,8 @@ const ICON_MAP: Record<string, LucideIcon> = {
   phone: Phone,
   'pie-chart': PieChart,
   plane: Plane,
+  'plane-landing': PlaneLanding,
+  'plane-takeoff': PlaneTakeoff,
   plus: Plus,
   'plus-circle': PlusCircle,
   'circle-plus': PlusCircle,
@@ -381,6 +412,8 @@ const ICON_MAP: Record<string, LucideIcon> = {
   tag: Tag,
   tags: Tags,
   ticket: Ticket,
+  train: Train,
+  'train-front': TrainFront,
   trash: Trash2,
   'trash-2': Trash2,
   'trending-down': TrendingDown,
