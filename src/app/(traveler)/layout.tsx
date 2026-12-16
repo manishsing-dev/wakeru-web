@@ -10,6 +10,7 @@ import { GlobalBackground } from '@/design-system/components/GlobalBackground';
 import { AppSidebar } from '@/design-system/components/AppSidebar';
 import { GlobalHeader } from '@/design-system/components/GlobalHeader';
 import { CustomBottomTabBar } from '@/design-system/components/CustomBottomTabBar';
+import { useSocket } from '@/hooks/useSocket';
 
 function TravelerShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -24,6 +25,7 @@ function TravelerShell({ children }: { children: React.ReactNode }) {
     error,
     refreshUser,
   } = useAuth();
+  useSocket();
   const { data: unreadCount = 0 } = useUnreadCount();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);

@@ -256,3 +256,26 @@ test('WAK-21 extended wait: Check again button is clickable (no stuck spinner) a
   });
   expect(meCalls).toBeGreaterThanOrEqual(2);
 });
+
+
+test('WEB-02 authenticated traveler shell polls unread notifications without reload', async ({ context, page }) => {
+  let unreadCalls = 0;
+  await attachApiMock(context, page, {
+    onReadiness: route => route.fulfill({ json: { status: 'ready' } }),
+    onMe: route => route.fulfill({ json: {
+      success: true,
+      data: { user: TEST_USER, vendor: null, hasVendorAccount: false, regionCode: 'IN' },
+    } }),
+  });
+  await page.route('**/notifications/unread-count*', route => {
+    unreadCalls++;
+    return route.fulfill({ json: { success: true, data: { unreadCount: unreadCalls } } });
+  });
+  await page.clock.install();
+  await page.goto('/dashboard');
+  await expect(page.getByText('QA Demo: Goa Weekend').first()).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => unreadCalls).toBeGreaterThan(0);
+  const initialCalls = unreadCalls;
+  await page.clock.fastForward(21_000);
+  await expect.poll(() => unreadCalls).toBeGreaterThan(initialCalls);
+});

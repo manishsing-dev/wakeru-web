@@ -112,13 +112,13 @@ test('native split validation rejects percentages that do not total 100', () => 
   });
 });
 
-test('native exact split validation uses the one-minor-unit tolerance', () => {
+test('exact split validation rejects a one-minor-unit mismatch like the backend', () => {
   const valid = validateSplitInputs({
     amountLocal: 100,
     splitMethod: 'exact',
     members: [
       { userId: 'u1', displayName: 'Alice', amountLocal: 50 },
-      { userId: 'u2', displayName: 'Bob', amountLocal: 50.01 },
+      { userId: 'u2', displayName: 'Bob', amountLocal: 50 },
     ],
   });
   const invalid = validateSplitInputs({
@@ -126,7 +126,7 @@ test('native exact split validation uses the one-minor-unit tolerance', () => {
     splitMethod: 'exact',
     members: [
       { userId: 'u1', displayName: 'Alice', amountLocal: 50 },
-      { userId: 'u2', displayName: 'Bob', amountLocal: 50.02 },
+      { userId: 'u2', displayName: 'Bob', amountLocal: 50.01 },
     ],
   });
 
@@ -198,4 +198,13 @@ test('itemized splits with tax and tip preserve exact minor-unit sum across 3-wa
   assert.equal(itemized.length, 3);
   const sum = itemized.reduce((acc, s) => acc + Math.round(s.amount * 100), 0);
   assert.equal(sum, 12000);
+});
+
+test('ARCH-03 golden vectors: FX rounding and weighted remainders', () => {
+  const members = ['u1', 'u2', 'u3'].map(userId => ({userId, displayName: userId}));
+  const fx = calculateExpenseSplitsMinor({amountLocal: 0.03, exchangeRate: 0.5, splitMethod: 'equal', payerId: 'u1', memberIds: members.map(m => m.userId), allTripMembers: members});
+  assert.deepEqual(fx.map(s => s.amountLocalMinor), [1, 1, 1]);
+  assert.deepEqual(fx.map(s => s.amountBaseMinor), [1, 1, 0]);
+  const weighted = calculateExpenseSplitsMinor({amountLocal: 10, exchangeRate: 1, splitMethod: 'percentage', payerId: 'u1', members: members.map((m, i) => ({...m, percentage: [33.33, 33.33, 33.34][i]}))});
+  assert.deepEqual(weighted.map(s => s.amountLocalMinor), [333, 333, 334]);
 });

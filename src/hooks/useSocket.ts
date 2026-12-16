@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/AuthContext';
-import { queryKeys } from './queryKeys';
 
 const LIVE_FEED_COOLDOWN_MS = 2_000;
 
@@ -19,40 +18,36 @@ export function useSocket() {
   useEffect(() => {
     if (!isInitialized || !isAuthenticated || typeof window === 'undefined') return;
 
-    const triggerLiveInvalidation = (force = false) => {
+    const triggerLiveInvalidation = () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
       const now = Date.now();
-      if (!force && now - lastRefreshAtRef.current < LIVE_FEED_COOLDOWN_MS) {
+      if (now - lastRefreshAtRef.current < LIVE_FEED_COOLDOWN_MS) {
         return;
       }
       lastRefreshAtRef.current = now;
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.notifications.unreadCount,
-      });
-      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      void queryClient.invalidateQueries({ queryKey: ['settlements'] });
-      void queryClient.invalidateQueries({ queryKey: ['ledger'] });
-      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-      void queryClient.invalidateQueries({ queryKey: ['trips'] });
+      const liveKeys = new Set(['notifications', 'settlements', 'ledger', 'dashboard', 'trips', 'expenses']);
+      void queryClient.invalidateQueries(
+        { predicate: query => liveKeys.has(String(query.queryKey[0])), refetchType: 'active' },
+        { cancelRefetch: false },
+      );
     };
 
     const refreshLiveFeeds = () => {
       if (document.visibilityState === 'visible') {
-        triggerLiveInvalidation(false);
+        triggerLiveInvalidation();
       }
     };
 
     const handleOnline = () => {
-      triggerLiveInvalidation(true);
+      triggerLiveInvalidation();
     };
 
     document.addEventListener('visibilitychange', refreshLiveFeeds);
-    window.addEventListener('focus', refreshLiveFeeds);
     window.addEventListener('online', handleOnline);
     const interval = window.setInterval(refreshLiveFeeds, 20_000);
 
     return () => {
       document.removeEventListener('visibilitychange', refreshLiveFeeds);
-      window.removeEventListener('focus', refreshLiveFeeds);
       window.removeEventListener('online', handleOnline);
       window.clearInterval(interval);
     };
