@@ -144,6 +144,23 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
 
     let putBodyReceived: any = null;
     let revokeCalled = false;
+    let auditLogsState = [
+      {
+        id: 'aud_1',
+        clientId: 'cli_claude_1',
+        clientName: 'Claude Desktop',
+        grantId: 'mcpg_claude_1',
+        operation: 'add_stop',
+        action: 'add_stops',
+        tripId: 'trip_goa_1',
+        targetId: null,
+        decision: 'executed',
+        outcome: 'success',
+        correlationId: 'mcp_test_corr_1',
+        metadata: { mode: 'always_allow' },
+        createdAt: new Date().toISOString(),
+      },
+    ];
 
     await page.route('**/api/**', async (route) => {
       const url = route.request().url();
@@ -244,6 +261,24 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
         });
       }
 
+      if (url.includes('/api/v1/mcp/audit-logs/aud_1') && route.request().method() === 'DELETE') {
+        auditLogsState = auditLogsState.filter((item) => item.id !== 'aud_1');
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true, data: { deleted: true } }),
+        });
+      }
+
+      if (url.includes('/api/v1/mcp/audit-logs') && route.request().method() === 'DELETE') {
+        auditLogsState = [];
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true, data: { deletedCount: 1 } }),
+        });
+      }
+
       if (url.includes('/api/v1/mcp/audit-logs')) {
         return route.fulfill({
           status: 200,
@@ -251,24 +286,8 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
           body: JSON.stringify({
             success: true,
             data: {
-              logs: [
-                {
-                  id: 'aud_1',
-                  clientId: 'cli_claude_1',
-                  clientName: 'Claude Desktop',
-                  grantId: 'mcpg_claude_1',
-                  operation: 'add_stop',
-                  action: 'add_stops',
-                  tripId: 'trip_goa_1',
-                  targetId: null,
-                  decision: 'executed',
-                  outcome: 'success',
-                  correlationId: 'mcp_test_corr_1',
-                  metadata: { mode: 'always_allow' },
-                  createdAt: new Date().toISOString(),
-                },
-              ],
-              totalCount: 1,
+              logs: auditLogsState,
+              totalCount: auditLogsState.length,
               page: 1,
               limit: 15,
             },
@@ -318,6 +337,9 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     expect(overflowInfo.scrollWidth).toBeLessThanOrEqual(overflowInfo.innerWidth + 2);
     await page.getByRole('tab', { name: /Audit History/i }).click();
     await expect(page.getByText('mcp_test_corr_1').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Delete audit log add_stops' }).first().click();
+    await page.getByRole('button', { name: 'Delete Entry' }).click();
+    await expect(page.getByText('mcp_test_corr_1')).toHaveCount(0);
 
     // Switch back to Permissions tab & revoke client via confirmation dialog
     await page.getByRole('tab', { name: /Permissions & Clients/i }).click();

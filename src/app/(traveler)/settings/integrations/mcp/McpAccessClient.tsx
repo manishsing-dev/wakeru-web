@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  type McpAuditLogItem,
   type McpConnectionItem,
   type McpOperationDescriptor,
   type McpOperationRuleMap,
@@ -16,6 +17,8 @@ import {
   type McpTripScopeMode,
 } from '@/api/mcpPermissions';
 import {
+  useClearMcpAuditLogs,
+  useDeleteMcpAuditLog,
   useMcpAuditLogs,
   useMcpConnections,
   usePreviewMcpPolicy,
@@ -198,6 +201,8 @@ export function McpAccessClient() {
   const previewMutation = usePreviewMcpPolicy();
   const updateMutation = useUpdateMcpPolicy();
   const revokeMutation = useRevokeMcpConnection();
+  const deleteAuditLogMutation = useDeleteMcpAuditLog();
+  const clearAuditLogsMutation = useClearMcpAuditLogs();
 
   const [activeTab, setActiveTab] = useState<'permissions' | 'audit'>('permissions');
   const [selectedGrantId, setSelectedGrantId] = useState<string>('');
@@ -430,6 +435,45 @@ export function McpAccessClient() {
       tone: 'destructive',
       onConfirm: async () => {
         await revokeMutation.mutateAsync(conn.grantId);
+      },
+    });
+  };
+
+  const handleDeleteAuditLog = (log: McpAuditLogItem) => {
+    showConfirmDialog({
+      title: 'Delete audit entry?',
+      message: `Remove "${log.action}" (${log.clientName || log.clientId}) from your MCP audit history? This cannot be undone.`,
+      confirmLabel: 'Delete Entry',
+      cancelLabel: 'Cancel',
+      destructive: true,
+      tone: 'destructive',
+      onConfirm: async () => {
+        const currentCount = auditLogsQuery.data?.logs?.length ?? 0;
+        await deleteAuditLogMutation.mutateAsync(log.id);
+        if (currentCount <= 1 && auditPage > 1) {
+          setAuditPage((p) => Math.max(1, p - 1));
+        }
+      },
+    });
+  };
+
+  const handleClearAuditLogs = () => {
+    const hasFilter = Boolean(auditGrantFilter || auditDecisionFilter);
+    showConfirmDialog({
+      title: hasFilter ? 'Clear filtered audit logs?' : 'Clear all MCP audit history?',
+      message: hasFilter
+        ? 'All MCP audit entries matching the active client/decision filters will be permanently deleted.'
+        : 'All recorded MCP activity and security audit entries for your account will be permanently deleted.',
+      confirmLabel: hasFilter ? 'Clear Filtered' : 'Clear All',
+      cancelLabel: 'Cancel',
+      destructive: true,
+      tone: 'destructive',
+      onConfirm: async () => {
+        await clearAuditLogsMutation.mutateAsync({
+          grantId: auditGrantFilter || undefined,
+          decision: auditDecisionFilter || undefined,
+        });
+        setAuditPage(1);
       },
     });
   };
@@ -1093,6 +1137,18 @@ export function McpAccessClient() {
                 </option>
               ))}
             </select>
+
+            {(auditLogsQuery.data?.logs?.length ?? 0) > 0 ? (
+              <Button
+                variant="danger"
+                size="sm"
+                leftIcon={<AppIcon name="trash-2" size={13} />}
+                loading={clearAuditLogsMutation.isPending}
+                onClick={handleClearAuditLogs}
+              >
+                {auditGrantFilter || auditDecisionFilter ? 'Clear Filtered' : 'Clear History'}
+              </Button>
+            ) : null}
           </div>
         </div>
 
@@ -1148,7 +1204,19 @@ export function McpAccessClient() {
                     ) : null}
                     <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
                       <span className="truncate">Trip: {tripLabel}</span>
-                      <span className="truncate">{log.correlationId || '—'}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="truncate">{log.correlationId || '—'}</span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Delete audit log ${log.action}`}
+                          disabled={deleteAuditLogMutation.isPending}
+                          onClick={() => handleDeleteAuditLog(log)}
+                          leftIcon={<AppIcon name="trash-2" size={13} />}
+                        >
+                          Delete
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -1172,7 +1240,8 @@ export function McpAccessClient() {
                     <th className="py-2 pr-2.5 font-semibold">Trip</th>
                     <th className="py-2 pr-2.5 font-semibold">Decision</th>
                     <th className="py-2 pr-2.5 font-semibold">Outcome</th>
-                    <th className="py-2 font-semibold">Correlation ID</th>
+                    <th className="py-2 pr-2.5 font-semibold">Correlation ID</th>
+                    <th className="py-2 text-right font-semibold">Actions</th>
                   </tr>
                 </thead>
                 <tbody
@@ -1243,8 +1312,20 @@ export function McpAccessClient() {
                             <span style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>—</span>
                           )}
                         </td>
-                        <td className="py-2.5 font-mono text-[11px]" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
+                        <td className="py-2.5 pr-3 font-mono text-[11px]" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
                           {log.correlationId || '—'}
+                        </td>
+                        <td className="py-2.5 text-right">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Delete audit log ${log.action}`}
+                            disabled={deleteAuditLogMutation.isPending}
+                            onClick={() => handleDeleteAuditLog(log)}
+                            leftIcon={<AppIcon name="trash-2" size={13} />}
+                          >
+                            Delete
+                          </Button>
                         </td>
                       </tr>
                     );

@@ -126,3 +126,43 @@ export function useRevokeMcpConnection() {
     },
   });
 }
+
+export function useDeleteMcpAuditLog() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (logId: string) => {
+      const res = await mcpPermissionsApi.deleteAuditLog(logId);
+      return res.data;
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['mcp', 'auditLogs'] });
+      showToast.success('Audit Entry Deleted', 'The selected MCP audit event has been removed.');
+    },
+    onError: (err) => {
+      const msg = err instanceof Error ? err.message : 'Unable to delete audit entry.';
+      showToast.error('Delete Failed', msg);
+    },
+  });
+}
+
+export function useClearMcpAuditLogs() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (params?: { grantId?: string; decision?: string }) => {
+      const res = await mcpPermissionsApi.clearAuditLogs(params);
+      return res.data;
+    },
+    onSuccess: async (data) => {
+      await queryClient.invalidateQueries({ queryKey: ['mcp', 'auditLogs'] });
+      const count = data?.deletedCount ?? 0;
+      showToast.success(
+        'Audit History Cleared',
+        count > 0 ? `Removed ${count} audit log ${count === 1 ? 'entry' : 'entries'}.` : 'Audit log cleared.',
+      );
+    },
+    onError: (err) => {
+      const msg = err instanceof Error ? err.message : 'Unable to clear audit history.';
+      showToast.error('Clear Failed', msg);
+    },
+  });
+}

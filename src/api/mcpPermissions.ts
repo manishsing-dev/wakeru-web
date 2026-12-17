@@ -162,4 +162,19 @@ export const mcpPermissionsApi = {
       },
       skipRetry: true,
     }),
+
+  deleteAuditLog: (logId: string): Promise<ApiResponse<{ deleted: boolean }>> =>
+    apiClient.delete(`/mcp/audit-logs/${encodeURIComponent(logId)}`, { skipRetry: true }),
+
+  clearAuditLogs: (params?: {
+    grantId?: string;
+    decision?: string;
+  }): Promise<ApiResponse<{ deletedCount: number }>> =>
+    apiClient.delete('/mcp/audit-logs', {
+      params: {
+        ...(params?.grantId ? { grantId: params.grantId } : {}),
+        ...(params?.decision ? { decision: params.decision } : {}),
+      },
+      skipRetry: true,
+    }),
 };

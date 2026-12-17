@@ -40,6 +40,8 @@ test('WAK-MCP-PERM-001: MCP Access settings route & navigation links exist', () 
   assert.match(clientSrc, /GlassCard/);
   assert.match(clientSrc, /formatGrantTag/);
   assert.match(clientSrc, /getOutcomeBadgeVariant/);
+  assert.match(clientSrc, /Delete Entry/);
+  assert.match(clientSrc, /Clear History/);
 
   const hooksFile = path.resolve(process.cwd(), 'src/hooks/useMcpPermissions.ts');
   const hooksSrc = fs.readFileSync(hooksFile, 'utf-8');
@@ -47,9 +49,13 @@ test('WAK-MCP-PERM-001: MCP Access settings route & navigation links exist', () 
   assert.match(hooksSrc, /staleTime:\s*30_000/);
   assert.match(hooksSrc, /refetchOnWindowFocus:\s*false/);
   assert.match(hooksSrc, /keepPreviousData/);
+  assert.match(hooksSrc, /useDeleteMcpAuditLog/);
+  assert.match(hooksSrc, /useClearMcpAuditLogs/);
 
   const apiSrc = fs.readFileSync(apiFile, 'utf-8');
   assert.match(apiSrc, /'add_expense'/);
+  assert.match(apiSrc, /deleteAuditLog/);
+  assert.match(apiSrc, /clearAuditLogs/);
 
   const queryKeysSrc = fs.readFileSync(
     path.resolve(process.cwd(), 'src/hooks/queryKeys.ts'),
