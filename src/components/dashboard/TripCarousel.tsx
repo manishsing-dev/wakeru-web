@@ -100,13 +100,21 @@ export function TripCarousel({
     };
   }, [count, hasMultiple]);
 
+  const hasPlanningTrips = trips.some((t) => {
+    const rawStatus = (t.status || '').toLowerCase();
+    return rawStatus === 'planning' || rawStatus === 'planned';
+  });
   const sectionTitle =
     count > 1
       ? isActiveList
-        ? 'Active Trips'
+        ? hasPlanningTrips
+          ? 'Open & Planning Trips'
+          : 'Active Trips'
         : 'Recent Trips'
       : isActiveList
-        ? 'Upcoming Trip'
+        ? hasPlanningTrips
+          ? 'Planned Trip'
+          : 'Upcoming Trip'
         : 'Recent Trip';
 
   return (
@@ -280,14 +288,20 @@ export function TripCarousel({
           >
             {trips.map((trip, index) => {
               const id = trip.tripId || trip._id || trip.id;
+              const rawStatus = (trip.status || '').toLowerCase();
+              const isPlanning = rawStatus === 'planning' || rawStatus === 'planned';
               const isEnded =
                 !isActiveList ||
+                rawStatus === 'completed' ||
+                rawStatus === 'archived' ||
                 (typeof trip.daysLeft === 'number' && trip.daysLeft < 0);
               const statusLabel = isEnded
                 ? 'Completed'
-                : trip.daysLeft === 0
-                  ? 'Last day'
-                  : 'Active';
+                : isPlanning
+                  ? 'Planning'
+                  : trip.daysLeft === 0
+                    ? 'Last day'
+                    : 'Active';
 
 
               return (

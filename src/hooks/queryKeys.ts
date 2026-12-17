@@ -261,9 +261,9 @@ export const queryKeys = {
   },
   mcp: {
     all: ['mcp'] as const,
-    connections: ['mcp', 'connections'] as const,
-    connectionDetail: (grantId: string) => ['mcp', 'connection', grantId] as const,
-    auditLogs: (params?: Record<string, unknown>) => ['mcp', 'auditLogs', params ?? {}] as const,
+    connections: () => scoped('mcp', 'connections'),
+    connectionDetail: (grantId: string) => scoped('mcp', 'connection', grantId),
+    auditLogs: (params?: Record<string, unknown>) => scoped('mcp', 'auditLogs', params ?? {}),
   },
   seasonalThemes: {
     all: ['seasonalThemes'] as const,

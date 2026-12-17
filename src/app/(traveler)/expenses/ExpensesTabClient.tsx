@@ -194,7 +194,11 @@ export function ExpensesTabClient() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedExpense, setSelectedExpense] = useState<IExpense | null>(null);
 
-  const { data: dashData } = useDashboard();
+  const {
+    data: dashData,
+    isLoading: isDashboardLoading,
+    isError: isDashboardError,
+  } = useDashboard();
   const dateRange = useMemo(
     () => getDateRange(datePreset, customStartDate, customEndDate),
     [datePreset, customStartDate, customEndDate],
@@ -300,12 +304,20 @@ export function ExpensesTabClient() {
   const { data: fullSelectedExpense, isLoading: isDetailLoading } = useExpense(selectedId);
   const detailExpense = fullSelectedExpense ?? selectedExpense;
 
+  const isExpensesPending = isLoading && !data;
+  const isBalancesPending = isDashboardLoading && !balances;
+  const isExpensesUnavailable = isError && !data;
+  const isBalancesUnavailable = isDashboardError && !balances;
+
   const summaryCards: Array<{
     key: ExpenseFilterType;
     label: string;
     amount: number;
     icon: AppIconName;
     tone: 'primary' | 'positive' | 'negative';
+    isPending: boolean;
+    isUnavailable: boolean;
+    isStale: boolean;
   }> = [
     {
       key: 'all',
@@ -313,6 +325,9 @@ export function ExpensesTabClient() {
       amount: totalSpent,
       icon: 'wallet',
       tone: 'primary',
+      isPending: isExpensesPending,
+      isUnavailable: isExpensesUnavailable,
+      isStale: Boolean(isError && data),
     },
     {
       key: 'you_paid',
@@ -320,6 +335,9 @@ export function ExpensesTabClient() {
       amount: balances?.totalLent ?? 0,
       icon: 'users',
       tone: 'positive',
+      isPending: isBalancesPending,
+      isUnavailable: isBalancesUnavailable,
+      isStale: Boolean(isDashboardError && balances),
     },
     {
       key: 'you_owe',
@@ -327,6 +345,9 @@ export function ExpensesTabClient() {
       amount: balances?.totalOwed ?? 0,
       icon: 'trending-down',
       tone: 'negative',
+      isPending: isBalancesPending,
+      isUnavailable: isBalancesUnavailable,
+      isStale: Boolean(isDashboardError && balances),
     },
   ];
 
@@ -469,23 +490,47 @@ export function ExpensesTabClient() {
               </span>
 
               <div className="min-w-0 flex-1">
-                <p
-                  className="truncate text-sm font-extrabold tabular-nums sm:text-base"
-                  style={{
-                    ...NUMERIC_STYLE,
-                    color:
-                      item.tone === 'positive'
-                        ? 'var(--token-semantic-colors-balance-owed-to-me-text)'
-                        : item.tone === 'negative'
-                          ? 'var(--token-semantic-colors-balance-i-owe-text)'
-                          : 'var(--token-semantic-colors-text-primary)',
-                  }}
-                >
-                  {formatCurrency(item.amount, baseCurrency)}
-                </p>
-                <Typography variant="caption" color="textSecondary" truncate className="block">
-                  {item.label}
-                </Typography>
+                {item.isPending ? (
+                  <div className="space-y-1" aria-busy="true" aria-label={`Loading ${item.label}`}>
+                    <Skeleton height={22} width={88} />
+                    <Typography variant="caption" color="textSecondary" truncate className="block">
+                      {item.label} · Loading…
+                    </Typography>
+                  </div>
+                ) : item.isUnavailable ? (
+                  <>
+                    <p
+                      className="truncate text-sm font-bold sm:text-base"
+                      style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+                    >
+                      Unavailable
+                    </p>
+                    <Typography variant="caption" color="textSecondary" truncate className="block">
+                      {item.label}
+                    </Typography>
+                  </>
+                ) : (
+                  <>
+                    <p
+                      className="truncate text-sm font-extrabold tabular-nums sm:text-base"
+                      style={{
+                        ...NUMERIC_STYLE,
+                        color:
+                          item.tone === 'positive'
+                            ? 'var(--token-semantic-colors-balance-owed-to-me-text)'
+                            : item.tone === 'negative'
+                              ? 'var(--token-semantic-colors-balance-i-owe-text)'
+                              : 'var(--token-semantic-colors-text-primary)',
+                      }}
+                    >
+                      {formatCurrency(item.amount, baseCurrency)}
+                    </p>
+                    <Typography variant="caption" color="textSecondary" truncate className="block">
+                      {item.label}
+                      {item.isStale ? ' (stale)' : ''}
+                    </Typography>
+                  </>
+                )}
               </div>
             </button>
           );

@@ -19,6 +19,10 @@ import type {
 } from '@/types/travelPlan.types';
 import type { IStop } from '@/types/trip.types';
 import { getStopDisplayLabel, isPlaceholderStop } from './tripDestinationUtils';
+import {
+  buildChronologicalTimelineEntries,
+  type ChronologicalTimelineEntry,
+} from './travelPlanTimelineUtils';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -26,15 +30,7 @@ import { GlassCard } from '@/design-system/components/GlassCard';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 
-export interface TimelineEntry {
-  key: string;
-  date: string;
-  day?: IItineraryDay;
-  stop?: IStop;
-  dayNumber: number;
-  destination: string;
-  isPlanned: boolean;
-}
+export type TimelineEntry = ChronologicalTimelineEntry;
 
 interface IndexedActivity {
   item: IItineraryActivity;
@@ -96,25 +92,6 @@ const NUMERIC_STYLE: React.CSSProperties = {
   fontVariantNumeric: 'var(--token-semantic-typography-currency-variant)',
 };
 
-function addDaysIso(isoDate: string, daysToAdd: number): string {
-  const base = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`);
-  if (!Number.isFinite(base.getTime())) return isoDate.slice(0, 10);
-  base.setUTCDate(base.getUTCDate() + daysToAdd);
-  return base.toISOString().slice(0, 10);
-}
-
-function diffDaysInclusive(startIso?: string, endIso?: string): number {
-  if (!startIso || !endIso) return 1;
-  const s = new Date(`${startIso.slice(0, 10)}T00:00:00Z`).getTime();
-  const e = new Date(`${endIso.slice(0, 10)}T00:00:00Z`).getTime();
-  if (!Number.isFinite(s) || !Number.isFinite(e) || e < s) return 1;
-  return Math.min(Math.floor((e - s) / 86_400_000) + 1, 31);
-}
-
-function normalizePlace(value?: string): string {
-  return value?.trim().toLocaleLowerCase() ?? '';
-}
-
 function formatDayPillParts(isoDate: string): { dayNum: string; weekday: string; full: string } {
   const d = new Date(`${isoDate.slice(0, 10)}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) {
@@ -128,19 +105,6 @@ function formatDayPillParts(isoDate: string): { dayNum: string; weekday: string;
     weekday,
     full: `${weekday}, ${dayNum} ${month}`,
   };
-}
-
-function isRealDestination(value: string | undefined, tripTitle?: string): boolean {
-  if (!value) return false;
-  const trimmed = value.trim();
-  if (!trimmed) return false;
-  if (trimmed === 'Trip day' || trimmed === 'Primary Stop' || trimmed === 'No destination yet') {
-    return false;
-  }
-  if (tripTitle && normalizePlace(trimmed) === normalizePlace(tripTitle)) {
-    return false;
-  }
-  return true;
 }
 
 function getActivityIcon(category?: IItineraryActivity['category']): string {
@@ -158,11 +122,6 @@ function getActivityIcon(category?: IItineraryActivity['category']): string {
     default:
       return 'compass';
   }
-}
-
-function getActivityCategoryLabel(category?: IItineraryActivity['category']): string {
-  const found = ACTIVITY_CATEGORIES.find((item) => item.value === category);
-  return found ? found.label : 'Activity';
 }
 
 function timeToMinutes(raw?: string): number {
@@ -304,82 +263,22 @@ export function TripItineraryTimeline({
     [stops],
   );
 
-  // Build full trip date strip (including empty unplanned days)
-  const entries = useMemo<TimelineEntry[]>(() => {
-    const startIso = tripStartDate ? tripStartDate.slice(0, 10) : new Date().toISOString().slice(0, 10);
-    const spanCount = diffDaysInclusive(startIso, tripEndDate);
-    const totalDays = Math.max(spanCount, days.length || 1);
-
-    const byDate = new Map<string, IItineraryDay>();
-    const unlinkedDays: IItineraryDay[] = [];
-    for (const d of days) {
-      const iso = d.date ? d.date.slice(0, 10) : '';
-      if (iso) {
-        if (!byDate.has(iso)) byDate.set(iso, d);
-      } else {
-        unlinkedDays.push(d);
-      }
-    }
-
-    const result: TimelineEntry[] = [];
-    for (let i = 0; i < totalDays; i += 1) {
-      const dayIso = addDaysIso(startIso, i);
-      const dayObj = byDate.get(dayIso) || unlinkedDays[i];
-      const matchedStop = orderedStops.find((candidate) => {
-        if (dayObj?.stopId) return (candidate._id || candidate.id) === dayObj.stopId;
-        const stopDate = candidate.startDate?.slice(0, 10);
-        if (stopDate && stopDate === dayIso) return true;
-        const dayPlace = normalizePlace(dayObj?.destination || dayObj?.location);
-        return (
-          Boolean(dayPlace) &&
-          [candidate.name, candidate.city].some((place) => normalizePlace(place) === dayPlace)
-        );
-      });
-
-      const rawPlace = dayObj?.destination || dayObj?.location || matchedStop?.city || matchedStop?.name;
-      const cleanDest = isRealDestination(rawPlace, tripTitle) ? String(rawPlace).trim() : '';
-      const hasPlannedActivities = Boolean(
-        dayObj &&
-          ((dayObj.activities && dayObj.activities.length > 0) ||
-            dayObj.morningActivity ||
-            dayObj.afternoonActivity ||
-            dayObj.sunsetActivity ||
-            dayObj.eveningActivity ||
-            dayObj.theme),
-      );
-
-      result.push({
-        key: dayIso,
-        date: dayIso,
-        day: dayObj,
-        stop: matchedStop,
-        dayNumber: i + 1,
-        destination: cleanDest,
-        isPlanned: hasPlannedActivities,
-      });
-    }
-
-    // Append any extra dated days saved beyond the trip window
-    for (const [iso, dayObj] of byDate.entries()) {
-      if (!result.some((r) => r.key === iso)) {
-        const rawPlace = dayObj.destination || dayObj.location;
-        result.push({
-          key: iso,
-          date: iso,
-          day: dayObj,
-          dayNumber: result.length + 1,
-          destination: isRealDestination(rawPlace, tripTitle) ? String(rawPlace).trim() : '',
-          isPlanned: Boolean((dayObj.activities?.length ?? 0) > 0 || dayObj.theme),
-        });
-      }
-    }
-
-    return result;
-  }, [tripStartDate, tripEndDate, days, orderedStops, tripTitle]);
-
-  const plannedCount = useMemo(
-    () => entries.filter((e) => e.isPlanned).length,
-    [entries],
+  // Build strictly chronological trip date strip separating pre-/post-trip logistics (WAK-31)
+  const {
+    entries,
+    tripDaysTotal,
+    tripDaysPlanned,
+    outsideDaysCount,
+  } = useMemo(
+    () =>
+      buildChronologicalTimelineEntries({
+        tripStartDate,
+        tripEndDate,
+        days,
+        orderedStops,
+        tripTitle,
+      }),
+    [tripStartDate, tripEndDate, days, orderedStops, tripTitle],
   );
 
   // Default to today during an active trip, else Day 1
@@ -910,7 +809,11 @@ export function TripItineraryTimeline({
                       : 'var(--token-semantic-colors-text-secondary)',
                   }}
                 >
-                  {parts.weekday}
+                  {entry.scope === 'pre_trip'
+                    ? 'Pre'
+                    : entry.scope === 'post_trip'
+                      ? 'Post'
+                      : parts.weekday}
                 </span>
                 <span className="mt-1 flex h-1.5 items-center justify-center">
                   {actCount > 0 ? (
@@ -935,7 +838,8 @@ export function TripItineraryTimeline({
             className="glass-panel-subtle rounded-full px-2.5 py-1 text-xs font-medium"
             style={{ color: 'var(--token-semantic-colors-text-primary)' }}
           >
-            {plannedCount} of {entries.length} {entries.length === 1 ? 'day' : 'days'} planned
+            {tripDaysPlanned} of {tripDaysTotal} trip {tripDaysTotal === 1 ? 'day' : 'days'} planned
+            {outsideDaysCount > 0 ? ` · +${outsideDaysCount} pre/post` : ''}
           </span>
           {canEdit && orderedStops.length > 0 ? (
             <Button
@@ -957,17 +861,36 @@ export function TripItineraryTimeline({
           padding="md"
           className="rounded-2xl sm:p-5"
           role="region"
-          aria-label={`Day ${activeEntry.dayNumber} timeline`}
+          aria-label={
+            activeEntry.scope === 'pre_trip'
+              ? 'Pre-trip logistics timeline'
+              : activeEntry.scope === 'post_trip'
+                ? 'Post-trip logistics timeline'
+                : `Day ${activeEntry.dayNumber} timeline`
+          }
         >
           {/* Day Card Header */}
           <div className="relative flex items-start justify-between gap-3 border-b pb-3" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
             <div className="min-w-0 space-y-1">
-              <h2
-                className="text-base font-extrabold tracking-tight sm:text-lg"
-                style={{ color: 'var(--token-semantic-colors-text-primary)' }}
-              >
-                Day {activeEntry.dayNumber} · {activePillParts.full}
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2
+                  className="text-base font-extrabold tracking-tight sm:text-lg"
+                  style={{ color: 'var(--token-semantic-colors-text-primary)' }}
+                >
+                  {activeEntry.scope === 'pre_trip'
+                    ? `Pre-trip · ${activePillParts.full}`
+                    : activeEntry.scope === 'post_trip'
+                      ? `Post-trip · ${activePillParts.full}`
+                      : `Day ${activeEntry.dayNumber} · ${activePillParts.full}`}
+                </h2>
+                {activeEntry.scope !== 'trip' ? (
+                  <Badge
+                    size="sm"
+                    variant="neutral"
+                    label={activeEntry.scope === 'pre_trip' ? 'Pre-trip logistics' : 'Post-trip logistics'}
+                  />
+                ) : null}
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className="inline-flex items-center gap-1 text-xs font-medium"

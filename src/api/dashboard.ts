@@ -29,6 +29,12 @@ export interface DashboardPendingAction {
   message: string;
   priority?: 'urgent' | 'normal' | string;
   count?: number;
+  actionData?: {
+    tab?: string;
+    filter?: string;
+    tripIds?: string[];
+    [key: string]: unknown;
+  };
 }
 
 export interface DashboardQuickStats {
@@ -57,6 +63,8 @@ export interface DashboardTripPreview {
   startDate?: string;
   endDate?: string;
   daysLeft?: number;
+  totalBudget?: number;
+  budget?: number;
   totalSpent?: number;
   baseCurrency?: string;
   memberCount?: number;

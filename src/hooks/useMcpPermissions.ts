@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   mcpPermissionsApi,
   type McpPolicyUpdateInput,
@@ -10,8 +10,11 @@ import { queryKeys } from './queryKeys';
 export function useMcpConnections() {
   const { isAuthenticated, isInitialized } = useAuth();
   return useQuery({
-    queryKey: queryKeys.mcp.connections,
+    queryKey: queryKeys.mcp.connections(),
     enabled: isInitialized && isAuthenticated,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
     retry: false,
     queryFn: async () => {
       const res = await mcpPermissionsApi.listConnections();
@@ -26,16 +29,22 @@ export function useMcpConnections() {
   });
 }
 
-export function useMcpAuditLogs(filters: {
-  grantId?: string;
-  decision?: string;
-  page?: number;
-  limit?: number;
-}) {
+export function useMcpAuditLogs(
+  filters: {
+    grantId?: string;
+    decision?: string;
+    page?: number;
+    limit?: number;
+  },
+  options?: { enabled?: boolean },
+) {
   const { isAuthenticated, isInitialized } = useAuth();
   return useQuery({
     queryKey: queryKeys.mcp.auditLogs(filters),
-    enabled: isInitialized && isAuthenticated,
+    enabled: isInitialized && isAuthenticated && (options?.enabled ?? true),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
     retry: false,
     queryFn: async () => {
       const res = await mcpPermissionsApi.listAuditLogs(filters);
@@ -81,7 +90,7 @@ export function useUpdateMcpPolicy() {
     },
     onSuccess: async (_data, vars) => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.mcp.connections }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.mcp.connections() }),
         queryClient.invalidateQueries({ queryKey: queryKeys.mcp.connectionDetail(vars.grantId) }),
         queryClient.invalidateQueries({ queryKey: ['mcp', 'auditLogs'] }),
       ]);
@@ -103,7 +112,7 @@ export function useRevokeMcpConnection() {
     },
     onSuccess: async () => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.mcp.connections }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.mcp.connections() }),
         queryClient.invalidateQueries({ queryKey: ['mcp', 'auditLogs'] }),
       ]);
       showToast.success(

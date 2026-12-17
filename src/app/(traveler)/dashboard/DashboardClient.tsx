@@ -18,6 +18,7 @@ import { TripCarousel } from '@/components/dashboard/TripCarousel';
 import { BalanceBreakdownModal } from '@/components/finance/BalanceBreakdownModal';
 import { useAuth } from '@/features/auth/AuthContext';
 import { dashboardApi } from '@/api/dashboard';
+import { getDashboardActionRoute } from '@/lib/dashboardNavigation';
 import { queryKeys } from '@/hooks/queryKeys';
 import { useDashboard } from '@/hooks/useDashboard';
 import { useUserJourneyState } from '@/hooks/useUserJourneyState';
@@ -426,26 +427,7 @@ export function DashboardClient() {
             <div className="flex flex-wrap gap-2.5">
               {pendingActions.map((action, i) => {
                 const isUrgent = action.priority === 'urgent';
-                const getActionRoute = (actionType: string) => {
-                  switch (actionType) {
-                    case 'view_analytics':
-                      return '/analytics';
-                    case 'view_you_owe':
-                      return '/settlements?tab=payable';
-                    case 'view_friend_requests':
-                      return '/friends';
-                    case 'view_invitations':
-                      return '/invitations';
-                    case 'view_trips':
-                      return '/trips';
-                    case 'view_bills':
-                    case 'view_goals':
-                      return '/finance';
-                    default:
-                      return '/settlements';
-                  }
-                };
-                const targetRoute = getActionRoute(action.actionType);
+                const targetRoute = getDashboardActionRoute(action);
                 return (
                   <button
                     key={`${action.actionType}-${i}`}

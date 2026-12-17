@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/features/auth/AuthContext';
+import { isTripEndingSoon } from '@/lib/dashboardNavigation';
 import { usePendingInvitations } from '@/hooks/useInvitations';
 import { useAdminJoinRequests } from '@/hooks/useJoinRequests';
 import { useLatestTrip, useMyTrips } from '@/hooks/useTrips';
@@ -57,10 +58,26 @@ const TRAVEL_VIBES: Array<{
   { id: 'backpacking', label: 'Backpacking', query: 'Backpacking', icon: 'map-pin' },
 ];
 
-export function TripsTabClient() {
+export function TripsTabClient({
+  initialFilter,
+  initialStatus,
+}: {
+  initialFilter?: string;
+  initialStatus?: string;
+}) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user } = useAuth();
-  const [statusFilter, setStatusFilter] = useState<TripStatusFilter>('active');
+  const activeFilterParam = (searchParams.get('filter') ?? initialFilter ?? '').trim();
+  const isEndingSoonFilter = activeFilterParam === 'ending-soon';
+
+  const validStatuses: TripStatusFilter[] = ['active', 'all', 'planning', 'completed', 'archived'];
+  const normalizedInitialStatus = validStatuses.includes(initialStatus as TripStatusFilter)
+    ? (initialStatus as TripStatusFilter)
+    : 'active';
+  const [statusFilter, setStatusFilter] = useState<TripStatusFilter>(
+    isEndingSoonFilter ? 'all' : normalizedInitialStatus,
+  );
   const [viewMode, setViewMode] = useState<TripsViewMode>('cards');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -70,12 +87,13 @@ export function TripsTabClient() {
 
   const queryFilters = useMemo(() => {
     const trimmed = searchQuery.trim();
+    const effectiveStatus = isEndingSoonFilter ? 'all' : statusFilter;
     return {
-      ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
-      includeArchived: statusFilter === 'archived',
+      ...(effectiveStatus !== 'all' ? { status: effectiveStatus } : {}),
+      includeArchived: effectiveStatus === 'archived',
       ...(trimmed ? { searchName: trimmed } : {}),
     };
-  }, [statusFilter, searchQuery]);
+  }, [isEndingSoonFilter, statusFilter, searchQuery]);
 
   const {
     data,
@@ -88,9 +106,13 @@ export function TripsTabClient() {
     refetch,
   } = useMyTrips(queryFilters);
 
-  const trips = useMemo(
+  const rawTrips = useMemo(
     () => data?.pages.flatMap((p) => p.trips || []) ?? [],
     [data],
+  );
+  const trips = useMemo(
+    () => (isEndingSoonFilter ? rawTrips.filter((t) => isTripEndingSoon(t)) : rawTrips),
+    [isEndingSoonFilter, rawTrips],
   );
   const stats = data?.pages[0]?.stats;
   const firstName =
@@ -102,6 +124,7 @@ export function TripsTabClient() {
 
   const spotlightTrip = useMemo(() => {
     if (
+      isEndingSoonFilter ||
       viewMode === 'table' ||
       (statusFilter !== 'all' && statusFilter !== 'active') ||
       searchQuery.trim()
@@ -110,7 +133,15 @@ export function TripsTabClient() {
     }
     if (latestTrip) return latestTrip;
     return trips.find((t) => (t.status || '').toLowerCase() === 'active') || null;
-  }, [latestTrip, trips, statusFilter, searchQuery, viewMode]);
+  }, [isEndingSoonFilter, latestTrip, trips, statusFilter, searchQuery, viewMode]);
+
+  const clearEndingSoonFilter = () => {
+    setStatusFilter('active');
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('filter');
+    const qs = params.toString();
+    router.replace(qs ? `/trips?${qs}` : '/trips', { scroll: false });
+  };
 
   const spotlightId = spotlightTrip?._id || spotlightTrip?.id || '';
   const gridTrips = useMemo(
@@ -240,7 +271,7 @@ export function TripsTabClient() {
           {[
             {
               icon: 'briefcase' as AppIconName,
-              label: 'Active Trips',
+              label: 'Active & Planning',
               value: String(stats.activeTripsCount ?? 0),
             },
             {
@@ -447,8 +478,16 @@ export function TripsTabClient() {
             <div className="min-w-0 flex-1">
               <ScrollableTabs
                 tabs={FILTERS}
-                activeKey={statusFilter}
-                onChange={setStatusFilter}
+                activeKey={isEndingSoonFilter ? 'all' : statusFilter}
+                onChange={(nextStatus) => {
+                  if (isEndingSoonFilter) {
+                    const params = new URLSearchParams(searchParams.toString());
+                    params.delete('filter');
+                    const qs = params.toString();
+                    router.replace(qs ? `/trips?${qs}` : '/trips', { scroll: false });
+                  }
+                  setStatusFilter(nextStatus);
+                }}
                 size="sm"
                 compact
                 ariaLabel="Filter trips by status"
@@ -498,6 +537,29 @@ export function TripsTabClient() {
         </div>
       </div>
 
+      {/* Ending-Soon Active Filter Banner */}
+      {isEndingSoonFilter ? (
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs"
+          style={{
+            borderColor: 'var(--token-semantic-colors-feedback-warning-border)',
+            backgroundColor: 'var(--token-semantic-colors-feedback-warning-background)',
+            color: 'var(--token-semantic-colors-text-primary)',
+          }}
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <AppIcon name="clock" size={14} />
+            <span>
+              Showing trips ending within 3 days ({trips.length}{' '}
+              {trips.length === 1 ? 'trip' : 'trips'})
+            </span>
+          </div>
+          <Button variant="outline" size="sm" onClick={clearEndingSoonFilter}>
+            Clear filter
+          </Button>
+        </div>
+      ) : null}
+
       {/* Trips Grid */}
       {isLoading ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -519,22 +581,34 @@ export function TripsTabClient() {
         <EmptyState
           icon="plane"
           title={
-            searchQuery.trim()
-              ? 'No matching trips'
-              : spotlightTrip
-                ? 'Featured trip shown above'
-                : `No ${statusFilter === 'all' ? '' : `${statusFilter} `}trips yet`
+            isEndingSoonFilter
+              ? 'No trips ending within 3 days'
+              : searchQuery.trim()
+                ? 'No matching trips'
+                : spotlightTrip
+                  ? 'Featured trip shown above'
+                  : `No ${statusFilter === 'all' ? '' : `${statusFilter} `}trips yet`
           }
           description={
-            statusFilter === 'active' && !spotlightTrip && !searchQuery.trim()
-              ? 'No active trips right now. Switch to All Trips or start planning a new adventure.'
-              : 'Create your first group trip or join an existing adventure using an invite code.'
+            isEndingSoonFilter
+              ? 'No active or planning trips have an end date within the next 3 days.'
+              : statusFilter === 'active' && !spotlightTrip && !searchQuery.trim()
+                ? 'No active trips right now. Switch to All Trips or start planning a new adventure.'
+                : 'Create your first group trip or join an existing adventure using an invite code.'
           }
           actionLabel="Create Trip"
           onAction={() => router.push('/trips/create')}
-          secondaryActionLabel={statusFilter !== 'all' ? 'View All Trips' : 'Join Trip'}
+          secondaryActionLabel={
+            isEndingSoonFilter
+              ? 'Clear Ending-Soon Filter'
+              : statusFilter !== 'all'
+                ? 'View All Trips'
+                : 'Join Trip'
+          }
           onSecondaryAction={() => {
-            if (statusFilter !== 'all') {
+            if (isEndingSoonFilter) {
+              clearEndingSoonFilter();
+            } else if (statusFilter !== 'all') {
               setStatusFilter('all');
             } else {
               router.push('/trips/join');

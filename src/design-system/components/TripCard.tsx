@@ -89,7 +89,7 @@ export function TripCard({ trip, className = '', selected = false, statusLabel, 
   const spent = Number.isFinite(rawSpent) ? rawSpent : 0;
   const status = (trip.status || 'planning').toLowerCase();
   const currentStatus = STATUS_MAP[status] || { label: status, variant: 'neutral' as BadgeVariant };
-  const statusVariant = statusLabel === 'Completed' ? 'neutral' : statusLabel === 'Last day' ? 'warning' : statusLabel === 'Active' ? 'success' : currentStatus.variant;
+  const statusVariant = statusLabel === 'Completed' ? 'neutral' : statusLabel === 'Planning' ? 'info' : statusLabel === 'Last day' ? 'warning' : statusLabel === 'Active' ? 'success' : currentStatus.variant;
   const members = (trip.members?.length ? trip.members.filter(member => member.isActive !== false) : trip.memberPreviews) ?? [];
   const memberCount = Math.max(0, trip.memberCount ?? members.length);
   const memberSummary = `${memberCount} traveler${memberCount === 1 ? '' : 's'}`;

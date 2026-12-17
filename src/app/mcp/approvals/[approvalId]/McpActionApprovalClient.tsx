@@ -30,6 +30,7 @@ const ACTION_TITLES: Record<string, string> = {
   add_stop: 'Approve Adding Destination Stop',
   add_itinerary_activity: 'Approve Adding Itinerary Activity',
   add_itinerary_activities: 'Approve Adding Itinerary Activities',
+  add_expense: 'Approve Adding Shared Expense',
   send_invite: 'Approve Sending Member Invitations',
 };
 
@@ -110,6 +111,13 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
       : [];
   const previewRecipients = Array.isArray(preview.eligibleRecipients)
     ? (preview.eligibleRecipients as Array<Record<string, unknown>>)
+    : [];
+  const previewExpense =
+    preview.expense && typeof preview.expense === 'object'
+      ? (preview.expense as Record<string, unknown>)
+      : null;
+  const previewExpenseSplits = Array.isArray(previewExpense?.splits)
+    ? (previewExpense.splits as Array<Record<string, unknown>>)
     : [];
 
   return (
@@ -240,6 +248,46 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
                     </li>
                   ))}
                 </ul>
+              </div>
+            ) : null}
+
+            {previewExpense ? (
+              <div className="space-y-2">
+                <Typography variant="caption" weight="bold" color="textPrimary">
+                  Shared Expense Breakdown
+                </Typography>
+                <div
+                  className="rounded-xl border px-3.5 py-3 text-xs space-y-2"
+                  style={{
+                    borderColor: 'var(--token-semantic-colors-border-default)',
+                    backgroundColor: 'var(--token-semantic-colors-surface-raised)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className="text-sm">{String(previewExpense.title || 'Expense')}</strong>
+                    <span className="font-semibold">
+                      {String(previewExpense.localCurrency || '')} {String(previewExpense.amountLocal ?? '')}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 opacity-80">
+                    <span>Paid by {String(previewExpense.paidByName || previewExpense.paidBy || '')}</span>
+                    {preview.stopName ? <span>Stop: {String(preview.stopName)}</span> : null}
+                    <span>Split: {String(previewExpense.splitMethod || 'equal')}</span>
+                    {previewExpense.category ? <span>Category: {String(previewExpense.category)}</span> : null}
+                  </div>
+                  {previewExpenseSplits.length > 0 ? (
+                    <ul className="space-y-1 border-t pt-2" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
+                      {previewExpenseSplits.map((split, idx) => (
+                        <li key={`${String(split.userId)}-${idx}`} className="flex items-center justify-between">
+                          <span>{String(split.displayName || split.userId)}</span>
+                          <span className="font-mono">
+                            {String(previewExpense.localCurrency || '')} {String(split.amountLocal ?? '')}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
               </div>
             ) : null}
 

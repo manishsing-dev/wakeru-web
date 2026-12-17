@@ -32,6 +32,37 @@ test('WAK-MCP-PERM-001: MCP Access settings route & navigation links exist', () 
   assert.match(clientSrc, /Only selected trips/);
   assert.match(clientSrc, /Always Allow/);
   assert.match(clientSrc, /Ask First/);
+  assert.match(clientSrc, /SegmentedTabs/);
+  assert.match(clientSrc, /Permissions & Clients/);
+  assert.match(clientSrc, /Audit History/);
+  assert.match(clientSrc, /enabled:\s*activeTab\s*===\s*'audit'/);
+  assert.match(clientSrc, /add_expense/);
+  assert.match(clientSrc, /GlassCard/);
+  assert.match(clientSrc, /formatGrantTag/);
+  assert.match(clientSrc, /getOutcomeBadgeVariant/);
+
+  const hooksFile = path.resolve(process.cwd(), 'src/hooks/useMcpPermissions.ts');
+  const hooksSrc = fs.readFileSync(hooksFile, 'utf-8');
+  assert.match(hooksSrc, /enabled\?:\s*boolean/);
+  assert.match(hooksSrc, /staleTime:\s*30_000/);
+  assert.match(hooksSrc, /refetchOnWindowFocus:\s*false/);
+  assert.match(hooksSrc, /keepPreviousData/);
+
+  const apiSrc = fs.readFileSync(apiFile, 'utf-8');
+  assert.match(apiSrc, /'add_expense'/);
+
+  const queryKeysSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/hooks/queryKeys.ts'),
+    'utf-8',
+  );
+  assert.match(queryKeysSrc, /scoped\('mcp',\s*'connections'\)/);
+
+  const approvalClientSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/app/mcp/approvals/[approvalId]/McpActionApprovalClient.tsx'),
+    'utf-8',
+  );
+  assert.match(approvalClientSrc, /add_expense:/);
+  assert.match(approvalClientSrc, /Shared Expense Breakdown/);
 
   const sidebarSrc = fs.readFileSync(sidebarFile, 'utf-8');
   assert.match(sidebarSrc, /\/settings\/integrations\/mcp/);

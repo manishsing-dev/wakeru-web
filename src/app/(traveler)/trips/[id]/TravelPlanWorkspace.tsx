@@ -14,6 +14,7 @@ import { TripItineraryTimeline } from './TripItineraryTimeline';
 import { TravelPlanOverviewBar } from './TravelPlanOverviewBar';
 import { TravelPlanLogisticsSections } from './TravelPlanLogisticsSections';
 import { partitionTravelPlanContacts } from './travelPlanContactUtils';
+import { selectPlannerBookingHighlight } from './travelPlanTimelineUtils';
 import {
   TravelPlanChecklistPanel,
   TravelPlanContactsPanel,
@@ -128,24 +129,28 @@ export function TravelPlanWorkspace({
   const selectedDayObj = itineraryDays.find(
     (d) => (d.date || '').slice(0, 10) === effectiveSelectedIso,
   );
-  const selectedDayLinkedIds = new Set(
-    (selectedDayObj?.activities ?? [])
-      .map((a) => a.linkedBookingId)
-      .filter(Boolean) as string[],
-  );
-  const selectedDayActivityTitles = (selectedDayObj?.activities ?? []).map((a) =>
-    a.activity.toLowerCase(),
+  const selectedDayLinkedIds = useMemo(
+    () =>
+      new Set(
+        (selectedDayObj?.activities ?? [])
+          .map((a) => a.linkedBookingId)
+          .filter(Boolean) as string[],
+      ),
+    [selectedDayObj?.activities],
   );
 
-  const nextUnlinkedStay = accommodations.find((stay) => {
-    if (stay._id && selectedDayLinkedIds.has(stay._id)) return false;
-    const hName = stay.hotelName.toLowerCase();
-    if (selectedDayActivityTitles.some((t) => hName && t.includes(hName))) return false;
-    return true;
-  });
-  const nextUnlinkedFlight = !nextUnlinkedStay
-    ? flights.find((f) => !(f._id && selectedDayLinkedIds.has(f._id)))
-    : undefined;
+  const bookingHighlight = useMemo(
+    () =>
+      selectPlannerBookingHighlight({
+        accommodations,
+        flights,
+        transports,
+        selectedDayLinkedIds,
+        selectedDayActivities: selectedDayObj?.activities,
+        todayIso,
+      }),
+    [accommodations, flights, transports, selectedDayLinkedIds, selectedDayObj?.activities, todayIso],
+  );
 
   // Next stop directions URL for read-only travellers
   const nextStop = stops.find((s) => Boolean(s.city || s.name || s.location?.formattedAddress));
@@ -368,16 +373,23 @@ export function TravelPlanWorkspace({
               </GlassCard>
             ) : null}
 
-            {/* Upcoming Booking Card (only if not already shown inside active timeline day) */}
-            {nextUnlinkedStay ? (
+            {/* Active/Upcoming Booking Card (honest ongoing vs future state — WAK-32) */}
+            {bookingHighlight ? (
               <GlassCard variant="medium" padding="md" className="space-y-2 rounded-2xl">
                 <div className="flex items-center justify-between gap-2">
-                  <p
-                    className="text-sm font-bold"
-                    style={{ color: 'var(--token-semantic-colors-text-primary)' }}
-                  >
-                    Upcoming booking
-                  </p>
+                  <div className="flex items-center gap-2">
+                    <p
+                      className="text-sm font-bold"
+                      style={{ color: 'var(--token-semantic-colors-text-primary)' }}
+                    >
+                      {bookingHighlight.heading}
+                    </p>
+                    <Badge
+                      size="sm"
+                      variant={bookingHighlight.state === 'ongoing' ? 'success' : 'info'}
+                      label={bookingHighlight.badgeLabel}
+                    />
+                  </div>
                   <button
                     type="button"
                     onClick={() => setSection('bookings')}
@@ -395,46 +407,29 @@ export function TravelPlanWorkspace({
                       color: 'var(--token-semantic-colors-interaction-primary-default)',
                     }}
                   >
-                    <AppIcon name="hotel" size={16} />
+                    <AppIcon name={bookingHighlight.icon} size={16} />
                   </span>
                   <div className="min-w-0">
                     <p
                       className="truncate text-sm font-bold"
                       style={{ color: 'var(--token-semantic-colors-text-primary)' }}
                     >
-                      {nextUnlinkedStay.hotelName}
+                      {bookingHighlight.title}
                     </p>
                     <p className="text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                      {nextUnlinkedStay.checkIn ? formatShortDate(nextUnlinkedStay.checkIn) : 'Check-in TBD'}
-                    </p>
-                  </div>
-                </div>
-              </GlassCard>
-            ) : nextUnlinkedFlight ? (
-              <GlassCard variant="medium" padding="md" className="space-y-2 rounded-2xl">
-                <p
-                  className="text-sm font-bold"
-                  style={{ color: 'var(--token-semantic-colors-text-primary)' }}
-                >
-                  Upcoming flight
-                </p>
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className="grid h-9 w-9 shrink-0 place-items-center rounded-xl"
-                    style={{
-                      backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)',
-                      color: 'var(--token-semantic-colors-interaction-primary-default)',
-                    }}
-                  >
-                    <AppIcon name="plane" size={16} />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
-                      {nextUnlinkedFlight.from} → {nextUnlinkedFlight.to}
-                    </p>
-                    <p className="text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                      {nextUnlinkedFlight.date ? formatShortDate(nextUnlinkedFlight.date) : 'Date TBD'}
-                      {nextUnlinkedFlight.time ? ` · ${nextUnlinkedFlight.time}` : ''}
+                      {bookingHighlight.state === 'ongoing'
+                        ? `Checked in ${formatShortDate(bookingHighlight.primaryDateIso)}${
+                            bookingHighlight.secondaryDateIso
+                              ? ` · Checkout ${formatShortDate(bookingHighlight.secondaryDateIso)}`
+                              : ''
+                          }`
+                        : `${formatShortDate(bookingHighlight.primaryDateIso)}${
+                            bookingHighlight.time ? ` · ${bookingHighlight.time}` : ''
+                          }${
+                            bookingHighlight.secondaryDateIso
+                              ? ` – ${formatShortDate(bookingHighlight.secondaryDateIso)}`
+                              : ''
+                          }`}
                     </p>
                   </div>
                 </div>

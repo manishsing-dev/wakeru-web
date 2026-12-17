@@ -1,9 +1,14 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import type { CounterpartyBalance } from '@/api/ledger';
 import { useAuth } from '@/features/auth/AuthContext';
+import {
+  normalizeSettlementTab,
+  resolveEffectiveSettlementTab,
+  type SettlementTabType,
+} from '@/lib/dashboardNavigation';
 import { useLedgerBalances, useMySettlements } from '@/hooks/useSettlements';
 import { formatCurrency, getInitials } from '@/lib/formatters';
 import { useRegionStore } from '@/stores/region.store';
@@ -17,7 +22,7 @@ import { PageHeroBanner } from '@/design-system/components/PageHeroBanner';
 import { SegmentedTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
 
-type TabType = 'receivable' | 'payable' | 'settled';
+type TabType = SettlementTabType;
 
 interface SettlementTransaction {
   _id?: string;
@@ -102,14 +107,12 @@ function mapCounterpartyRow(
 
 export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user } = useAuth();
   const regionCurrency = useRegionStore((s) => s.currency) || 'INR';
-  const [activeTab, setActiveTab] = useState<TabType>(
-    initialTab === 'payable'
-      ? 'payable'
-      : initialTab === 'settled'
-        ? 'settled'
-        : 'receivable',
+  const queryTab = searchParams.get('tab') ?? initialTab;
+  const [userSelectedTab, setUserSelectedTab] = useState<TabType | null>(() =>
+    normalizeSettlementTab(initialTab),
   );
 
   const {
@@ -284,6 +287,28 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
     };
   }, [ledgerBalances, displayCurrency, legacyReceivables, legacyPayables]);
 
+  const pendingRows = useMemo(
+    () => [...payableRows, ...receivableRows],
+    [payableRows, receivableRows],
+  );
+
+  const urlTab = normalizeSettlementTab(queryTab);
+  const activeTab =
+    urlTab ||
+    userSelectedTab ||
+    resolveEffectiveSettlementTab({
+      explicitTab: queryTab,
+      receivableCount: receivableRows.length,
+      payableCount: payableRows.length,
+    });
+
+  const handleTabChange = (nextTab: TabType) => {
+    setUserSelectedTab(nextTab);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('tab', nextTab);
+    router.replace(`/settlements?${params.toString()}`, { scroll: false });
+  };
+
   const handleRefresh = () => {
     void Promise.all([refetch(), refetchLedger()]);
   };
@@ -312,11 +337,13 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
   }
 
   const displayedList =
-    activeTab === 'receivable'
-      ? receivableRows
-      : activeTab === 'payable'
-        ? payableRows
-        : settledRows;
+    activeTab === 'pending'
+      ? pendingRows
+      : activeTab === 'receivable'
+        ? receivableRows
+        : activeTab === 'payable'
+          ? payableRows
+          : settledRows;
 
   const ledgerStatus = ledgerBalances?.status || (isSettledNet ? 'settled' : isPositiveNet ? 'in_credit' : 'in_debt');
 
@@ -438,12 +465,13 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
       <div className="shrink-0">
         <SegmentedTabs<TabType>
           tabs={[
+            { key: 'pending', label: `Pending (${pendingRows.length})` },
             { key: 'receivable', label: `To Receive (${receivableRows.length})` },
             { key: 'payable', label: `To Pay (${payableRows.length})` },
             { key: 'settled', label: `Settled (${settledRows.length})` },
           ]}
           activeKey={activeTab}
-          onChange={setActiveTab}
+          onChange={handleTabChange}
         />
       </div>
 
@@ -454,18 +482,22 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
             <EmptyState
               icon="check-circle"
               title={
-                activeTab === 'receivable'
-                  ? 'No Receivables Pending'
-                  : activeTab === 'payable'
-                    ? 'Nothing to Pay'
-                    : 'No Settled Balances Yet'
+                activeTab === 'pending'
+                  ? 'No Pending Settlements'
+                  : activeTab === 'receivable'
+                    ? 'No Receivables Pending'
+                    : activeTab === 'payable'
+                      ? 'Nothing to Pay'
+                      : 'No Settled Balances Yet'
               }
               description={
-                activeTab === 'receivable'
-                  ? 'Everyone has settled up what they owe you across active trips.'
-                  : activeTab === 'payable'
-                    ? 'You do not owe any pending trip transfers right now.'
-                    : 'Completed settlements across your trips will appear here.'
+                activeTab === 'pending'
+                  ? 'All trip balances are settled right now.'
+                  : activeTab === 'receivable'
+                    ? 'Everyone has settled up what they owe you across active trips.'
+                    : activeTab === 'payable'
+                      ? 'You do not owe any pending trip transfers right now.'
+                      : 'Completed settlements across your trips will appear here.'
               }
               actionLabel="Browse Trips"
               onAction={() => router.push('/trips')}
@@ -508,6 +540,11 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
                         <Typography variant="body" weight="bold" color="textPrimary">
                           {row.name}
                         </Typography>
+                        {activeTab === 'pending' && !isSettled ? (
+                          <Badge variant={isReceivable ? 'success' : 'warning'} size="sm">
+                            {isReceivable ? 'Owes you' : 'You owe'}
+                          </Badge>
+                        ) : null}
                         {row.email && (
                           <Badge variant="default" size="sm">
                             {row.email}

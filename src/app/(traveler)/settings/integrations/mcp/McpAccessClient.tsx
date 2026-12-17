@@ -28,11 +28,11 @@ import { showToast } from '@/stores/toast.store';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge, type BadgeVariant } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
-import { Card } from '@/design-system/components/Card';
 import { Skeleton } from '@/design-system/components/Feedback';
 import { GlassCard } from '@/design-system/components/GlassCard';
 import { Modal } from '@/design-system/components/Modal';
 import { PageHeroBanner } from '@/design-system/components/PageHeroBanner';
+import { SegmentedTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
 
 const PRESET_DEFINITIONS: Array<{
@@ -49,6 +49,7 @@ const PRESET_DEFINITIONS: Array<{
       read_trips: 'always_allow',
       add_itinerary: 'ask_first',
       add_stop: 'ask_first',
+      add_expense: 'ask_first',
       create_trip: 'ask_first',
       invite_members: 'ask_first',
       manage_expenses: 'ask_first',
@@ -64,6 +65,7 @@ const PRESET_DEFINITIONS: Array<{
       read_trips: 'always_allow',
       add_itinerary: 'deny',
       add_stop: 'deny',
+      add_expense: 'deny',
       create_trip: 'deny',
       invite_members: 'deny',
       manage_expenses: 'deny',
@@ -74,11 +76,12 @@ const PRESET_DEFINITIONS: Array<{
   {
     id: 'planner',
     label: 'Planner Mode',
-    subtitle: 'Auto-add stops & itinerary activities; trip creation & invites still ask.',
+    subtitle: 'Auto-add stops & itinerary activities; trip creation, expenses & invites still ask.',
     rules: {
       read_trips: 'always_allow',
       add_itinerary: 'always_allow',
       add_stop: 'always_allow',
+      add_expense: 'ask_first',
       create_trip: 'ask_first',
       invite_members: 'ask_first',
       manage_expenses: 'ask_first',
@@ -124,6 +127,18 @@ function getDecisionBadgeVariant(decision: string): BadgeVariant {
   return 'neutral';
 }
 
+function getOutcomeBadgeVariant(outcome: string): BadgeVariant {
+  if (outcome === 'success') return 'success';
+  if (outcome === 'pending_approval') return 'info';
+  if (outcome === 'blocked' || outcome === 'error') return 'danger';
+  return 'neutral';
+}
+
+function formatGrantTag(grantId: string | null | undefined): string {
+  if (!grantId) return '';
+  return `#${grantId.slice(-6)}`;
+}
+
 function getRiskBadgeVariant(risk: McpOperationDescriptor['riskLevel']): BadgeVariant {
   if (risk === 'high') return 'danger';
   if (risk === 'medium') return 'warning';
@@ -154,6 +169,27 @@ function arraysEqualAsSets(a: string[], b: string[]): boolean {
   return true;
 }
 
+const DEFAULT_OPERATION_RULES: McpOperationRuleMap = {
+  read_trips: 'always_allow',
+  add_itinerary: 'ask_first',
+  add_stop: 'ask_first',
+  add_expense: 'ask_first',
+  create_trip: 'ask_first',
+  invite_members: 'ask_first',
+  manage_expenses: 'ask_first',
+  delete_trip: 'ask_first',
+  settlement_confirm: 'ask_first',
+};
+
+interface PolicyDraftState {
+  syncKey: string;
+  preset: McpPolicyPreset;
+  rules: McpOperationRuleMap;
+  tripScopeMode: McpTripScopeMode;
+  selectedTripIds: string[];
+  expiryOption: McpPolicyExpiryOption;
+}
+
 export function McpAccessClient() {
   const router = useRouter();
   const { isAuthenticated, isInitialized } = useAuth();
@@ -163,21 +199,9 @@ export function McpAccessClient() {
   const updateMutation = useUpdateMcpPolicy();
   const revokeMutation = useRevokeMcpConnection();
 
+  const [activeTab, setActiveTab] = useState<'permissions' | 'audit'>('permissions');
   const [selectedGrantId, setSelectedGrantId] = useState<string>('');
-  const [draftPreset, setDraftPreset] = useState<McpPolicyPreset>('ask_first');
-  const [draftRules, setDraftRules] = useState<McpOperationRuleMap>({
-    read_trips: 'always_allow',
-    add_itinerary: 'ask_first',
-    add_stop: 'ask_first',
-    create_trip: 'ask_first',
-    invite_members: 'ask_first',
-    manage_expenses: 'ask_first',
-    delete_trip: 'ask_first',
-    settlement_confirm: 'ask_first',
-  });
-  const [draftTripScopeMode, setDraftTripScopeMode] = useState<McpTripScopeMode>('all');
-  const [draftSelectedTripIds, setDraftSelectedTripIds] = useState<string[]>([]);
-  const [draftExpiryOption, setDraftExpiryOption] = useState<McpPolicyExpiryOption>('30d');
+  const [draftOverride, setDraftOverride] = useState<PolicyDraftState | null>(null);
   const [tripFilter, setTripFilter] = useState('');
 
   const [auditGrantFilter, setAuditGrantFilter] = useState('');
@@ -207,35 +231,76 @@ export function McpAccessClient() {
     [connectionsQuery.data],
   );
 
-  // Pick initial active connection cleanly
-  useEffect(() => {
-    if (connections.length === 0) return;
-    if (selectedGrantId && connections.some((c) => c.grantId === selectedGrantId)) return;
-    const firstActive = connections.find((c) => c.status === 'active') || connections[0];
-    setSelectedGrantId(firstActive.grantId);
+  const selectedConn = useMemo(() => {
+    if (connections.length === 0) return null;
+    const explicit = selectedGrantId
+      ? connections.find((c) => c.grantId === selectedGrantId)
+      : undefined;
+    if (explicit) return explicit;
+    return connections.find((c) => c.status === 'active') || connections[0];
   }, [connections, selectedGrantId]);
 
-  const selectedConn = useMemo(
-    () => connections.find((c) => c.grantId === selectedGrantId) || null,
-    [connections, selectedGrantId],
+  const activeSyncKey = selectedConn
+    ? `${selectedConn.grantId}:${selectedConn.policy.policyVersion}`
+    : '';
+
+  const currentDraft = useMemo((): PolicyDraftState => {
+    if (draftOverride && draftOverride.syncKey === activeSyncKey) {
+      return draftOverride;
+    }
+    if (selectedConn) {
+      return {
+        syncKey: activeSyncKey,
+        preset: selectedConn.policy.preset,
+        rules: { ...selectedConn.policy.rules },
+        tripScopeMode: selectedConn.policy.tripScopeMode,
+        selectedTripIds: [...selectedConn.policy.selectedTripIds],
+        expiryOption: selectedConn.policy.expiryOption,
+      };
+    }
+    return {
+      syncKey: '',
+      preset: 'ask_first',
+      rules: { ...DEFAULT_OPERATION_RULES },
+      tripScopeMode: 'all',
+      selectedTripIds: [],
+      expiryOption: '30d',
+    };
+  }, [draftOverride, activeSyncKey, selectedConn]);
+
+  const draftPreset = currentDraft.preset;
+  const draftRules = currentDraft.rules;
+  const draftTripScopeMode = currentDraft.tripScopeMode;
+  const draftSelectedTripIds = currentDraft.selectedTripIds;
+  const draftExpiryOption = currentDraft.expiryOption;
+
+  const updateDraft = (updater: (prev: PolicyDraftState) => PolicyDraftState) => {
+    setDraftOverride((prev) => {
+      const base = prev && prev.syncKey === activeSyncKey ? prev : currentDraft;
+      return {
+        ...updater(base),
+        syncKey: activeSyncKey,
+      };
+    });
+  };
+
+  const auditLogsQuery = useMcpAuditLogs(
+    {
+      grantId: auditGrantFilter || undefined,
+      decision: auditDecisionFilter || undefined,
+      page: auditPage,
+      limit: 15,
+    },
+    { enabled: activeTab === 'audit' },
   );
 
-  // Sync draft state when selected connection changes or finishes updating
-  useEffect(() => {
-    if (!selectedConn) return;
-    setDraftPreset(selectedConn.policy.preset);
-    setDraftRules({ ...selectedConn.policy.rules });
-    setDraftTripScopeMode(selectedConn.policy.tripScopeMode);
-    setDraftSelectedTripIds([...selectedConn.policy.selectedTripIds]);
-    setDraftExpiryOption(selectedConn.policy.expiryOption);
-  }, [selectedConn]);
-
-  const auditLogsQuery = useMcpAuditLogs({
-    grantId: auditGrantFilter || undefined,
-    decision: auditDecisionFilter || undefined,
-    page: auditPage,
-    limit: 15,
-  });
+  const tripTitleMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const trip of availableTrips) {
+      map.set(trip.id, trip.title);
+    }
+    return map;
+  }, [availableTrips]);
 
   const isDirty = useMemo(() => {
     if (!selectedConn) return false;
@@ -277,25 +342,32 @@ export function McpAccessClient() {
   }, [availableTrips, tripFilter]);
 
   const handleSelectPreset = (presetId: McpPolicyPreset) => {
-    setDraftPreset(presetId);
     const def = PRESET_DEFINITIONS.find((p) => p.id === presetId);
-    if (def?.rules) {
-      setDraftRules({ ...def.rules });
-    }
+    updateDraft((prev) => ({
+      ...prev,
+      preset: presetId,
+      rules: def?.rules ? { ...def.rules } : prev.rules,
+    }));
   };
 
   const handleRuleChange = (op: McpPolicyOperation, mode: McpPermissionRuleMode) => {
-    setDraftPreset('custom');
-    setDraftRules((prev) => ({
+    updateDraft((prev) => ({
       ...prev,
-      [op]: mode,
+      preset: 'custom',
+      rules: {
+        ...prev.rules,
+        [op]: mode,
+      },
     }));
   };
 
   const toggleTripSelection = (tripId: string) => {
-    setDraftSelectedTripIds((prev) =>
-      prev.includes(tripId) ? prev.filter((id) => id !== tripId) : [...prev, tripId],
-    );
+    updateDraft((prev) => ({
+      ...prev,
+      selectedTripIds: prev.selectedTripIds.includes(tripId)
+        ? prev.selectedTripIds.filter((id) => id !== tripId)
+        : [...prev.selectedTripIds, tripId],
+    }));
   };
 
   const buildUpdatePayload = (): McpPolicyUpdateInput => ({
@@ -397,8 +469,11 @@ export function McpAccessClient() {
           size="sm"
           leftIcon={<AppIcon name="refresh-cw" size={14} />}
           onClick={() => {
-            void connectionsQuery.refetch();
-            void auditLogsQuery.refetch();
+            if (activeTab === 'audit') {
+              void auditLogsQuery.refetch();
+            } else {
+              void connectionsQuery.refetch();
+            }
           }}
         >
           Refresh
@@ -450,7 +525,29 @@ export function McpAccessClient() {
         </GlassCard>
       </div>
 
-      {connectionsQuery.isLoading ? (
+      <SegmentedTabs<'permissions' | 'audit'>
+        ariaLabel="AI and MCP access views"
+        appearance="primary"
+        size="md"
+        activeKey={activeTab}
+        onChange={(nextTab) => setActiveTab(nextTab)}
+        tabs={[
+          {
+            key: 'permissions',
+            label: 'Permissions & Clients',
+            count: connections.length,
+            icon: 'shield-check',
+          },
+          {
+            key: 'audit',
+            label: 'Audit History',
+            icon: 'clock',
+          },
+        ]}
+      />
+
+      {activeTab === 'permissions' ? (
+        connectionsQuery.isLoading ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="space-y-3 lg:col-span-4">
             <Skeleton height={120} />
@@ -461,7 +558,7 @@ export function McpAccessClient() {
           </div>
         </div>
       ) : connections.length === 0 ? (
-        <Card variant="outlined" padding="lg" className="space-y-4 text-center">
+        <GlassCard variant="medium" padding="lg" className="space-y-4 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border">
             <AppIcon name="sparkles" size={22} />
           </div>
@@ -479,7 +576,7 @@ export function McpAccessClient() {
               Back to Privacy &amp; Security
             </Button>
           </div>
-        </Card>
+        </GlassCard>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left rail: Connected AI clients */}
@@ -488,13 +585,13 @@ export function McpAccessClient() {
               Connected Clients ({connections.length})
             </Typography>
 
-            <div className="space-y-3">
+            <div className="max-h-[600px] space-y-3 overflow-y-auto pr-1">
               {connections.map((conn) => {
                 const isSelected = conn.grantId === selectedConn?.grantId;
                 return (
-                  <Card
+                  <GlassCard
                     key={conn.grantId}
-                    variant={isSelected ? 'medium' : 'outlined'}
+                    variant={isSelected ? 'prominent' : 'medium'}
                     padding="md"
                     className="cursor-pointer transition-all"
                     style={{
@@ -513,6 +610,12 @@ export function McpAccessClient() {
                           <Typography variant="bodySm" weight="bold" color="textPrimary" className="truncate">
                             {conn.clientName}
                           </Typography>
+                          <span
+                            className="font-mono text-[11px]"
+                            style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
+                          >
+                            {formatGrantTag(conn.grantId)}
+                          </span>
                           <Badge
                             size="sm"
                             variant={getStatusBadgeVariant(conn.status)}
@@ -549,16 +652,31 @@ export function McpAccessClient() {
                     </div>
 
                     <div
-                      className="mt-3 flex items-center justify-between border-t pt-2 text-[11px]"
+                      className="mt-3 flex items-center justify-between gap-2 border-t pt-2 text-[11px]"
                       style={{
                         borderColor: 'var(--token-semantic-colors-border-subtle)',
                         color: 'var(--token-semantic-colors-text-tertiary)',
                       }}
                     >
                       <span>Last used: {formatDateTime(conn.lastUsedAt)}</span>
-                      <span>v{conn.policy.policyVersion}</span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setAuditGrantFilter(conn.grantId);
+                            setAuditPage(1);
+                            setActiveTab('audit');
+                          }}
+                          className="font-semibold hover:underline"
+                          style={{ color: 'var(--token-semantic-colors-interaction-primary-default)' }}
+                        >
+                          View audit
+                        </button>
+                        <span>v{conn.policy.policyVersion}</span>
+                      </div>
                     </div>
-                  </Card>
+                  </GlassCard>
                 );
               })}
             </div>
@@ -567,13 +685,19 @@ export function McpAccessClient() {
           {/* Right pane: Selected client policy editor */}
           <div className="min-w-0 space-y-5 lg:col-span-8">
             {selectedConn ? (
-              <Card variant="outlined" padding="lg" className="space-y-6">
+              <GlassCard variant="medium" padding="lg" className="space-y-6">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Typography variant="h3" weight="bold" color="textPrimary">
                         {selectedConn.clientName}
                       </Typography>
+                      <span
+                        className="font-mono text-xs"
+                        style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
+                      >
+                        {formatGrantTag(selectedConn.grantId)}
+                      </span>
                       <Badge
                         variant={getStatusBadgeVariant(selectedConn.status)}
                         label={selectedConn.status.toUpperCase()}
@@ -769,7 +893,7 @@ export function McpAccessClient() {
                       size="sm"
                       variant={draftTripScopeMode === 'all' ? 'primary' : 'outline'}
                       disabled={selectedConn.status !== 'active'}
-                      onClick={() => setDraftTripScopeMode('all')}
+                      onClick={() => updateDraft((prev) => ({ ...prev, tripScopeMode: 'all' }))}
                     >
                       All current &amp; future trips
                     </Button>
@@ -777,7 +901,7 @@ export function McpAccessClient() {
                       size="sm"
                       variant={draftTripScopeMode === 'selected' ? 'primary' : 'outline'}
                       disabled={selectedConn.status !== 'active'}
-                      onClick={() => setDraftTripScopeMode('selected')}
+                      onClick={() => updateDraft((prev) => ({ ...prev, tripScopeMode: 'selected' }))}
                     >
                       Only selected trips ({draftSelectedTripIds.length})
                     </Button>
@@ -860,7 +984,7 @@ export function McpAccessClient() {
                         size="sm"
                         variant={draftExpiryOption === opt.id ? 'primary' : 'outline'}
                         disabled={selectedConn.status !== 'active'}
-                        onClick={() => setDraftExpiryOption(opt.id)}
+                        onClick={() => updateDraft((prev) => ({ ...prev, expiryOption: opt.id }))}
                       >
                         {opt.label}
                       </Button>
@@ -885,13 +1009,7 @@ export function McpAccessClient() {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => {
-                            setDraftPreset(selectedConn.policy.preset);
-                            setDraftRules({ ...selectedConn.policy.rules });
-                            setDraftTripScopeMode(selectedConn.policy.tripScopeMode);
-                            setDraftSelectedTripIds([...selectedConn.policy.selectedTripIds]);
-                            setDraftExpiryOption(selectedConn.policy.expiryOption);
-                          }}
+                          onClick={() => setDraftOverride(null)}
                         >
                           Reset
                         </Button>
@@ -908,14 +1026,14 @@ export function McpAccessClient() {
                     </div>
                   </div>
                 ) : null}
-              </Card>
+              </GlassCard>
             ) : null}
           </div>
         </div>
-      )}
-
-      {/* Audit log section */}
-      <Card variant="outlined" padding="lg" className="space-y-4">
+      )
+      ) : (
+      /* Audit log tab */
+      <GlassCard variant="medium" padding="lg" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <Typography variant="h3" weight="bold" color="textPrimary">
@@ -944,7 +1062,7 @@ export function McpAccessClient() {
               <option value="">All clients</option>
               {connections.map((c) => (
                 <option key={c.grantId} value={c.grantId}>
-                  {c.clientName} ({c.status})
+                  {c.clientName} ({formatGrantTag(c.grantId)} · {c.status})
                 </option>
               ))}
             </select>
@@ -981,35 +1099,52 @@ export function McpAccessClient() {
         ) : (
           <>
             {/* Mobile card layout */}
-            <div className="space-y-2.5 md:hidden">
-              {auditLogsQuery.data!.logs.map((log) => (
-                <div
-                  key={log.id}
-                  className="space-y-1.5 rounded-xl border p-3 text-xs"
-                  style={{
-                    borderColor: 'var(--token-semantic-colors-border-subtle)',
-                    backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                  }}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
-                      {log.action}
-                    </span>
-                    <Badge size="sm" variant={getDecisionBadgeVariant(log.decision)} label={log.decision} />
+            <div className="max-h-[540px] space-y-2.5 overflow-y-auto pr-1 md:hidden">
+              {auditLogsQuery.data!.logs.map((log) => {
+                const tripLabel = log.tripId ? tripTitleMap.get(log.tripId) || log.tripId : '—';
+                const errCode = typeof log.metadata?.code === 'string' ? log.metadata.code : null;
+                const errMessage = typeof log.metadata?.message === 'string' ? log.metadata.message : null;
+                return (
+                  <div
+                    key={log.id}
+                    className="space-y-1.5 rounded-xl border p-3 text-xs"
+                    style={{
+                      borderColor: 'var(--token-semantic-colors-border-subtle)',
+                      backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+                    }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
+                        {log.action}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge size="sm" variant={getDecisionBadgeVariant(log.decision)} label={log.decision} />
+                        {log.outcome ? (
+                          <Badge size="sm" variant={getOutcomeBadgeVariant(log.outcome)} label={log.outcome} />
+                        ) : null}
+                      </div>
+                    </div>
+                    <div style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                      {log.clientName || log.clientId}
+                      {log.grantId ? ` (${formatGrantTag(log.grantId)})` : ''} · {formatDateTime(log.createdAt)}
+                    </div>
+                    {errCode || errMessage ? (
+                      <div className="text-[11px]" style={{ color: 'var(--token-semantic-colors-feedback-danger-text)' }}>
+                        {errCode ? `${errCode}: ` : ''}
+                        {errMessage || ''}
+                      </div>
+                    ) : null}
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
+                      <span className="truncate">Trip: {tripLabel}</span>
+                      <span className="truncate">{log.correlationId || '—'}</span>
+                    </div>
                   </div>
-                  <div style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                    {log.clientName || log.clientId} · {formatDateTime(log.createdAt)}
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
-                    <span>Trip: {log.tripId || '—'}</span>
-                    <span className="truncate">{log.correlationId || '—'}</span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Desktop table */}
-            <div className="hidden overflow-x-auto md:block">
+            <div className="hidden max-h-[540px] overflow-auto md:block">
               <table className="w-full min-w-[640px] text-left text-xs">
                 <thead>
                   <tr
@@ -1019,11 +1154,12 @@ export function McpAccessClient() {
                       color: 'var(--token-semantic-colors-text-tertiary)',
                     }}
                   >
-                    <th className="py-2 pr-3 font-semibold">Time</th>
-                    <th className="py-2 pr-3 font-semibold">Client</th>
-                    <th className="py-2 pr-3 font-semibold">Operation / Action</th>
-                    <th className="py-2 pr-3 font-semibold">Trip</th>
-                    <th className="py-2 pr-3 font-semibold">Decision</th>
+                    <th className="py-2 pr-2.5 font-semibold">Time</th>
+                    <th className="py-2 pr-2.5 font-semibold">Client</th>
+                    <th className="py-2 pr-2.5 font-semibold">Operation / Action</th>
+                    <th className="py-2 pr-2.5 font-semibold">Trip</th>
+                    <th className="py-2 pr-2.5 font-semibold">Decision</th>
+                    <th className="py-2 pr-2.5 font-semibold">Outcome</th>
                     <th className="py-2 font-semibold">Correlation ID</th>
                   </tr>
                 </thead>
@@ -1031,37 +1167,76 @@ export function McpAccessClient() {
                   className="divide-y"
                   style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
                 >
-                  {auditLogsQuery.data!.logs.map((log) => (
-                    <tr key={log.id}>
-                      <td className="py-2.5 pr-3 whitespace-nowrap" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                        {formatDateTime(log.createdAt)}
-                      </td>
-                      <td className="py-2.5 pr-3" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
-                        {log.clientName || log.clientId}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <span className="font-semibold" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
-                          {log.action}
-                        </span>
-                        <span className="ml-1.5" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
-                          ({log.operation})
-                        </span>
-                      </td>
-                      <td className="py-2.5 pr-3 font-mono text-[11px]" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                        {log.tripId || '—'}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <Badge
-                          size="sm"
-                          variant={getDecisionBadgeVariant(log.decision)}
-                          label={log.decision}
-                        />
-                      </td>
-                      <td className="py-2.5 font-mono text-[11px]" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
-                        {log.correlationId || '—'}
-                      </td>
-                    </tr>
-                  ))}
+                  {auditLogsQuery.data!.logs.map((log) => {
+                    const tripLabel = log.tripId ? tripTitleMap.get(log.tripId) : undefined;
+                    const errCode = typeof log.metadata?.code === 'string' ? log.metadata.code : null;
+                    const errMessage = typeof log.metadata?.message === 'string' ? log.metadata.message : null;
+                    return (
+                      <tr key={log.id}>
+                        <td className="py-2.5 pr-3 whitespace-nowrap" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                          {formatDateTime(log.createdAt)}
+                        </td>
+                        <td className="py-2.5 pr-3" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
+                          <span>{log.clientName || log.clientId}</span>
+                          {log.grantId ? (
+                            <span
+                              className="ml-1.5 font-mono text-[11px]"
+                              style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
+                            >
+                              {formatGrantTag(log.grantId)}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <span className="font-semibold" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
+                            {log.action}
+                          </span>
+                          <span className="ml-1.5" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
+                            ({log.operation})
+                          </span>
+                          {errCode || errMessage ? (
+                            <span
+                              className="block text-[11px]"
+                              style={{ color: 'var(--token-semantic-colors-feedback-danger-text)' }}
+                            >
+                              {errCode ? `${errCode}: ` : ''}
+                              {errMessage || ''}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="py-2.5 pr-3 text-[11px]" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                          {tripLabel ? (
+                            <span title={log.tripId || undefined} className="font-medium">
+                              {tripLabel}
+                            </span>
+                          ) : (
+                            <span className="font-mono">{log.tripId || '—'}</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <Badge
+                            size="sm"
+                            variant={getDecisionBadgeVariant(log.decision)}
+                            label={log.decision}
+                          />
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          {log.outcome ? (
+                            <Badge
+                              size="sm"
+                              variant={getOutcomeBadgeVariant(log.outcome)}
+                              label={log.outcome}
+                            />
+                          ) : (
+                            <span style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>—</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 font-mono text-[11px]" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
+                          {log.correlationId || '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1110,7 +1285,8 @@ export function McpAccessClient() {
             ) : null}
           </>
         )}
-      </Card>
+      </GlassCard>
+      )}
 
       {/* Grant Expansion Confirmation Modal */}
       <Modal
@@ -1196,7 +1372,7 @@ export function McpAccessClient() {
             </ul>
 
             <Typography variant="caption" color="textTertiary" className="block">
-              High-risk operations (member invites, expenses, deletions, and settlement confirmations) still require explicit approval every time.
+              High-risk operations (member invites, modifying/deleting existing expenses, deletions, and settlement confirmations) still require explicit approval every time.
             </Typography>
           </div>
         ) : null}

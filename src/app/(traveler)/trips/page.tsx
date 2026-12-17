@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
-import React from 'react';
+import React, { Suspense } from 'react';
 import { TripsTabClient } from './TripsTabClient';
+import { RouteLoadingView } from '@/components/common/RouteBoundaries';
 
 export function generateMetadata(): Metadata {
   return {
@@ -10,6 +11,15 @@ export function generateMetadata(): Metadata {
   };
 }
 
-export default function TripsPage() {
-  return <TripsTabClient />;
+export default async function TripsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ filter?: string; status?: string }>;
+}) {
+  const query = await searchParams;
+  return (
+    <Suspense fallback={<RouteLoadingView />}>
+      <TripsTabClient initialFilter={query.filter} initialStatus={query.status} />
+    </Suspense>
+  );
 }
