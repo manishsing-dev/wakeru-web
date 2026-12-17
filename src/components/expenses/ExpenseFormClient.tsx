@@ -227,7 +227,11 @@ function ExpenseFormInner({
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [gpsPermissionState, setGpsPermissionState] = useState<
     'granted' | 'prompt' | 'denied' | 'unsupported' | 'unknown'
-  >('unknown');
+  >(() =>
+    typeof navigator !== 'undefined' && !navigator.geolocation
+      ? 'unsupported'
+      : 'unknown',
+  );
   const [showMoreOptions, setShowMoreOptions] = useState<boolean>(() =>
     Boolean(expenseToEdit?.notes || (expenseToEdit as EditableExpense | undefined)?.tags?.length),
   );
@@ -749,6 +753,165 @@ function ExpenseFormInner({
     }, 60);
   }, [stopSelectId]);
 
+  const fetchCurrentLocation = useCallback(
+    (options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        setGpsPermissionState('unsupported');
+        if (!silent) {
+          showToast.warning(
+            'Location Unavailable',
+            'Your browser does not support current location.',
+          );
+        }
+        return;
+      }
+
+      setIsLocating(true);
+      setLocationSuggestions([]);
+      setIsSearchingLocations(false);
+      setLocationSearchError(false);
+      setHasSearchedLocations(false);
+      navigator.geolocation.getCurrentPosition(
+        async ({ coords }) => {
+          setGpsPermissionState('granted');
+          const { latitude: lat, longitude: lng } = coords;
+          setLatitude(String(lat));
+          setLongitude(String(lng));
+
+          try {
+            const response = await locationApi.getLocationInfo(lat, lng);
+            const nestedData = response.data?.data;
+            const locationDetails =
+              nestedData && typeof nestedData === 'object' && !Array.isArray(nestedData)
+                ? (nestedData as Record<string, unknown>)
+                : response.data;
+            const resolvedName = [
+              locationDetails?.displayName,
+              locationDetails?.name,
+              locationDetails?.city,
+              locationDetails?.address,
+            ].find((value): value is string => typeof value === 'string' && value.trim().length > 0);
+
+            if (resolvedName) setLocationName(resolvedName);
+            setLocationMeta({
+              address:
+                typeof locationDetails?.address === 'string'
+                  ? locationDetails.address
+                  : undefined,
+              placeName:
+                (typeof locationDetails?.displayName === 'string' && locationDetails.displayName) ||
+                (typeof locationDetails?.name === 'string' && locationDetails.name) ||
+                resolvedName,
+              city: typeof locationDetails?.city === 'string' ? locationDetails.city : undefined,
+              country:
+                typeof locationDetails?.country === 'string' ? locationDetails.country : undefined,
+              source: 'gps',
+            });
+            if (!silent) {
+              if (response.success) {
+                showToast.success(
+                  'Location Added',
+                  resolvedName
+                    ? 'Your place and coordinates are ready.'
+                    : 'Your coordinates are ready.',
+                );
+              } else {
+                showToast.warning(
+                  'Coordinates Added',
+                  'Your coordinates are ready, but we could not resolve a place name.',
+                );
+              }
+            }
+          } catch {
+            setLocationMeta((prev) => ({ ...prev, source: 'gps' }));
+            if (!silent) {
+              showToast.warning(
+                'Coordinates Added',
+                'Your coordinates are ready, but we could not resolve a place name.',
+              );
+            }
+          } finally {
+            setIsLocating(false);
+          }
+        },
+        (error) => {
+          setIsLocating(false);
+          if (error.code === error.PERMISSION_DENIED) {
+            setGpsPermissionState('denied');
+          }
+          if (!silent) {
+            const message =
+              error.code === error.PERMISSION_DENIED
+                ? 'Allow location access in your browser to use this feature.'
+                : error.code === error.POSITION_UNAVAILABLE
+                  ? 'Your device could not determine its current location.'
+                  : 'Finding your location took too long. Please try again.';
+            showToast.warning('Could Not Get Location', message);
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 60_000, timeout: 10_000 },
+      );
+    },
+    [],
+  );
+
+  // Auto-fetch GPS when location permission is already granted or flips to granted in Add mode
+  useEffect(() => {
+    if (mode !== 'add' || currentUserRole === 'viewer') return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      return;
+    }
+
+    let cancelled = false;
+    let permStatus: PermissionStatus | null = null;
+
+    const triggerAutoGps = () => {
+      if (cancelled || autoGpsRequestedRef.current) return;
+      if (latitude.trim() || longitude.trim() || locationName.trim()) return;
+      autoGpsRequestedRef.current = true;
+      fetchCurrentLocation({ silent: true });
+    };
+
+    const handlePermissionChange = () => {
+      if (cancelled || !permStatus) return;
+      setGpsPermissionState(permStatus.state);
+      if (permStatus.state === 'granted') {
+        triggerAutoGps();
+      }
+    };
+
+    if ('permissions' in navigator && typeof navigator.permissions?.query === 'function') {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((status) => {
+          if (cancelled) return;
+          permStatus = status;
+          setGpsPermissionState(status.state);
+          if (status.state === 'granted') {
+            triggerAutoGps();
+          }
+          status.addEventListener?.('change', handlePermissionChange);
+        })
+        .catch(() => {
+          if (!cancelled) setGpsPermissionState('prompt');
+        });
+    } else {
+      const id = setTimeout(() => {
+        if (!cancelled) setGpsPermissionState('prompt');
+      }, 0);
+      return () => {
+        cancelled = true;
+        clearTimeout(id);
+      };
+    }
+
+    return () => {
+      cancelled = true;
+      permStatus?.removeEventListener?.('change', handlePermissionChange);
+    };
+  }, [mode, currentUserRole, fetchCurrentLocation, latitude, longitude, locationName]);
+
   if (currentUserRole === 'viewer') {
     return (
       <Card variant="outlined" padding="lg">
@@ -859,160 +1022,6 @@ function ExpenseFormInner({
     setLocationSearchError(false);
     setHasSearchedLocations(false);
   };
-
-  const fetchCurrentLocation = useCallback(
-    (options?: { silent?: boolean }) => {
-      const silent = Boolean(options?.silent);
-      if (typeof navigator === 'undefined' || !navigator.geolocation) {
-        setGpsPermissionState('unsupported');
-        if (!silent) {
-          showToast.warning(
-            'Location Unavailable',
-            'Your browser does not support current location.',
-          );
-        }
-        return;
-      }
-
-      setIsLocating(true);
-      setLocationSuggestions([]);
-      setIsSearchingLocations(false);
-      setLocationSearchError(false);
-      setHasSearchedLocations(false);
-      navigator.geolocation.getCurrentPosition(
-        async ({ coords }) => {
-          setGpsPermissionState('granted');
-          const { latitude: lat, longitude: lng } = coords;
-          setLatitude(String(lat));
-          setLongitude(String(lng));
-
-          try {
-            const response = await locationApi.getLocationInfo(lat, lng);
-            const nestedData = response.data?.data;
-            const locationDetails =
-              nestedData && typeof nestedData === 'object' && !Array.isArray(nestedData)
-                ? (nestedData as Record<string, unknown>)
-                : response.data;
-            const resolvedName = [
-              locationDetails?.displayName,
-              locationDetails?.name,
-              locationDetails?.city,
-              locationDetails?.address,
-            ].find((value): value is string => typeof value === 'string' && value.trim().length > 0);
-
-            if (resolvedName) setLocationName(resolvedName);
-            setLocationMeta({
-              address:
-                typeof locationDetails?.address === 'string'
-                  ? locationDetails.address
-                  : undefined,
-              placeName:
-                (typeof locationDetails?.displayName === 'string' && locationDetails.displayName) ||
-                (typeof locationDetails?.name === 'string' && locationDetails.name) ||
-                resolvedName,
-              city: typeof locationDetails?.city === 'string' ? locationDetails.city : undefined,
-              country:
-                typeof locationDetails?.country === 'string' ? locationDetails.country : undefined,
-              source: 'gps',
-            });
-            if (!silent) {
-              if (response.success) {
-                showToast.success(
-                  'Location Added',
-                  resolvedName
-                    ? 'Your place and coordinates are ready.'
-                    : 'Your coordinates are ready.',
-                );
-              } else {
-                showToast.warning(
-                  'Coordinates Added',
-                  'Your coordinates are ready, but we could not resolve a place name.',
-                );
-              }
-            }
-          } catch {
-            setLocationMeta((prev) => ({ ...prev, source: 'gps' }));
-            if (!silent) {
-              showToast.warning(
-                'Coordinates Added',
-                'Your coordinates are ready, but we could not resolve a place name.',
-              );
-            }
-          } finally {
-            setIsLocating(false);
-          }
-        },
-        (error) => {
-          setIsLocating(false);
-          if (error.code === error.PERMISSION_DENIED) {
-            setGpsPermissionState('denied');
-          }
-          if (!silent) {
-            const message =
-              error.code === error.PERMISSION_DENIED
-                ? 'Allow location access in your browser to use this feature.'
-                : error.code === error.POSITION_UNAVAILABLE
-                  ? 'Your device could not determine its current location.'
-                  : 'Finding your location took too long. Please try again.';
-            showToast.warning('Could Not Get Location', message);
-          }
-        },
-        { enableHighAccuracy: true, maximumAge: 60_000, timeout: 10_000 },
-      );
-    },
-    [],
-  );
-
-  // Auto-fetch GPS when location permission is already granted or flips to granted in Add mode
-  useEffect(() => {
-    if (mode !== 'add') return;
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGpsPermissionState('unsupported');
-      return;
-    }
-
-    let cancelled = false;
-    let permStatus: PermissionStatus | null = null;
-
-    const triggerAutoGps = () => {
-      if (cancelled || autoGpsRequestedRef.current) return;
-      if (latitude.trim() || longitude.trim() || locationName.trim()) return;
-      autoGpsRequestedRef.current = true;
-      fetchCurrentLocation({ silent: true });
-    };
-
-    const handlePermissionChange = () => {
-      if (cancelled || !permStatus) return;
-      setGpsPermissionState(permStatus.state);
-      if (permStatus.state === 'granted') {
-        triggerAutoGps();
-      }
-    };
-
-    if ('permissions' in navigator && typeof navigator.permissions?.query === 'function') {
-      navigator.permissions
-        .query({ name: 'geolocation' })
-        .then((status) => {
-          if (cancelled) return;
-          permStatus = status;
-          setGpsPermissionState(status.state);
-          if (status.state === 'granted') {
-            triggerAutoGps();
-          }
-          status.addEventListener?.('change', handlePermissionChange);
-        })
-        .catch(() => {
-          if (!cancelled) setGpsPermissionState('prompt');
-        });
-    } else {
-      setGpsPermissionState('prompt');
-    }
-
-    return () => {
-      cancelled = true;
-      permStatus?.removeEventListener?.('change', handlePermissionChange);
-    };
-  }, [mode, fetchCurrentLocation, latitude, longitude, locationName]);
 
   const handleUseCurrentLocation = () => {
     fetchCurrentLocation({ silent: false });

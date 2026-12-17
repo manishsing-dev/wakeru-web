@@ -95,6 +95,21 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
         url: 'http://localhost:3000',
       },
     ]);
+    await context.addInitScript(() => {
+      localStorage.setItem(
+        'wakeru_consent_preferences_v1',
+        JSON.stringify({
+          hasRecordedDecision: true,
+          source: 'banner',
+          updatedAt: new Date().toISOString(),
+          location: false,
+          camera: false,
+          contacts: false,
+          marketing: false,
+          analytics: false,
+        }),
+      );
+    });
 
     let connectionState: any = {
       grantId: 'mcpg_claude_1',
@@ -301,9 +316,11 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
       innerWidth: window.innerWidth,
     }));
     expect(overflowInfo.scrollWidth).toBeLessThanOrEqual(overflowInfo.innerWidth + 2);
+    await page.getByRole('tab', { name: /Audit History/i }).click();
     await expect(page.getByText('mcp_test_corr_1').first()).toBeVisible();
 
-    // Revoke client via confirmation dialog
+    // Switch back to Permissions tab & revoke client via confirmation dialog
+    await page.getByRole('tab', { name: /Permissions & Clients/i }).click();
     await page.getByRole('button', { name: 'Disconnect Client' }).click();
     await page.getByRole('button', { name: 'Disconnect Client' }).last().click();
     await expect.poll(() => revokeCalled).toBe(true);

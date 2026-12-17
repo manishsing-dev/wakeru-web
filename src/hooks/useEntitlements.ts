@@ -37,32 +37,32 @@ export function useEntitlements() {
 
   const canUseFeature = (featureKey: string): boolean => {
     if (!entitlements) return false;
-    return Boolean(entitlements.features[featureKey]);
+    return Boolean(entitlements.features?.[featureKey]);
   };
 
   const getLimit = (limitKey: string): ILimitConfig | undefined => {
-    return entitlements?.limits[limitKey];
+    return entitlements?.limits?.[limitKey];
   };
 
   const getUsage = (limitKey: string): number => {
-    return entitlements?.usage[limitKey] || 0;
+    return entitlements?.usage?.[limitKey] || 0;
   };
 
   const getRemaining = (limitKey: string): number | null => {
     if (!entitlements) return null;
-    const limit = entitlements.limits[limitKey];
+    const limit = entitlements.limits?.[limitKey];
     if (!limit || limit.unlimited || limit.value === null) return null;
     return (
-      entitlements.remaining[limitKey] ??
-      Math.max(0, limit.value - (entitlements.usage[limitKey] || 0))
+      entitlements.remaining?.[limitKey] ??
+      Math.max(0, limit.value - (entitlements.usage?.[limitKey] || 0))
     );
   };
 
   const isLimitReached = (limitKey: string): boolean => {
     if (!entitlements) return false;
-    const limit = entitlements.limits[limitKey];
+    const limit = entitlements.limits?.[limitKey];
     if (!limit || limit.unlimited || limit.value === null) return false;
-    const used = entitlements.usage[limitKey] || 0;
+    const used = entitlements.usage?.[limitKey] || 0;
     return used >= limit.value;
   };
 

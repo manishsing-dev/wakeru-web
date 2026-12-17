@@ -54,6 +54,7 @@ export function ConsentBanner() {
   );
   const syncedAnonymousRef = useRef<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingBannerAction>(null);
+  const [minimized, setMinimized] = useState(false);
 
   const { data: serverConsent, isLoading: consentLoading } =
     useUserConsent(isLoggedIn && !localDecisionRecorded);
@@ -119,6 +120,29 @@ export function ConsentBanner() {
 
   const isBusy = isSaving || pendingAction !== null;
 
+  if (minimized) {
+    return (
+      <div
+        className="pointer-events-none fixed bottom-3 left-3 safe-pb safe-pl"
+        style={{ zIndex: 'calc(var(--token-semantic-z-index-overlay) + 1)' }}
+      >
+        <button
+          type="button"
+          onClick={() => setMinimized(false)}
+          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-md transition-opacity hover:opacity-90"
+          style={{
+            borderColor: 'var(--token-semantic-colors-border-default)',
+            backgroundColor: 'var(--token-semantic-colors-surface-raised)',
+            color: 'var(--token-semantic-colors-text-primary)',
+          }}
+        >
+          <AppIcon name="shield-check" size={14} />
+          Privacy choices
+        </button>
+      </div>
+    );
+  }
+
   const saveBannerChoice = async (
     action: Exclude<PendingBannerAction, null>,
     values: ConsentToggleState,
@@ -154,7 +178,7 @@ export function ConsentBanner() {
         aria-modal="false"
         aria-labelledby={headingId}
         aria-describedby={descId}
-        className="pointer-events-auto mx-auto max-w-md border p-3 sm:mx-0 sm:w-[26rem] sm:px-5 sm:py-4"
+        className="pointer-events-auto mx-auto max-w-md border p-2.5 sm:mx-0 sm:w-[26rem] sm:px-5 sm:py-4"
         style={{
           borderRadius: 'var(--token-semantic-radii-card)',
           borderColor: 'var(--token-semantic-colors-border-default)',
@@ -163,8 +187,8 @@ export function ConsentBanner() {
           boxShadow: 'var(--token-semantic-shadows-raised)',
         }}
       >
-        <div className="flex flex-col gap-2 sm:gap-3">
-          <div className="flex min-w-0 items-start gap-2.5 sm:gap-3">
+        <div className="flex flex-col gap-1.5 sm:gap-3">
+          <div className="flex min-w-0 items-start gap-2 sm:gap-3">
             <span
               aria-hidden="true"
               className="mt-0.5 hidden h-9 w-9 shrink-0 items-center justify-center border sm:inline-flex"
@@ -178,28 +202,41 @@ export function ConsentBanner() {
               <AppIcon name="shield-check" size={17} />
             </span>
 
-            <div className="min-w-0 space-y-0.5 sm:space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <p
-                  id={headingId}
-                  className="font-bold"
+            <div className="min-w-0 flex-1 space-y-0.5 sm:space-y-1">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p
+                    id={headingId}
+                    className="text-xs font-bold sm:text-sm"
+                    style={{
+                      color: 'var(--token-semantic-colors-text-primary)',
+                    }}
+                  >
+                    Your privacy under India&apos;s DPDP Act
+                  </p>
+                  <span className="hidden sm:inline-flex">
+                    <Badge variant="neutral" size="sm" label="Optional Off by Default" />
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMinimized(true)}
+                  aria-label="Minimize privacy banner"
+                  title="Minimize"
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-opacity hover:opacity-80 sm:h-7 sm:w-7"
                   style={{
-                    fontSize: 'var(--token-semantic-typography-body-size)',
-                    color: 'var(--token-semantic-colors-text-primary)',
+                    borderColor: 'var(--token-semantic-colors-border-subtle)',
+                    color: 'var(--token-semantic-colors-text-secondary)',
                   }}
                 >
-                  Your privacy under India&apos;s DPDP Act
-                </p>
-                <span className="hidden sm:inline-flex">
-                  <Badge variant="neutral" size="sm" label="Optional Off by Default" />
-                </span>
+                  <AppIcon name="chevron-down" size={13} />
+                </button>
               </div>
 
               <p
                 id={descId}
-                className="line-clamp-2 leading-snug sm:line-clamp-none sm:leading-relaxed"
+                className="line-clamp-1 text-[11px] leading-tight sm:line-clamp-none sm:text-xs sm:leading-relaxed"
                 style={{
-                  fontSize: 'var(--token-semantic-typography-caption-size)',
                   color: 'var(--token-semantic-colors-text-secondary)',
                 }}
               >

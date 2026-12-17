@@ -276,6 +276,6 @@ test('WEB-02 authenticated traveler shell polls unread notifications without rel
   await expect(page.getByText('QA Demo: Goa Weekend').first()).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => unreadCalls).toBeGreaterThan(0);
   const initialCalls = unreadCalls;
-  await page.clock.fastForward(21_000);
+  await page.clock.fastForward(61_000);
   await expect.poll(() => unreadCalls).toBeGreaterThan(initialCalls);
 });

@@ -12,6 +12,7 @@ import {
   useRestoreTransaction,
 } from '@/hooks/useFinance';
 import { formatCurrency, formatDate } from '@/lib/formatters';
+import { dedupeClientFinanceTransactions } from '@/lib/financeDedupe';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import { useRegionStore } from '@/stores/region.store';
@@ -183,14 +184,7 @@ export function FinanceTransactionsClient() {
   const transactions = useMemo<TransactionRow[]>(() => {
     const raw = (data?.pages.flatMap((page) => page?.transactions || []) ??
       []) as unknown as TransactionRow[];
-    const seenExpenseIds = new Set<string>();
-    return raw.filter((tx) => {
-      if (tx.type === 'trip_expense' && tx.expenseId) {
-        if (seenExpenseIds.has(tx.expenseId)) return false;
-        seenExpenseIds.add(tx.expenseId);
-      }
-      return true;
-    });
+    return dedupeClientFinanceTransactions(raw);
   }, [data]);
 
   const totals = useMemo(() => {

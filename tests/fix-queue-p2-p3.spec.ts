@@ -89,13 +89,18 @@ test('WAK-22: Members tab and header Travelers update in-place on focus without 
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: {} }) });
   });
 
+  await page.clock.install();
   await page.goto('/trips/trip_wak22');
   await page.getByRole('tab', { name: 'Members' }).click();
   await expect(page.getByText('Your crew · 1')).toBeVisible({ timeout: 10_000 });
 
-  // Simulate invited traveler accepting on another device, followed by focus event
+  // Simulate invited traveler accepting on another device, followed by reconnect/visibility after stale window
   accepted = true;
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.clock.fastForward(46_000);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('online'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
 
   await expect(page.getByText('Your crew · 2')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText('Trip Split', { exact: true })).toBeVisible();

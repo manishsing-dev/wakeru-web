@@ -38,6 +38,8 @@ const ROUTE_MAP: Record<string, RouteInfo> = {
   '/insights': { title: 'Insights', icon: 'sparkles', section: 'Analytics' },
   '/reminders': { title: 'Reminders', icon: 'bell', section: 'Productivity' },
   '/appearance': { title: 'Appearance & Theme', icon: 'palette', section: 'Settings' },
+  '/settings/integrations/mcp': { title: 'AI & MCP Access', icon: 'shield-check', section: 'Settings' },
+  '/settings/privacy': { title: 'Privacy Preferences', icon: 'shield-check', section: 'Settings' },
   '/privacy': { title: 'Privacy & Security', icon: 'shield-check', section: 'Settings' },
   '/plans': { title: 'Plans & Billing', icon: 'credit-card', section: 'Settings' },
   '/profile': { title: 'Profile & Settings', icon: 'user' },

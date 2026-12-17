@@ -850,7 +850,7 @@ export default function DiscoverClientPage() {
         <GlassCard
           variant="subtle"
           padding="lg"
-          className="relative overflow-hidden py-10 text-center"
+          className="relative overflow-hidden py-7 text-center sm:py-10"
           style={{
             borderColor:
               'color-mix(in oklab, var(--token-semantic-colors-interaction-primary-default) 22%, var(--token-semantic-colors-border-subtle))',
@@ -858,17 +858,17 @@ export default function DiscoverClientPage() {
         >
           <BalanceGlobeArtwork className="opacity-70" />
 
-          <div className="relative z-10 mx-auto flex max-w-md flex-col items-center gap-3.5">
+          <div className="relative z-10 mx-auto flex max-w-md flex-col items-center gap-3">
             <div
               aria-hidden="true"
-              className="inline-flex h-16 w-16 items-center justify-center rounded-full"
+              className="inline-flex h-12 w-12 items-center justify-center rounded-full sm:h-16 sm:w-16"
               style={{
                 backgroundColor:
                   'color-mix(in oklab, var(--token-semantic-colors-interaction-primary-default) 10%, transparent)',
               }}
             >
               <span
-                className="inline-flex h-11 w-11 items-center justify-center rounded-full border"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border sm:h-11 sm:w-11"
                 style={{
                   backgroundColor:
                     'color-mix(in oklab, var(--token-semantic-colors-interaction-primary-default) 18%, transparent)',
@@ -877,7 +877,7 @@ export default function DiscoverClientPage() {
                   color: 'var(--token-semantic-colors-interaction-primary-default)',
                 }}
               >
-                <AppIcon name="map-pin" size={21} />
+                <AppIcon name="map-pin" size={19} />
               </span>
             </div>
 
@@ -899,7 +899,7 @@ export default function DiscoverClientPage() {
                   void (selectedCity === 'ALL' ? refetchNearby() : refetchCity());
                 }
               }}
-              className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition hover:opacity-90 cursor-pointer"
+              className="inline-flex scroll-mb-40 items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition hover:opacity-90 cursor-pointer"
               style={{
                 backgroundColor:
                   'color-mix(in oklab, var(--token-semantic-colors-interaction-primary-default) 10%, var(--token-semantic-colors-surface-raised))',

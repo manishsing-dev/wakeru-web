@@ -108,10 +108,33 @@ export function useUserJourneyState(): UserJourneyInfo {
       recentExpenses.length,
     );
 
+    const hasTripSpend =
+      Number(
+        dashboardData?.stats?.totalSpent ||
+          dashboardData?.quickStats?.totalSpent ||
+          0,
+      ) > 0 ||
+      trips.some(
+        (t) =>
+          Number(
+            (t as ITrip & { totalSpent?: number }).totalSpent ||
+              t.totalSpentBase ||
+              t.spentBase ||
+              0,
+          ) > 0 || Number(t.expenseCount || 0) > 0,
+      );
+    const hasActiveBalances =
+      Number(dashboardData?.balances?.totalOwed || 0) > 0 ||
+      Number(dashboardData?.balances?.totalLent || 0) > 0 ||
+      Math.abs(Number(dashboardData?.balances?.netBalance || 0)) > 0 ||
+      Number(dashboardData?.stats?.pendingSettlementsCount || 0) > 0;
+
     const hasTrips = totalTripsCount > 0;
-    const hasExpenses = totalUserExpenses > 0;
+    const hasExpenses = totalUserExpenses > 0 || hasTripSpend;
     const hasSettlements =
-      (user?.stats?.totalSettled || 0) > 0 || pendingSettlements.length > 0;
+      (user?.stats?.totalSettled || 0) > 0 ||
+      pendingSettlements.length > 0 ||
+      hasActiveBalances;
 
     const newestTrip = trips[0] ?? null;
     const userId = user?._id || user?.firebaseUid;

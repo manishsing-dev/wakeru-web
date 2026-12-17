@@ -65,14 +65,23 @@ export interface LeafletMapProps {
 
 const TILE_URLS: Record<
   LeafletMapStyle,
-  { url: string; attribution: string; label: string; icon: AppIconName }
+  {
+    url: string;
+    overlayUrl?: string;
+    attribution: string;
+    label: string;
+    icon: AppIconName;
+    maxNativeZoom?: number;
+  }
 > = {
   positron: {
-    url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    overlayUrl:
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
     label: 'Clean',
     icon: 'map-pin',
+    maxNativeZoom: 16,
   },
   voyager: {
     url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -80,19 +89,23 @@ const TILE_URLS: Record<
       '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
     label: 'Street',
     icon: 'globe',
+    maxNativeZoom: 19,
   },
   dark: {
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    overlayUrl:
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
     label: 'Dark',
     icon: 'moon',
+    maxNativeZoom: 16,
   },
   satellite: {
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Tiles &copy; Esri',
     label: 'Satellite',
     icon: 'layers',
+    maxNativeZoom: 18,
   },
 };
 
@@ -224,11 +237,14 @@ export default function LeafletMapInner({
 }: LeafletMapProps) {
   const isDark = useThemeStore((s) => s.isDark);
   const [manualStyle, setManualStyle] = useState<LeafletMapStyle | null>(null);
+  const [fallbackForStyle, setFallbackForStyle] = useState<LeafletMapStyle | null>(null);
   const [fitTrigger, setFitTrigger] = useState(0);
+  const tileErrorCountRef = useRef(0);
   const wrapperRef = useRef<HTMLDivElement>(null);
 
   const effectiveStyle = manualStyle || mapStyle || (isDark ? 'dark' : 'positron');
-  const tile = TILE_URLS[effectiveStyle] || TILE_URLS.positron;
+  const tileFallback = fallbackForStyle === effectiveStyle;
+  const tile = tileFallback ? TILE_URLS.voyager : TILE_URLS[effectiveStyle] || TILE_URLS.positron;
 
   const validMarkers = useMemo(
     () =>
@@ -292,7 +308,30 @@ export default function LeafletMapInner({
         className="h-full w-full"
         style={{ zIndex: 1 }}
       >
-        <TileLayer key={effectiveStyle} url={tile.url} attribution={tile.attribution} />
+        <TileLayer
+          key={`${effectiveStyle}-${tileFallback ? 'fallback' : 'primary'}`}
+          url={tile.url}
+          attribution={tile.attribution}
+          maxNativeZoom={tile.maxNativeZoom ?? 18}
+          maxZoom={19}
+          eventHandlers={{
+            tileerror: () => {
+              tileErrorCountRef.current += 1;
+              if (!tileFallback && tileErrorCountRef.current >= 2) {
+                setFallbackForStyle(effectiveStyle);
+              }
+            },
+          }}
+        />
+        {!tileFallback && tile.overlayUrl ? (
+          <TileLayer
+            key={`${effectiveStyle}-overlay`}
+            url={tile.overlayUrl}
+            maxNativeZoom={tile.maxNativeZoom ?? 16}
+            maxZoom={19}
+            pane="overlayPane"
+          />
+        ) : null}
 
         <MapViewportController
           markers={validMarkers}
@@ -398,7 +437,11 @@ export default function LeafletMapInner({
                   <button
                     key={styleKey}
                     type="button"
-                    onClick={() => setManualStyle(styleKey)}
+                    onClick={() => {
+                      tileErrorCountRef.current = 0;
+                      setFallbackForStyle(null);
+                      setManualStyle(styleKey);
+                    }}
                     aria-pressed={selected}
                     aria-label={`${meta.label} map`}
                     title={`${meta.label} map`}
