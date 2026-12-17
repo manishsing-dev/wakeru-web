@@ -193,7 +193,10 @@ export function FinanceTransactionsClient() {
     transactions.forEach((tx) => {
       const amt = tx.myShare ?? tx.amount ?? 0;
       const isCredit =
-        tx.type === 'income' || tx.type === 'repayment' || tx.type === 'lent';
+        tx.type === 'income' ||
+        tx.type === 'repayment' ||
+        tx.type === 'settlement_received' ||
+        tx.type === 'borrowed';
       if (isCredit) inflow += amt;
       else outflow += amt;
     });
@@ -206,7 +209,8 @@ export function FinanceTransactionsClient() {
         const isCredit =
           transaction.type === 'income' ||
           transaction.type === 'repayment' ||
-          transaction.type === 'lent';
+          transaction.type === 'settlement_received' ||
+          transaction.type === 'borrowed';
         const typeLabel = (transaction.type || 'expense')
           .replace(/_/g, ' ')
           .replace(/^\w/, (letter) => letter.toUpperCase());
@@ -673,7 +677,10 @@ export function FinanceTransactionsClient() {
                   const id = tx._id || tx.id || '';
                   const checked = Boolean(id && selectedIds.includes(id));
                   const isCredit =
-                    tx.type === 'income' || tx.type === 'repayment' || tx.type === 'lent';
+                    tx.type === 'income' ||
+                    tx.type === 'repayment' ||
+                    tx.type === 'settlement_received' ||
+                    tx.type === 'borrowed';
                   const typeLabel = (tx.type || 'expense')
                     .replace(/_/g, ' ')
                     .replace(/^\w/, (letter) => letter.toUpperCase());

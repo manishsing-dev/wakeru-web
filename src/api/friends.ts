@@ -8,14 +8,18 @@ import { IUser } from '@/types/user.types';
 
 export interface FriendItem {
   _id: string;
+  id?: string;
+  userId?: string;
   user?: IUser;
   friend?: IUser;
   displayName?: string;
   name?: string;
   email?: string;
   photoURL?: string;
+  photoUrl?: string;
   avatar?: string;
   netBalance?: number;
+  settlementBalance?: number;
   createdAt?: string;
 }
 

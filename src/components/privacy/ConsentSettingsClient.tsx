@@ -29,7 +29,7 @@ import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
-import { Skeleton } from '@/design-system/components/Feedback';
+import { RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { PageHeroBanner } from '@/design-system/components/PageHeroBanner';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -130,8 +130,12 @@ export function ConsentSettingsClient() {
   const { user, isAuthenticated, logout } = useAuth();
   const isLoggedIn = Boolean(isAuthenticated && user);
 
-  const { data: serverConsent, isLoading: isLoadingConsent } =
-    useUserConsent(isLoggedIn);
+  const {
+    data: serverConsent,
+    isLoading: isLoadingConsent,
+    isError: isErrorConsent,
+    refetch: refetchConsent,
+  } = useUserConsent(isLoggedIn);
   const { mutateAsync: updateConsent, isPending: isSaving } =
     useUpdateUserConsent();
   const { mutateAsync: exportUserData, isPending: isExporting } =
@@ -478,6 +482,12 @@ export function ConsentSettingsClient() {
               <Skeleton height={68} />
               <Skeleton height={68} />
             </div>
+          ) : isLoggedIn && isErrorConsent && !serverConsent ? (
+            <RetryErrorState
+              title="Unable to Load Privacy Preferences"
+              message="Could not load your saved consent settings. Retry before changing optional categories."
+              onRetry={() => void refetchConsent()}
+            />
           ) : (
             <div>
               {OPTIONAL_CONSENT_DESCRIPTORS.map((item, idx) => {

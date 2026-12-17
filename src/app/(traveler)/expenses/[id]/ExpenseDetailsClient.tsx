@@ -219,7 +219,20 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
   const totalSplits = splits.length;
   const paidSplits = splits.filter((s) => s.isPaid).length;
   const settlementProgress = totalSplits > 0 ? Math.round((paidSplits / totalSplits) * 100) : 0;
-  const isPayer = expense.paidBy === user?._id;
+  const isPayer =
+    Boolean(expense.youArePayer) ||
+    currentUserIds.has(String(expense.paidBy || ''));
+  const attachmentsRaw = (
+    expense as { attachments?: Array<string | { url?: string }> }
+  ).attachments;
+  const primaryReceiptUrl =
+    expense.receiptUrl ||
+    (Array.isArray(expense.receiptImages) ? expense.receiptImages.find(Boolean) : undefined) ||
+    (Array.isArray(attachmentsRaw)
+      ? attachmentsRaw
+          .map((item) => (typeof item === 'string' ? item : item?.url))
+          .find((url): url is string => Boolean(url))
+      : undefined);
   const comments = expense.comments || [];
   const categoryKey = (expense.category || 'other').toLowerCase();
   const categoryMeta = getCategoryMeta(categoryKey);
@@ -228,10 +241,10 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
     title: resolvedTripTitle || expense.title || 'Trip',
   });
   const pendingSplitToPay = splits.find(
-    (s) => !s.isPaid && isPayer && s.userId !== user?._id,
+    (s) => !s.isPaid && isPayer && s.userId && !currentUserIds.has(String(s.userId)),
   );
   const myPendingSplit = splits.find(
-    (s) => !s.isPaid && !isPayer && s.userId === user?._id,
+    (s) => !s.isPaid && !isPayer && s.userId && currentUserIds.has(String(s.userId)),
   );
 
   const handleArchive = () => {
@@ -854,7 +867,7 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
               </div>
             )}
 
-            {expense.receiptUrl && (
+            {primaryReceiptUrl && (
               <Button
                 variant="outline"
                 size="sm"
@@ -1211,7 +1224,7 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
       </Modal>
 
       {/* Receipt Preview Modal */}
-      {expense.receiptUrl && (
+      {primaryReceiptUrl && (
         <Modal
           isOpen={showReceiptModal}
           onClose={() => setShowReceiptModal(false)}
@@ -1221,7 +1234,7 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
           <div className="flex justify-center">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={expense.receiptUrl}
+              src={primaryReceiptUrl}
               alt={`Receipt for ${expense.title}`}
               className="max-h-96 rounded-xl object-contain"
             />

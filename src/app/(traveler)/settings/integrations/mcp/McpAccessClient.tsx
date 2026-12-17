@@ -28,7 +28,7 @@ import { showToast } from '@/stores/toast.store';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge, type BadgeVariant } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
-import { Skeleton } from '@/design-system/components/Feedback';
+import { RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { GlassCard } from '@/design-system/components/GlassCard';
 import { Modal } from '@/design-system/components/Modal';
 import { PageHeroBanner } from '@/design-system/components/PageHeroBanner';
@@ -557,6 +557,12 @@ export function McpAccessClient() {
             <Skeleton height={340} />
           </div>
         </div>
+      ) : connectionsQuery.isError && connections.length === 0 ? (
+        <RetryErrorState
+          title="Unable to Load AI Clients"
+          message="Could not verify your connected MCP clients and permission rules."
+          onRetry={() => void connectionsQuery.refetch()}
+        />
       ) : connections.length === 0 ? (
         <GlassCard variant="medium" padding="lg" className="space-y-4 text-center">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border">
@@ -1092,6 +1098,12 @@ export function McpAccessClient() {
 
         {auditLogsQuery.isLoading ? (
           <Skeleton height={160} />
+        ) : auditLogsQuery.isError && (auditLogsQuery.data?.logs?.length ?? 0) === 0 ? (
+          <RetryErrorState
+            title="Unable to Load Audit History"
+            message="Could not retrieve recent MCP permission and tool events."
+            onRetry={() => void auditLogsQuery.refetch()}
+          />
         ) : (auditLogsQuery.data?.logs?.length ?? 0) === 0 ? (
           <Typography variant="bodySm" color="textSecondary">
             No MCP permission or tool events recorded for the selected filter yet.

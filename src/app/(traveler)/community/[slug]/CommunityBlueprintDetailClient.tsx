@@ -18,7 +18,7 @@ import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
-import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { GlassCard } from '@/design-system/components/GlassCard';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
@@ -27,7 +27,7 @@ import { Typography } from '@/design-system/components/Typography';
 export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
   const router = useRouter();
   const { user } = useAuth();
-  const { data: blueprint, isLoading } = useBlueprintDetail(slug);
+  const { data: blueprint, isLoading, isError, refetch } = useBlueprintDetail(slug);
   const cloneMutation = useCloneBlueprint(slug);
   const visibilityMutation = useUpdateBlueprintVisibility(slug);
   const deleteMutation = useDeleteBlueprint(slug);
@@ -45,6 +45,16 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
         <Skeleton height={200} />
         <Skeleton height={260} />
       </div>
+    );
+  }
+
+  if (isError && !blueprint) {
+    return (
+      <RetryErrorState
+        title="Unable to Load Community Blueprint"
+        message="Could not fetch this itinerary from the server."
+        onRetry={() => void refetch()}
+      />
     );
   }
 
@@ -106,8 +116,9 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
 
   const isOwner = Boolean(
     user &&
-      ((user as { _id?: string; id?: string })._id === blueprint.creatorUserId ||
-        (user as { _id?: string; id?: string }).id === blueprint.creatorUserId),
+      [user._id, user.id, user.firebaseUid]
+        .filter((v): v is string => Boolean(v))
+        .some((uid) => uid === blueprint.creatorUserId),
   );
 
   const handleToggleVisibility = () => {

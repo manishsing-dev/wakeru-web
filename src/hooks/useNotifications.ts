@@ -332,14 +332,25 @@ export function useNotificationStats() {
     queryFn: async () => {
       const response = await notificationsApi.getNotificationStats();
       const raw = response.data as
-        | { stats?: Record<string, unknown> }
+        | { stats?: unknown }
+        | Array<{ total?: number; unread?: number }>
         | Record<string, unknown>
         | undefined;
       if (!raw) return null;
-      return ('stats' in raw && raw.stats ? raw.stats : raw) as Record<
-        string,
-        unknown
-      >;
+      const candidate =
+        typeof raw === 'object' && !Array.isArray(raw) && 'stats' in raw && raw.stats
+          ? raw.stats
+          : raw;
+      if (Array.isArray(candidate)) {
+        return candidate.reduce<{ total: number; unread: number }>(
+          (acc, entry) => ({
+            total: acc.total + Number((entry as { total?: number })?.total || 0),
+            unread: acc.unread + Number((entry as { unread?: number })?.unread || 0),
+          }),
+          { total: 0, unread: 0 },
+        );
+      }
+      return candidate as Record<string, unknown>;
     },
   });
 }

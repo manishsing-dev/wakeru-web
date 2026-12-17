@@ -13,6 +13,10 @@ export interface ReminderItem {
   customDays?: number;
   status: 'active' | 'paused' | 'completed' | 'cancelled' | string;
   nextSendAt?: string;
+  nextTriggerAt?: string;
+  targetUserName?: string;
+  tripName?: string;
+  metadata?: Record<string, unknown>;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -84,7 +88,7 @@ export const remindersApi = {
 
   pingUser: (data: {
     targetUserId: string;
-    amount: number;
+    amount?: number;
     tripName: string;
     message?: string;
     expenseTitle?: string;

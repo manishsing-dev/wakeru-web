@@ -286,14 +286,22 @@ export function FinanceDebtsPanel({
           {lendingRecords.map((rec) => {
             const id = String(rec._id || '');
             const type = rec.type === 'borrowed' ? 'borrowed' : 'lent';
-            const remaining = Number(rec.remainingAmount ?? rec.amount ?? 0);
+            const remaining = Number(
+              (rec as { outstandingAmount?: number }).outstandingAmount ??
+                rec.remainingAmount ??
+                rec.amount ??
+                0,
+            );
+            const displayName = String(
+              (rec as { name?: string }).name || rec.personName || 'Friend',
+            );
             const status = String(rec.status || 'pending');
             return (
               <Card key={id} variant="outlined" padding="md" className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <Typography variant="subtitle" weight="bold" color="textPrimary">
-                      {String(rec.personName || 'Friend')}
+                      {displayName}
                     </Typography>
                     <Typography variant="caption" color="textSecondary">
                       {type === 'lent' ? 'You lent' : 'You borrowed'}

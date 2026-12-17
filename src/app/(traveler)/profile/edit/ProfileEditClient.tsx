@@ -97,7 +97,7 @@ export function ProfileEditClient() {
     if (phoneCheck.e164 !== (user?.phoneNumber || '')) updates.phoneNumber = phoneCheck.e164;
     if (normalizedBio !== (user?.bio || '')) updates.bio = normalizedBio;
     if (photoUrl && photoUrl !== (user?.avatar || user?.photoURL || '')) {
-      updates.avatar = photoUrl;
+      updates.photoURL = photoUrl;
     }
 
     if (Object.keys(updates).length === 0) {

@@ -69,6 +69,9 @@ interface TripSettlementTx {
   settledExpenseIds?: string[];
   initiatedAt?: string;
   confirmedAt?: string;
+  disputeReason?: string;
+  rejectionReason?: string;
+  explanation?: string;
 }
 
 interface HistoryRecord {
@@ -149,6 +152,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   const [breakdownModalTxn, setBreakdownModalTxn] = useState<TripSettlementTx | null>(null);
   const [upiModalLink, setUpiModalLink] = useState<string | null>(null);
   const [rejectTxnId, setRejectTxnId] = useState<string | null>(null);
+  const [rejectClaimId, setRejectClaimId] = useState<string | undefined>(undefined);
   const [rejectReason, setRejectReason] = useState('');
   const [disputeTxnId, setDisputeTxnId] = useState<string | null>(null);
   const [disputeReason, setDisputeReason] = useState('');
@@ -360,9 +364,9 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     );
   };
 
-  const handleConfirm = (txnId: string) => {
+  const handleConfirm = (txnId: string, claimId?: string) => {
     confirmTransaction(
-      { tripId, transactionId: txnId },
+      { tripId, transactionId: txnId, claimId },
       { onSuccess: refreshAll },
     );
   };
@@ -415,10 +419,12 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         tripId,
         transactionId: rejectTxnId,
         reason: rejectReason.trim() || 'Payment not verified in bank account',
+        claimId: rejectClaimId,
       },
       {
         onSuccess: () => {
           setRejectTxnId(null);
+          setRejectClaimId(undefined);
           setRejectReason('');
           refreshAll();
         },
@@ -647,7 +653,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               variant="primary"
               size={btnSize}
               isLoading={isConfirming}
-              onClick={() => handleConfirm(tx._id)}
+              onClick={() => handleConfirm(tx._id, tx.claimId)}
             >
               Confirm
             </Button>
@@ -655,7 +661,10 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               variant="danger"
               size={btnSize}
               isLoading={isRejecting}
-              onClick={() => setRejectTxnId(tx._id)}
+              onClick={() => {
+                setRejectTxnId(tx._id);
+                setRejectClaimId(tx.claimId);
+              }}
             >
               Reject
             </Button>
@@ -778,6 +787,16 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
           </Typography>
         </div>
 
+        {tx.disputeReason ? (
+          <Typography variant="caption" color="danger">
+            Disputed: {tx.disputeReason}
+          </Typography>
+        ) : tx.rejectionReason ? (
+          <Typography variant="caption" color="warning">
+            Last rejection: {tx.rejectionReason}
+          </Typography>
+        ) : null}
+
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
           {renderTransferActions(tx, role)}
         </div>
@@ -792,7 +811,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
           >
             {breakdown.length === 0 ? (
               <Typography variant="caption" color="textSecondary">
-                Computed from net multi-expense group balance.
+                {tx.explanation || 'Computed from net multi-expense group balance.'}
               </Typography>
             ) : (
               breakdown.map((exp) => (

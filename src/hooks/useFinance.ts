@@ -265,7 +265,13 @@ export function useBudget(params?: {
     queryKey: financeKeys.budget(params),
     queryFn: async () => {
       const response = await financeApi.getBudget(params);
-      return response.data?.budget ?? null;
+      const raw = response.data as
+        | { budget?: Budget | null }
+        | Budget
+        | null
+        | undefined;
+      if (!raw) return null;
+      return typeof raw === 'object' && 'budget' in raw ? (raw.budget ?? null) : (raw as Budget);
     },
     staleTime: 1000 * 60 * 2,
   });
@@ -349,7 +355,9 @@ export function useBill(id: string) {
     queryKey: [...financeKeys.all, 'bill', id],
     queryFn: async () => {
       const response = await financeApi.getBillById(id);
-      return response.data?.bill ?? null;
+      const raw = response.data as { bill?: Bill | null } | Bill | null | undefined;
+      if (!raw) return null;
+      return typeof raw === 'object' && 'bill' in raw ? (raw.bill ?? null) : (raw as Bill);
     },
     enabled: Boolean(id),
   });
@@ -420,7 +428,12 @@ export function useGoals(params?: {
     queryKey: financeKeys.goals(params),
     queryFn: async () => {
       const response = await financeApi.getGoals(params);
-      return response.data?.goals || [];
+      const raw = response.data as
+        | { goals?: Goal[] }
+        | Goal[]
+        | undefined;
+      if (Array.isArray(raw)) return raw;
+      return raw?.goals || [];
     },
   });
 }
@@ -430,7 +443,13 @@ export function useGoal(id: string) {
     queryKey: [...financeKeys.all, 'goal', id],
     queryFn: async () => {
       const response = await financeApi.getGoalById(id);
-      return response.data?.goal ?? null;
+      const raw = response.data as
+        | { goal?: Goal | null }
+        | Goal
+        | null
+        | undefined;
+      if (!raw) return null;
+      return typeof raw === 'object' && 'goal' in raw ? (raw.goal ?? null) : (raw as Goal);
     },
     enabled: Boolean(id),
   });
@@ -579,9 +598,13 @@ export function useLendingDetails(id: string | undefined) {
         debt: (nested.debt ?? record) as Record<string, unknown>,
         repayments: Array.isArray(nested.repayments)
           ? nested.repayments
-          : Array.isArray((record as { repayments?: unknown[] }).repayments)
-            ? ((record as { repayments: unknown[] }).repayments ?? [])
-            : [],
+          : Array.isArray(nested.transactions)
+            ? nested.transactions
+            : Array.isArray((record as { repayments?: unknown[] }).repayments)
+              ? ((record as { repayments: unknown[] }).repayments ?? [])
+              : Array.isArray((record as { transactions?: unknown[] }).transactions)
+                ? ((record as { transactions: unknown[] }).transactions ?? [])
+                : [],
       };
     },
     enabled: Boolean(id),

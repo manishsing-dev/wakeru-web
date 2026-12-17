@@ -24,7 +24,7 @@ import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
-import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { GlassCard } from '@/design-system/components/GlassCard';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
@@ -57,8 +57,9 @@ const FREQUENCY_OPTIONS = [
 ] as const;
 
 function isReminderOverdue(rem: ReminderItem): boolean {
-  if (rem.status !== 'active' || !rem.nextSendAt) return false;
-  const ts = new Date(rem.nextSendAt).getTime();
+  const dueAt = rem.nextTriggerAt ?? rem.nextSendAt;
+  if (rem.status !== 'active' || !dueAt) return false;
+  const ts = new Date(dueAt).getTime();
   return !Number.isNaN(ts) && ts < Date.now();
 }
 
@@ -135,10 +136,24 @@ export function RemindersClient({
     };
   }, [openMenuId]);
 
-  const { data: myReminders, isLoading: loadingMine } = useReminders();
-  const { data: incomingReminders, isLoading: loadingIncoming } = useIncomingReminders();
-  const { data: tripScopedReminders, isLoading: loadingTripReminders } =
-    useTripReminders(tripFilterId);
+  const {
+    data: myReminders,
+    isLoading: loadingMine,
+    isError: errorMine,
+    refetch: refetchMine,
+  } = useReminders();
+  const {
+    data: incomingReminders,
+    isLoading: loadingIncoming,
+    isError: errorIncoming,
+    refetch: refetchIncoming,
+  } = useIncomingReminders();
+  const {
+    data: tripScopedReminders,
+    isLoading: loadingTripReminders,
+    isError: errorTripReminders,
+    refetch: refetchTripReminders,
+  } = useTripReminders(tripFilterId);
   const { data: friends = [] } = useFriends();
   const { data: tripsPages } = useMyTrips();
   const myTrips = useMemo(
@@ -282,10 +297,13 @@ export function RemindersClient({
     }
     const tripTitle =
       myTrips.find((t) => (t._id || t.id) === rem.tripId)?.title || rem.title;
+    const rawMetaAmount = Number(rem.metadata?.amount ?? 0);
+    const positiveAmount =
+      Number.isFinite(rawMetaAmount) && rawMetaAmount > 0 ? rawMetaAmount : undefined;
     pingMutation.mutate(
       {
         targetUserId: rem.targetUserId,
-        amount: 0,
+        ...(positiveAmount ? { amount: positiveAmount } : {}),
         tripName: tripTitle,
         message: rem.message,
       },
@@ -423,6 +441,16 @@ export function RemindersClient({
             <Skeleton height={100} />
             <Skeleton height={100} />
           </div>
+        ) : (tripFilterId ? errorTripReminders : errorMine || errorIncoming) &&
+          filteredReminders.length === 0 ? (
+          <RetryErrorState
+            title="Unable to Load Reminders"
+            message="Could not fetch your reminders from the server."
+            onRetry={() => {
+              if (tripFilterId) void refetchTripReminders();
+              else void Promise.all([refetchMine(), refetchIncoming()]);
+            }}
+          />
         ) : filteredReminders.length === 0 ? (
           <Card variant="outlined" padding="lg">
             <EmptyState
@@ -480,9 +508,9 @@ export function RemindersClient({
                         <Typography variant="caption" color="textSecondary">
                           {formatReminderMessage(rem.message)}
                         </Typography>
-                        {rem.nextSendAt && (
+                        {(rem.nextTriggerAt ?? rem.nextSendAt) && (
                           <Typography variant="caption" color="textSecondary" className="mt-1">
-                            Next trigger: {formatDate(rem.nextSendAt)}
+                            Next trigger: {formatDate(rem.nextTriggerAt ?? rem.nextSendAt ?? '')}
                           </Typography>
                         )}
                       </div>
@@ -719,7 +747,8 @@ export function RemindersClient({
                 <option value="">Select companion...</option>
                 {friends.map((fr) => {
                   const fObj = fr.friend || fr.user;
-                  const fId = fObj?._id || fObj?.id || fr._id;
+                  const fId = fr.userId || fObj?._id || fObj?.id || fr._id;
+                  if (!fId) return null;
                   const fName =
                     fObj?.displayName ||
                     fObj?.name ||

@@ -97,7 +97,19 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
   const currency = booking.currency || 'INR';
   const canCancel = status === 'REQUESTED' || status === 'PENDING';
   const canCheckout = status === 'ACCEPTED';
-  const reservationId = (booking as { reservationId?: string }).reservationId;
+  const reservationId =
+    (booking as { reservation?: { id?: string }; reservationId?: string }).reservation?.id ||
+    (booking as { reservationId?: string }).reservationId;
+  const cancellationReason =
+    (
+      booking as {
+        cancellationReason?: string | null;
+        rejectionReason?: string | null;
+        vendorNote?: string | null;
+      }
+    ).cancellationReason ||
+    (booking as { rejectionReason?: string | null }).rejectionReason ||
+    (booking as { vendorNote?: string | null }).vendorNote;
   const statusHistory = booking.statusHistory || [];
   const guestCount = booking.guestCount ?? 1;
 
@@ -359,6 +371,19 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
             );
           })}
         </div>
+
+        {isNegativeTerminal && cancellationReason ? (
+          <div
+            className="rounded-xl border px-3 py-2 text-xs"
+            style={{
+              borderColor: 'var(--token-semantic-colors-feedback-error-border)',
+              backgroundColor: 'var(--token-semantic-colors-feedback-error-background)',
+              color: 'var(--token-semantic-colors-feedback-error-text)',
+            }}
+          >
+            <strong>Reason:</strong> {cancellationReason}
+          </div>
+        ) : null}
 
         {statusHistory.length > 0 ? (
           <div

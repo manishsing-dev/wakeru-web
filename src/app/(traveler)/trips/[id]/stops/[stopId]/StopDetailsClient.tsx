@@ -235,6 +235,20 @@ export function StopDetailsClient({
     );
   }
 
+  if (!stop) {
+    return (
+      <Card variant="outlined" padding="lg">
+        <EmptyState
+          icon="map-pin"
+          title="Stop Not Found"
+          description="This destination stop could not be loaded or may have been removed."
+          actionLabel="Back to Trip"
+          onAction={() => router.replace(`/trips/${tripId}`)}
+        />
+      </Card>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <GlassCard
@@ -455,8 +469,20 @@ export function StopDetailsClient({
             ) : null}
           </GlassCard>
 
+          {stop.notes ? (
+            <Card variant="outlined" padding="md" className="space-y-1.5">
+              <Typography variant="overline" weight="bold" color="textTertiary">
+                STOP NOTES
+              </Typography>
+              <Typography variant="bodySm" color="textPrimary">
+                {stop.notes}
+              </Typography>
+            </Card>
+          ) : null}
+
           {typeof stop?.location?.lat === 'number' &&
-          typeof stop?.location?.lng === 'number' ? (
+          typeof stop?.location?.lng === 'number' &&
+          (stop.location.lat !== 0 || stop.location.lng !== 0) ? (
             <Card variant="outlined" padding="md" className="space-y-3">
               <Typography variant="subtitle" weight="bold" color="textPrimary">
                 Location Map

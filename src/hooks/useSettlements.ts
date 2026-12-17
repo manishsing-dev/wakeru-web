@@ -150,15 +150,18 @@ export function useConfirmTransaction() {
       tripId,
       transactionId,
       notes,
+      claimId,
     }: {
       tripId: string;
       transactionId: string;
       notes?: string;
+      claimId?: string;
     }) => {
       const response = await settlementsApi.confirmTransaction(
         tripId,
         transactionId,
         notes,
+        claimId,
       );
       return response.data as typeof response.data & SettlementNotificationMeta;
     },
@@ -289,15 +292,18 @@ export function useRejectPayment() {
       tripId,
       transactionId,
       reason,
+      claimId,
     }: {
       tripId: string;
       transactionId: string;
       reason: string;
+      claimId?: string;
     }) => {
       const response = await settlementsApi.rejectPayment(
         tripId,
         transactionId,
         reason,
+        claimId,
       );
       return response.data;
     },

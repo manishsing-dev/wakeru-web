@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { useAuth } from '@/features/auth/AuthContext';
 import {
   useAddChecklistItem,
   useAddContact,
@@ -549,6 +550,16 @@ export function TravelPlanPackingAndDocs({
   plan,
   canEdit,
 }: PackingAndDocsProps) {
+  const { user } = useAuth();
+  const currentUserIds = useMemo(
+    () =>
+      new Set(
+        [user?._id, user?.id, user?.firebaseUid]
+          .filter((v): v is string => Boolean(v))
+          .map(String),
+      ),
+    [user?._id, user?.id, user?.firebaseUid],
+  );
   const { data: expiringDocs = [] } = useExpiringDocuments(tripId);
   const initPackingMutation = useInitializePackingList(tripId);
   const addPackingMutation = useAddPackingItem(tripId);
@@ -589,14 +600,19 @@ export function TravelPlanPackingAndDocs({
     return baseCats
       .map((c) => ({
         ...c,
-        items: (c.items || []).filter((i) =>
-          packScopeFilter === 'shared'
-            ? i.scope === 'shared'
-            : i.scope !== 'shared',
-        ),
+        items: (c.items || []).filter((i) => {
+          if (packScopeFilter === 'shared') {
+            return i.scope === 'shared';
+          }
+          if (i.scope === 'shared') return false;
+          if (i.ownerUserId && currentUserIds.size > 0) {
+            return currentUserIds.has(String(i.ownerUserId));
+          }
+          return true;
+        }),
       }))
       .filter((c) => c.items.length > 0);
-  }, [plan.packingList, packScopeFilter]);
+  }, [plan.packingList, packScopeFilter, currentUserIds]);
 
   const handleInitPacking = async () => {
     try {

@@ -126,13 +126,23 @@ export function AppearanceClient() {
   const validateContrast = useValidateContrast();
 
   const savedPrefs = preferencesQuery.data as
-    | { customThemes?: ICustomThemeData[]; activeCustomThemeId?: string }
+    | {
+        customThemes?: ICustomThemeData[];
+        activeCustomThemeId?: string;
+        appearance?: {
+          customThemes?: ICustomThemeData[];
+          activeCustomThemeId?: string;
+        };
+      }
     | null
     | undefined;
-  const customThemes = useMemo(
-    () => (Array.isArray(savedPrefs?.customThemes) ? savedPrefs.customThemes : []),
-    [savedPrefs],
-  );
+  const customThemes = useMemo(() => {
+    const nested = savedPrefs?.appearance?.customThemes;
+    if (Array.isArray(nested)) return nested;
+    return Array.isArray(savedPrefs?.customThemes) ? savedPrefs.customThemes : [];
+  }, [savedPrefs]);
+  const activeCustomThemeId =
+    savedPrefs?.appearance?.activeCustomThemeId ?? savedPrefs?.activeCustomThemeId;
 
   const [editingThemeId, setEditingThemeId] = useState<string | null>(null);
   const [applyingThemeId, setApplyingThemeId] = useState<string | null>(null);
@@ -869,7 +879,7 @@ export function AppearanceClient() {
               <div className="space-y-2.5">
                 {customThemes.map((ct) => {
                   const isActive =
-                    Boolean(ct.isActive) || savedPrefs?.activeCustomThemeId === ct.id;
+                    Boolean(ct.isActive) || activeCustomThemeId === ct.id;
                   const colors = ct.tokens?.colors || {};
                   const isApplyingThis = applyingThemeId === ct.id;
                   const isDeletingThis = deletingThemeId === ct.id;

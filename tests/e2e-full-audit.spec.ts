@@ -674,4 +674,199 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
 
     expect(pageErrors).toEqual([]);
   });
+
+  test('WAK-36 UI-backend contract regression: Reminders nextTriggerAt/ping/userId, Booking voucher/reason, Expense receiptImages & MCP error recovery', async ({
+    context,
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    const capturedPings: Array<Record<string, unknown>> = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await context.addCookies([
+      { name: 'wakeru_access_token', value: 'qa_audit_token', url: 'http://localhost:3000' },
+    ]);
+    await context.addInitScript(() => {
+      localStorage.setItem(
+        'wakeru_consent_preferences_v1',
+        JSON.stringify({
+          hasRecordedDecision: true,
+          source: 'banner',
+          updatedAt: new Date().toISOString(),
+          location: false,
+          camera: false,
+          contacts: false,
+          marketing: false,
+          analytics: false,
+        }),
+      );
+    });
+
+    await page.route('**/api/**', async (route) => {
+      const reqUrl = route.request().url();
+      const method = route.request().method();
+      const ok = (data: unknown) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true, data }),
+        });
+
+      if (reqUrl.includes('/api/readiness')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ready: true }),
+        });
+      }
+      if (reqUrl.includes('/auth/me')) {
+        return ok({ user: USER_A, vendor: null, hasVendorAccount: false, regionCode: 'IN' });
+      }
+      if (reqUrl.includes('/users/consent') || reqUrl.includes('/users/preferences')) {
+        return ok({ hasRecordedDecision: true, preferences: USER_A.preferences });
+      }
+      if (reqUrl.includes('/themes/active')) return ok({ theme: null });
+      if (reqUrl.includes('/notifications/unread-count')) return ok({ unreadCount: 0 });
+      if (reqUrl.includes('/config/flags')) {
+        return ok({ adsEnabled: false, marketplaceEnabled: true, vendorRegistrationEnabled: true });
+      }
+      if (reqUrl.includes('/friends')) {
+        return ok({
+          friends: [{ userId: 'usr_bob_123', displayName: 'Bob Companion', photoURL: '' }],
+          requests: [],
+          sent: [],
+        });
+      }
+      if (reqUrl.includes('/reminders/ping') && method === 'POST') {
+        const body = route.request().postDataJSON() as Record<string, unknown>;
+        capturedPings.push(body);
+        return ok({ message: 'Ping sent' });
+      }
+      if (reqUrl.includes('/reminders/incoming')) {
+        return ok({ reminders: [] });
+      }
+      if (reqUrl.includes('/reminders')) {
+        return ok({
+          reminders: [
+            {
+              _id: 'rem_1',
+              userId: USER_A.id,
+              targetUserId: 'usr_bob_123',
+              tripId: 'trip_goa_qa',
+              type: 'settlement',
+              title: 'Goa Cab Balance',
+              message: 'INR 630 pending with Bob',
+              status: 'active',
+              nextTriggerAt: new Date(Date.now() - 86_400_000).toISOString(),
+            },
+          ],
+        });
+      }
+      if (reqUrl.includes('/bookings/bk_qa_1')) {
+        return ok({
+          id: 'bk_qa_1',
+          bookingReference: 'WK-BK-901',
+          status: 'CANCELLED',
+          cancellationReason: 'Monsoon ferry schedule suspended',
+          currency: 'INR',
+          priceSnapshotMinor: 450000,
+          reservation: { id: 'res_voucher_77' },
+          business: { id: 'biz_1', businessName: 'Panaji Stay' },
+          statusHistory: [],
+        });
+      }
+      if (reqUrl.includes('/expenses/exp_goa_1')) {
+        return ok({
+          expense: {
+            _id: 'exp_goa_1',
+            tripId: 'trip_goa_qa',
+            title: 'Goa Resort Deposit',
+            category: 'stay',
+            date: '2026-12-14T12:00:00.000Z',
+            amount: 30000,
+            amountBase: 30000,
+            currency: 'INR',
+            baseCurrency: 'INR',
+            paidBy: 'usr_other_id',
+            paidByName: 'Alice QA',
+            youArePayer: true,
+            receiptImages: ['data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA='],
+            splits: [
+              { userId: USER_A.id, userName: 'Alice QA', amount: 15000, isPaid: true },
+              { userId: 'usr_bob_123', userName: 'Bob Companion', amount: 15000, isPaid: false },
+            ],
+            comments: [],
+          },
+        });
+      }
+      if (reqUrl.includes('/trips')) {
+        return ok({
+          trips: [
+            {
+              _id: 'trip_goa_qa',
+              tripId: 'trip_goa_qa',
+              title: 'QA Demo: Goa Weekend',
+              startDate: '2026-12-10T00:00:00.000Z',
+              endDate: '2026-12-30T00:00:00.000Z',
+              status: 'active',
+              baseCurrency: 'INR',
+              totalSpentBase: 30000,
+              members: [],
+              stops: [],
+            },
+          ],
+          trip: {
+            _id: 'trip_goa_qa',
+            tripId: 'trip_goa_qa',
+            title: 'QA Demo: Goa Weekend',
+            startDate: '2026-12-10T00:00:00.000Z',
+            endDate: '2026-12-30T00:00:00.000Z',
+            status: 'active',
+            baseCurrency: 'INR',
+            members: [],
+            stops: [],
+          },
+        });
+      }
+      if (reqUrl.includes('/mcp/connections')) {
+        return route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: false, message: 'Service temporarily unavailable' }),
+        });
+      }
+      return ok({});
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // 1. Reminders: nextTriggerAt shows OVERDUE, Ping omits amount: 0, Create Reminder uses fr.userId
+    await page.goto('/reminders', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText('OVERDUE').first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Next trigger:/i).first()).toBeVisible();
+    await page.getByRole('button', { name: /^Ping/i }).first().click();
+    await expect.poll(() => capturedPings.length).toBe(1);
+    expect(capturedPings[0].amount).toBeUndefined();
+    expect(capturedPings[0].targetUserId).toBe('usr_bob_123');
+
+    await page.getByRole('button', { name: /New Reminder|Create Reminder/i }).first().click();
+    await page.getByRole('button', { name: 'Settlement', exact: true }).click();
+    const friendOption = page.locator('select option[value="usr_bob_123"]');
+    await expect(friendOption).toHaveCount(1);
+
+    // 2. Booking Detail: reads nested reservation.id + renders cancellationReason
+    await page.goto('/bookings/bk_qa_1', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('button', { name: /Open Voucher Pass/i })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/Monsoon ferry schedule suspended/i)).toBeVisible();
+
+    // 3. Expense Detail: renders receiptImages without requiring legacy receiptUrl
+    await page.goto('/expenses/exp_goa_1', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('button', { name: /View Attached Receipt/i })).toBeVisible({ timeout: 10000 });
+
+    // 4. MCP Access Center: API 503 surfaces RetryErrorState instead of false empty state
+    await page.goto('/settings/integrations/mcp', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { name: 'Unable to Load AI Clients' })).toBeVisible({ timeout: 10000 });
+
+    expect(pageErrors).toEqual([]);
+  });
 });
