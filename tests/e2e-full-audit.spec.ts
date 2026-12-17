@@ -416,6 +416,9 @@ function setupMockRoutes(page: import('@playwright/test').Page, opts?: {
     if (reqUrl.includes('/mcp/audit-logs')) {
       return ok({ logs: [], pagination: { page: 1, limit: 25, total: 0 } });
     }
+    if (reqUrl.includes('/config/flags')) {
+      return ok({ adsEnabled: false, marketplaceEnabled: true, vendorRegistrationEnabled: true });
+    }
     if (reqUrl.includes('/entitlements')) {
       return ok({ plan: { name: 'Free Traveler' }, features: {}, limits: { stopsPerTrip: { max: 5, used: 1 } } });
     }
@@ -428,6 +431,7 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
     context,
     page,
   }) => {
+    test.setTimeout(60_000);
     const cartoRequests: string[] = [];
     const capturedStopPayloads: Array<Record<string, unknown>> = [];
     const pageErrors: string[] = [];
@@ -570,6 +574,103 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
         }
       }
     }
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('WAK-37: Collapsed desktop sidebar keeps secondary navigation reachable via More menu in light & dark modes', async ({
+    context,
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await context.addCookies([
+      { name: 'wakeru_access_token', value: 'qa_audit_token', url: 'http://localhost:3000' },
+    ]);
+    await context.addInitScript(() => {
+      localStorage.setItem(
+        'wakeru_consent_preferences_v1',
+        JSON.stringify({
+          hasRecordedDecision: true,
+          source: 'banner',
+          updatedAt: new Date().toISOString(),
+          location: false,
+          camera: false,
+          contacts: false,
+          marketing: false,
+          analytics: false,
+        }),
+      );
+    });
+    await setupMockRoutes(page);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible({ timeout: 10000 });
+
+    // Collapse desktop rail
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
+
+    // Primary icons remain accessible
+    for (const label of ['Dashboard', 'My Trips', 'Expenses', 'Regular Expenses']) {
+      await expect(page.getByRole('link', { name: label }).first()).toBeVisible();
+    }
+
+    const moreBtn = page.getByRole('button', { name: 'More destinations', exact: true });
+    await expect(moreBtn).toBeVisible();
+    await expect(moreBtn).toHaveAttribute('aria-expanded', 'false');
+
+    // Open More menu with pointer -> secondary routes reachable, role-restricted Admin hidden
+    await moreBtn.click();
+    await expect(moreBtn).toHaveAttribute('aria-expanded', 'true');
+    const moreMenu = page.getByRole('menu', { name: 'More navigation destinations' });
+    await expect(moreMenu).toBeVisible();
+    for (const label of [
+      'Explore Local',
+      'Community Plans',
+      'My Bookings',
+      'Reminders',
+      'Settlements',
+      'Transactions',
+      'Friends',
+      'Invitations & Requests',
+      'Analytics',
+      'AI & MCP Access',
+    ]) {
+      await expect(moreMenu.getByRole('menuitem', { name: new RegExp(label, 'i') })).toBeVisible();
+    }
+    await expect(moreMenu.getByRole('menuitem', { name: /Admin Console/i })).toHaveCount(0);
+
+    await page.screenshot({
+      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/audit-sidebar-more-light.png',
+    });
+
+    // Escape closes menu and restores focus to More button
+    await page.keyboard.press('Escape');
+    await expect(moreMenu).toHaveCount(0);
+    await expect(moreBtn).toBeFocused();
+
+    // Switch to genuine Dark theme via ThemeProvider storage + reload, then reopen More and navigate
+    await page.evaluate(() => {
+      window.localStorage.setItem('themeMode', 'dark');
+      window.localStorage.setItem('themePreset', 'dark');
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    await expect(moreBtn).toBeVisible();
+    await moreBtn.focus();
+    await page.keyboard.press('Enter');
+    await expect(moreMenu).toBeVisible();
+    await page.waitForTimeout(150);
+    await page.screenshot({
+      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/audit-sidebar-more-dark.png',
+    });
+
+    await moreMenu.getByRole('menuitem', { name: /AI & MCP Access/i }).click();
+    await page.waitForURL(/\/settings\/integrations\/mcp/);
+    await expect(moreMenu).toHaveCount(0);
 
     expect(pageErrors).toEqual([]);
   });

@@ -131,7 +131,10 @@ export function AppSidebar({
     adminJoinRequests.length;
   const { marketplaceEnabled } = usePlatformFlags();
   const drawerRef = useRef<HTMLDialogElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
 
+  const [moreOpen, setMoreOpen] = useState(false);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     travel: true,
     finance: true,
@@ -158,6 +161,41 @@ export function AppSidebar({
     : TRAVELER_SECTIONS.filter(
         (sec) => sec.id !== 'travel' || marketplaceEnabled,
       );
+
+  const hasSecondaryDestinations =
+    visibleSections.length > 0 || showAdmin || Boolean(user);
+
+  const showCollapsedMore = collapsed && hasSecondaryDestinations;
+
+  useEffect(() => {
+    if (!collapsed || !moreOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMoreOpen(false);
+        moreButtonRef.current?.focus();
+      }
+    };
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (
+        target &&
+        !moreMenuRef.current?.contains(target) &&
+        !moreButtonRef.current?.contains(target)
+      ) {
+        setMoreOpen(false);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [collapsed, moreOpen]);
 
   const toggleSection = (sectionId: string) => {
     setOpenSections((prev) => ({ ...prev, [sectionId]: !prev[sectionId] }));
@@ -187,6 +225,67 @@ export function AppSidebar({
   };
 
   const userName = user?.displayName || user?.name || 'Traveler';
+
+  const renderSectionLink = (item: NavItem, asMenuItem = false) => {
+    const active = isItemActive(item);
+    const sectionBadge =
+      item.id === 'invites' ? pendingInvitesAndRequestsCount : item.badge;
+    return (
+      <Link
+        key={item.id}
+        href={item.route}
+        role={asMenuItem ? 'menuitem' : undefined}
+        onClick={() => {
+          setMoreOpen(false);
+          onMobileClose?.();
+        }}
+        aria-current={active ? 'page' : undefined}
+        className={`flex items-center rounded-lg text-xs font-semibold transition-colors ${
+          active ? '' : 'hover:bg-[var(--token-semantic-colors-surface-sunken)]'
+        }`}
+        style={{
+          minHeight: asMenuItem
+            ? 'var(--token-semantic-sizes-control-sm)'
+            : 'var(--token-semantic-sizes-control-md)',
+          paddingInline: 'var(--token-primitive-spacing-3)',
+          gap: 'var(--token-primitive-spacing-2-5)',
+          backgroundColor: active
+            ? 'var(--token-semantic-colors-interaction-primary-soft)'
+            : 'transparent',
+          color: active
+            ? 'var(--token-semantic-colors-interaction-primary-default)'
+            : 'var(--token-semantic-colors-text-primary)',
+        }}
+      >
+        <AppIcon name={item.icon} size={16} />
+        <span className="truncate flex-1">{item.label}</span>
+        {sectionBadge && sectionBadge > 0 ? (
+          <span
+            className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+            style={{
+              backgroundColor:
+                'var(--token-semantic-colors-interaction-primary-soft)',
+              color:
+                'var(--token-semantic-colors-interaction-primary-default)',
+            }}
+          >
+            {sectionBadge}
+          </span>
+        ) : null}
+        {item.tag ? (
+          <span
+            className="uppercase font-bold rounded-full px-1.5"
+            style={{
+              fontSize: 'var(--token-semantic-typography-2xs-size)',
+              color: 'var(--token-semantic-colors-interaction-primary-default)',
+            }}
+          >
+            {item.tag}
+          </span>
+        ) : null}
+      </Link>
+    );
+  };
 
   const renderSidebarBody = (isMobileDrawer: boolean) => {
     const showLabels = isMobileDrawer || !collapsed;
@@ -264,7 +363,10 @@ export function AppSidebar({
           ) : (
             <button
               type="button"
-              onClick={onToggleCollapsed}
+              onClick={() => {
+                setMoreOpen(false);
+                onToggleCollapsed();
+              }}
               aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               className="hidden md:inline-flex items-center justify-center rounded-lg cursor-pointer transition-colors hover:bg-[var(--token-semantic-colors-surface-sunken)]"
               style={{
@@ -298,15 +400,21 @@ export function AppSidebar({
                 <Link
                   key={item.id}
                   href={item.route}
-                  onClick={onMobileClose}
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onMobileClose?.();
+                  }}
+                  aria-label={item.label}
                   aria-current={active ? 'page' : undefined}
                   title={!showLabels ? item.label : undefined}
                   className={`flex items-center rounded-xl text-xs font-semibold transition-colors ${
+                    !showLabels ? 'justify-center' : ''
+                  } ${
                     active ? '' : 'hover:bg-[var(--token-semantic-colors-surface-sunken)]'
                   }`}
                   style={{
                     minHeight: 'var(--token-semantic-sizes-touch-target-min)',
-                    paddingInline: 'var(--token-primitive-spacing-3)',
+                    paddingInline: showLabels ? 'var(--token-primitive-spacing-3)' : '0px',
                     gap: 'var(--token-primitive-spacing-3)',
                     backgroundColor: active
                       ? 'var(--token-semantic-colors-interaction-primary-soft)'
@@ -337,6 +445,59 @@ export function AppSidebar({
                 </Link>
               );
             })}
+            {!showLabels && showCollapsedMore ? (
+              (() => {
+                const isSecondaryRouteActive =
+                  visibleSections.some((sec) => sec.items.some((item) => isItemActive(item))) ||
+                  (showAdmin && pathname.startsWith('/admin'));
+                return (
+                  <button
+                    ref={moreButtonRef}
+                    type="button"
+                    aria-label="More destinations"
+                    title="More"
+                    aria-haspopup="menu"
+                    aria-expanded={moreOpen}
+                    aria-controls="collapsed-sidebar-more-menu"
+                    onClick={() => setMoreOpen((prev) => !prev)}
+                    className={`relative flex items-center justify-center rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      moreOpen || isSecondaryRouteActive
+                        ? ''
+                        : 'hover:bg-[var(--token-semantic-colors-surface-sunken)]'
+                    }`}
+                    style={{
+                      minHeight: 'var(--token-semantic-sizes-touch-target-min)',
+                      backgroundColor:
+                        moreOpen || isSecondaryRouteActive
+                          ? 'var(--token-semantic-colors-interaction-primary-soft)'
+                          : 'transparent',
+                      color:
+                        moreOpen || isSecondaryRouteActive
+                          ? 'var(--token-semantic-colors-interaction-primary-default)'
+                          : 'var(--token-semantic-colors-text-primary)',
+                      borderWidth: 'var(--token-semantic-borders-default)',
+                      borderStyle: 'solid',
+                      borderColor:
+                        moreOpen || isSecondaryRouteActive
+                          ? 'var(--token-semantic-colors-border-strong)'
+                          : 'transparent',
+                    }}
+                  >
+                    <AppIcon name="more-horizontal" size={18} />
+                    {pendingInvitesAndRequestsCount > 0 ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full"
+                        style={{
+                          backgroundColor:
+                            'var(--token-semantic-colors-interaction-primary-default)',
+                        }}
+                      />
+                    ) : null}
+                  </button>
+                );
+              })()
+            ) : null}
           </div>
 
           {showLabels &&
@@ -362,62 +523,7 @@ export function AppSidebar({
 
                   {isOpen ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--token-primitive-spacing-0-5)' }}>
-                      {section.items.map((item) => {
-                        const active = isItemActive(item);
-                        const sectionBadge =
-                          item.id === 'invites'
-                            ? pendingInvitesAndRequestsCount
-                            : item.badge;
-                        return (
-                          <Link
-                            key={item.id}
-                            href={item.route}
-                            onClick={onMobileClose}
-                            aria-current={active ? 'page' : undefined}
-                            className={`flex items-center rounded-lg text-xs font-semibold transition-colors ${
-                              active ? '' : 'hover:bg-[var(--token-semantic-colors-surface-sunken)]'
-                            }`}
-                            style={{
-                              minHeight: 'var(--token-semantic-sizes-control-md)',
-                              paddingInline: 'var(--token-primitive-spacing-3)',
-                              gap: 'var(--token-primitive-spacing-2-5)',
-                              backgroundColor: active
-                                ? 'var(--token-semantic-colors-interaction-primary-soft)'
-                                : 'transparent',
-                              color: active
-                                ? 'var(--token-semantic-colors-interaction-primary-default)'
-                                : 'var(--token-semantic-colors-text-primary)',
-                            }}
-                          >
-                            <AppIcon name={item.icon} size={16} />
-                            <span className="truncate flex-1">{item.label}</span>
-                            {sectionBadge && sectionBadge > 0 ? (
-                              <span
-                                className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
-                                style={{
-                                  backgroundColor:
-                                    'var(--token-semantic-colors-interaction-primary-soft)',
-                                  color:
-                                    'var(--token-semantic-colors-interaction-primary-default)',
-                                }}
-                              >
-                                {sectionBadge}
-                              </span>
-                            ) : null}
-                            {item.tag ? (
-                              <span
-                                className="uppercase font-bold rounded-full px-1.5"
-                                style={{
-                                  fontSize: 'var(--token-semantic-typography-2xs-size)',
-                                  color: 'var(--token-semantic-colors-interaction-primary-default)',
-                                }}
-                              >
-                                {item.tag}
-                              </span>
-                            ) : null}
-                          </Link>
-                        );
-                      })}
+                      {section.items.map((item) => renderSectionLink(item, false))}
                     </div>
                   ) : null}
                 </div>
@@ -563,6 +669,111 @@ export function AppSidebar({
       >
         {renderSidebarBody(false)}
       </aside>
+
+      {!mobileOnly && showCollapsedMore && moreOpen ? (
+        <div
+          id="collapsed-sidebar-more-menu"
+          ref={moreMenuRef}
+          role="menu"
+          aria-label="More navigation destinations"
+          className="hidden md:flex flex-col fixed top-3 max-h-[calc(100dvh-1.5rem)] w-64 overflow-y-auto app-scroll-region p-2.5"
+          style={{
+            left: 'calc(var(--token-semantic-sizes-sidebar-collapsed) + 1.25rem)',
+            zIndex: 'calc(var(--token-semantic-z-index-overlay) + 2)',
+            borderRadius: 'var(--token-semantic-radii-card)',
+            border:
+              'var(--token-semantic-borders-default) solid var(--token-semantic-colors-border-default)',
+            backgroundColor: 'var(--token-semantic-colors-surface-raised)',
+            boxShadow: 'var(--token-semantic-shadows-raised)',
+            gap: 'var(--token-primitive-spacing-1-5)',
+          }}
+        >
+          <div
+            className="flex items-center justify-between border-b pb-2"
+            style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
+          >
+            <span
+              className="text-xs font-extrabold uppercase tracking-wider"
+              style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+            >
+              More Destinations
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setMoreOpen(false);
+                moreButtonRef.current?.focus();
+              }}
+              aria-label="Close more destinations"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md cursor-pointer transition-colors hover:bg-[var(--token-semantic-colors-surface-sunken)]"
+              style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+            >
+              <AppIcon name="x" size={14} />
+            </button>
+          </div>
+
+          <ModeSwitch compact stretch className="w-full" />
+
+          {visibleSections.map((section) => (
+            <div
+              key={section.id}
+              role="group"
+              aria-label={section.title}
+              style={{ display: 'flex', flexDirection: 'column', gap: 'var(--token-primitive-spacing-1)' }}
+            >
+              <p
+                className="px-2 pt-1 text-[10px] font-bold uppercase"
+                style={{
+                  letterSpacing: 'var(--token-primitive-letter-spacing-label)',
+                  color: 'var(--token-semantic-colors-text-secondary)',
+                }}
+              >
+                {section.title}
+              </p>
+              {section.items.map((item) => renderSectionLink(item, true))}
+            </div>
+          ))}
+
+          {showAdmin ? (
+            <div
+              role="group"
+              aria-label="Administration"
+              style={{ display: 'flex', flexDirection: 'column', gap: 'var(--token-primitive-spacing-1)' }}
+            >
+              <p
+                className="px-2 pt-1 text-[10px] font-bold uppercase"
+                style={{
+                  letterSpacing: 'var(--token-primitive-letter-spacing-label)',
+                  color: 'var(--token-semantic-colors-text-secondary)',
+                }}
+              >
+                Administration
+              </p>
+              <Link
+                href="/admin"
+                role="menuitem"
+                onClick={() => setMoreOpen(false)}
+                aria-current={pathname.startsWith('/admin') ? 'page' : undefined}
+                className="flex items-center rounded-lg text-xs font-semibold transition-colors hover:bg-[var(--token-semantic-colors-surface-sunken)]"
+                style={{
+                  minHeight: 'var(--token-semantic-sizes-control-md)',
+                  paddingInline: 'var(--token-primitive-spacing-3)',
+                  gap: 'var(--token-primitive-spacing-2-5)',
+                  backgroundColor: pathname.startsWith('/admin')
+                    ? 'var(--token-semantic-colors-interaction-primary-soft)'
+                    : 'transparent',
+                  color: pathname.startsWith('/admin')
+                    ? 'var(--token-semantic-colors-interaction-primary-default)'
+                    : 'var(--token-semantic-colors-text-primary)',
+                }}
+              >
+                <AppIcon name="shield-check" size={16} />
+                <span>Admin Console</span>
+              </Link>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <dialog
         ref={drawerRef}
