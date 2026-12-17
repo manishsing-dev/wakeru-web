@@ -1014,4 +1014,145 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
 
     expect(pageErrors).toEqual([]);
   });
+
+  test('My Bookings: fixed-screen inner scroll, hidden OS scrollbar chrome, Cards & Table view toggle, and 390px mobile responsive', async ({
+    context,
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await context.addCookies([
+      { name: 'wakeru_access_token', value: 'qa_audit_token', url: 'http://localhost:3000' },
+    ]);
+    await context.addInitScript(() => {
+      localStorage.setItem(
+        'wakeru_consent_preferences_v1',
+        JSON.stringify({
+          hasRecordedDecision: true,
+          source: 'banner',
+          updatedAt: new Date().toISOString(),
+          location: false,
+          camera: false,
+          contacts: false,
+          marketing: false,
+          analytics: false,
+        }),
+      );
+    });
+
+    const mockBookings = Array.from({ length: 8 }, (_, idx) => ({
+      id: `bk_item_${idx + 1}`,
+      bookingReference: `WK-B00${idx + 1}`,
+      status: idx % 3 === 0 ? 'ACCEPTED' : idx % 3 === 1 ? 'REQUESTED' : 'CANCELLED',
+      businessId: `biz_${idx + 1}`,
+      businessName: `Coastal Stay ${idx + 1}`,
+      businessCategory: 'stay',
+      bookingType: 'STAY',
+      serviceName: 'Standard Room',
+      guestCount: 2,
+      paymentMode: 'PAY_AT_HOST',
+      currency: 'INR',
+      priceSnapshotMinor: (2500 + idx * 500) * 100,
+      checkInDate: `2026-11-${10 + idx}T00:00:00.000Z`,
+      checkOutDate: `2026-11-${11 + idx}T00:00:00.000Z`,
+      business: { businessName: `Coastal Stay ${idx + 1}`, city: 'Surat', category: 'stay' },
+      service: { serviceName: 'Standard Room', serviceType: 'room' },
+    }));
+
+    await page.route('**/api/**', async (route) => {
+      const reqUrl = route.request().url();
+      const ok = (data: unknown) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true, data }),
+        });
+
+      if (reqUrl.includes('/api/readiness')) return route.fulfill({ status: 200, json: { ready: true } });
+      if (reqUrl.includes('/auth/me')) {
+        return ok({
+          user: { ...USER_A, preferences: { theme: 'light', defaultCurrency: 'INR' } },
+          vendor: null,
+          hasVendorAccount: false,
+          regionCode: 'IN',
+        });
+      }
+      if (reqUrl.includes('/themes/active')) return ok({ theme: null });
+      if (reqUrl.includes('/notifications/unread-count')) return ok({ unreadCount: 0 });
+      if (reqUrl.includes('/notifications/stats')) return ok({ total: 0, unread: 0 });
+      if (reqUrl.includes('/bookings/conversations')) return ok({ conversations: [] });
+      if (reqUrl.includes('/bookings')) return ok({ bookings: mockBookings });
+      return ok({});
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/bookings', { waitUntil: 'domcontentloaded' });
+
+    await expect(page.getByRole('heading', { name: /Bookings & Reservations/i })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('Coastal Stay 1')).toBeVisible();
+
+    const cardsMetrics = await page.evaluate(() => {
+      const rootOverflow = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+      const cardsScroll = document.querySelector('[data-testid="bookings-cards-scroll"]') as HTMLElement | null;
+      const htmlScrollbar = getComputedStyle(document.documentElement).scrollbarWidth;
+      const scrollRegionWidth = cardsScroll ? getComputedStyle(cardsScroll).scrollbarWidth : '';
+      const beforeTop = cardsScroll?.scrollTop ?? 0;
+      if (cardsScroll) cardsScroll.scrollTop = 180;
+      const afterTop = cardsScroll?.scrollTop ?? 0;
+      return {
+        rootOverflow,
+        hasCardsScroll: Boolean(cardsScroll),
+        scrollHeight: cardsScroll?.scrollHeight ?? 0,
+        clientHeight: cardsScroll?.clientHeight ?? 0,
+        beforeTop,
+        afterTop,
+        htmlScrollbar,
+        scrollRegionWidth,
+      };
+    });
+
+    expect(cardsMetrics.rootOverflow).toBeLessThanOrEqual(4);
+    expect(cardsMetrics.hasCardsScroll).toBe(true);
+    expect(cardsMetrics.scrollHeight).toBeGreaterThan(cardsMetrics.clientHeight);
+    expect(cardsMetrics.afterTop).toBeGreaterThan(cardsMetrics.beforeTop);
+    expect(cardsMetrics.htmlScrollbar).toBe('none');
+    expect(cardsMetrics.scrollRegionWidth).toBe('none');
+
+    await page.screenshot({
+      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/bookings-cards-desktop.png',
+    });
+
+    // Switch to Table view and verify table rows, zero horizontal clipping on 1280px desktop, and row action
+    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    const table = page.getByRole('table', { name: 'Bookings table view' });
+    await expect(table).toBeVisible();
+    await expect(table).toContainText('WK-B001');
+    await expect(table).toContainText('Coastal Stay 1');
+    await expect(table.getByRole('button', { name: 'Checkout' }).first()).toBeVisible();
+    const tableFitsDesktop = await page.evaluate(() => {
+      const tbl = document.querySelector('table[aria-label="Bookings table view"]');
+      const wrap = tbl?.parentElement as HTMLElement | null;
+      return Boolean(wrap && wrap.scrollWidth <= wrap.clientWidth + 2);
+    });
+    expect(tableFitsDesktop).toBe(true);
+
+    await page.screenshot({
+      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/bookings-table-desktop.png',
+    });
+
+    // Mobile 390px responsiveness check
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(150);
+    const mobileHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(mobileHorizontalOverflow).toBeLessThanOrEqual(1);
+
+    await page.screenshot({
+      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/bookings-table-mobile.png',
+    });
+
+    expect(pageErrors).toEqual([]);
+  });
 });

@@ -21,9 +21,18 @@ import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/component
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/design-system/components/Table';
 import { Typography } from '@/design-system/components/Typography';
 
 type FilterTab = 'ALL' | 'REQUESTED' | 'ACCEPTED' | 'COMPLETED' | 'CANCELLED';
+type BookingsViewMode = 'cards' | 'table';
 
 const FILTER_TABS: Array<{ key: FilterTab; label: string }> = [
   { key: 'ALL', label: 'All' },
@@ -346,6 +355,7 @@ function BookingMeta({
 export default function BookingsPage() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<FilterTab>('ALL');
+  const [viewMode, setViewMode] = useState<BookingsViewMode>('cards');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBooking, setSelectedBooking] = useState<BookingRequest | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
@@ -435,10 +445,13 @@ export default function BookingsPage() {
   };
 
   return (
-    <div className="w-full min-w-0 space-y-5">
+    <div
+      data-testid="bookings-page-shell"
+      className="w-full min-w-0 space-y-3 sm:space-y-4 md:flex md:h-[calc(100dvh-8.25rem)] md:flex-col md:overflow-hidden"
+    >
       {/* Hero Header */}
       <section
-        className="relative isolate overflow-hidden border px-4 py-4 sm:px-6 sm:py-5"
+        className="relative isolate shrink-0 overflow-hidden border px-4 py-3 sm:px-5 sm:py-3.5"
         style={{
           borderRadius: 'var(--token-semantic-radii-card)',
           backgroundColor: 'var(--token-semantic-colors-surface-raised)',
@@ -452,7 +465,7 @@ export default function BookingsPage() {
           density="subtle"
           className="absolute inset-0 z-0"
         />
-        <header className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <header className="relative z-10 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
             <Typography
               variant="overline"
@@ -461,10 +474,10 @@ export default function BookingsPage() {
             >
               YOUR TRAVEL
             </Typography>
-            <Typography variant="h2" weight="bold" color="textPrimary" className="mt-1">
+            <Typography variant="h2" weight="bold" color="textPrimary" className="mt-0.5">
               Bookings &amp; Reservations
             </Typography>
-            <Typography variant="bodySm" color="textSecondary" className="mt-1">
+            <Typography variant="bodySm" color="textSecondary" className="mt-0.5">
               Keep your plans, host updates, and reservation passes together.
             </Typography>
           </div>
@@ -481,29 +494,35 @@ export default function BookingsPage() {
       </section>
 
       {/* KPI Strip */}
-      <section aria-label="Booking overview" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <section
+        aria-label="Booking overview"
+        className="grid shrink-0 grid-cols-3 gap-2 sm:gap-3"
+      >
         {[
-          { label: 'Total bookings', count: bookings.length, icon: 'calendar' as const },
-          { label: 'Awaiting host', count: awaitingCount, icon: 'clock' as const },
-          { label: 'Confirmed', count: confirmedCount, icon: 'check-circle' as const },
+          { label: 'Total', fullLabel: 'Total bookings', count: bookings.length, icon: 'calendar' as const },
+          { label: 'Pending', fullLabel: 'Awaiting host', count: awaitingCount, icon: 'clock' as const },
+          { label: 'Confirmed', fullLabel: 'Confirmed', count: confirmedCount, icon: 'check-circle' as const },
         ].map((item) => (
-          <Card key={item.label} variant="outlined" padding="md">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <Typography variant="caption" color="textSecondary">
+          <Card key={item.fullLabel} variant="outlined" padding="sm">
+            <div className="flex items-center justify-between gap-2 sm:gap-3">
+              <div className="min-w-0">
+                <Typography variant="caption" color="textSecondary" className="block sm:hidden">
                   {item.label}
                 </Typography>
+                <Typography variant="caption" color="textSecondary" className="hidden sm:block truncate">
+                  {item.fullLabel}
+                </Typography>
                 <Typography
-                  variant="h2"
+                  variant="h3"
                   weight="bold"
                   color="textPrimary"
-                  className="mt-1 tabular-nums"
+                  className="mt-0.5 tabular-nums"
                 >
                   {item.count.toLocaleString()}
                 </Typography>
               </div>
               <span
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center border"
+                className="hidden sm:inline-flex h-9 w-9 shrink-0 items-center justify-center border"
                 style={{
                   borderRadius: 'var(--token-semantic-radii-control)',
                   borderColor: 'var(--token-semantic-colors-border-subtle)',
@@ -511,25 +530,25 @@ export default function BookingsPage() {
                   backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)',
                 }}
               >
-                <AppIcon name={item.icon} size={18} />
+                <AppIcon name={item.icon} size={17} />
               </span>
             </div>
           </Card>
         ))}
       </section>
 
-      {/* Filter & Reservations Grid */}
-      <section className="space-y-4">
-        <Card variant="outlined" padding="md" className="space-y-3">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <div>
-              <Typography variant="h3" weight="bold" color="textPrimary">
-                Your reservations
-              </Typography>
-              <Typography variant="caption" color="textSecondary">
-                Select a booking to inspect service details, host info, and activity.
-              </Typography>
-            </div>
+      {/* Filter & View Switcher Toolbar */}
+      <Card variant="outlined" padding="sm" className="shrink-0 space-y-2.5 sm:px-4 sm:py-3">
+        <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center">
+          <div className="min-w-0">
+            <Typography variant="h3" weight="bold" color="textPrimary">
+              Your reservations
+            </Typography>
+            <Typography variant="caption" color="textSecondary">
+              Select a booking to inspect service details, host info, and activity.
+            </Typography>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap shrink-0">
             {bookings.length > 0 ? (
               <div className="w-full sm:w-64">
                 <Input
@@ -540,19 +559,63 @@ export default function BookingsPage() {
                 />
               </div>
             ) : null}
+            <div
+              role="group"
+              aria-label="Bookings display view"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border p-1"
+              style={{
+                borderColor: 'var(--token-semantic-colors-border-subtle)',
+                backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+              }}
+            >
+              {(
+                [
+                  { key: 'cards', label: 'Cards', icon: 'layout-grid' },
+                  { key: 'table', label: 'Table', icon: 'table-2' },
+                ] as const
+              ).map((option) => {
+                const active = viewMode === option.key;
+                return (
+                  <button
+                    key={option.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setViewMode(option.key)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors"
+                    style={{
+                      backgroundColor: active
+                        ? 'var(--token-semantic-colors-interaction-primary-default)'
+                        : 'transparent',
+                      color: active
+                        ? 'var(--token-semantic-colors-interaction-on-primary)'
+                        : 'var(--token-semantic-colors-text-secondary)',
+                    }}
+                  >
+                    <AppIcon name={option.icon} size={13} />
+                    <span>{option.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
+        </div>
 
-          <ScrollableTabs<FilterTab>
-            tabs={filterTabs}
-            activeKey={activeTab}
-            onChange={setActiveTab}
-            size="sm"
-            ariaLabel="Filter bookings by status"
-          />
-        </Card>
+        <ScrollableTabs<FilterTab>
+          tabs={filterTabs}
+          activeKey={activeTab}
+          onChange={setActiveTab}
+          size="sm"
+          ariaLabel="Filter bookings by status"
+        />
+      </Card>
 
+      {/* Fixed-screen inner scrollable bookings area */}
+      <div
+        data-testid="bookings-viewport"
+        className="w-full min-w-0 md:flex md:min-h-0 md:flex-1 md:flex-col"
+      >
         {isLoading && bookings.length === 0 ? (
-          <div className="grid gap-4 xl:grid-cols-2">
+          <div className="grid gap-4 xl:grid-cols-2 md:min-h-0 md:flex-1 app-scroll-region">
             <Skeleton height={212} />
             <Skeleton height={212} />
             <Skeleton height={212} />
@@ -595,184 +658,362 @@ export default function BookingsPage() {
               }}
             />
           </Card>
-        ) : (
-          <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-            {filteredBookings.map((booking) => {
-              const status = getStatus(booking);
-              const isCancelled = CANCELLED_STATUSES.has(status);
-              const canCancel = status === 'REQUESTED' || status === 'PENDING';
-              const category =
-                booking.businessCategory ||
-                booking.business?.category ||
-                booking.bookingType;
-              const serviceName =
-                booking.service?.serviceName || booking.serviceName || formatLabel(category);
-              const guestCount =
-                booking.guestCount ?? booking.requestedDates?.partySize;
-              const currency =
-                booking.currency || booking.priceBreakdown?.currency || 'INR';
-              const amountMinor =
-                booking.priceBreakdown?.travelerPaysMinor ??
-                booking.priceSnapshotMinor ??
-                0;
-              const date = getBookingPeriod(booking);
-              const city = booking.business?.city;
-              const coverImageUrl = getBookingCoverUrl(booking);
+        ) : viewMode === 'table' ? (
+          <div className="flex min-w-0 flex-col gap-3 md:min-h-0 md:flex-1">
+            <Card
+              variant="outlined"
+              padding="none"
+              className="flex w-full flex-col overflow-hidden md:min-h-0 md:flex-1"
+            >
+              <Table
+                aria-label="Bookings table view"
+                containerClassName="border-0 rounded-none md:min-h-0 md:flex-1 app-scroll-region"
+              >
+                <TableHeader className="sticky top-0 z-10">
+                  <TableRow>
+                    <TableHead className="px-3">Venue &amp; Service</TableHead>
+                    <TableHead className="px-3">Dates</TableHead>
+                    <TableHead className="hidden 2xl:table-cell px-3">Payment</TableHead>
+                    <TableHead className="px-3">Ref</TableHead>
+                    <TableHead className="px-3">Status</TableHead>
+                    <TableHead className="px-3 text-right">Total</TableHead>
+                    <TableHead className="px-3 text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredBookings.map((booking) => {
+                    const status = getStatus(booking);
+                    const isCancelled = CANCELLED_STATUSES.has(status);
+                    const canCancel = status === 'REQUESTED' || status === 'PENDING';
+                    const category =
+                      booking.businessCategory ||
+                      booking.business?.category ||
+                      booking.bookingType;
+                    const serviceName =
+                      booking.service?.serviceName || booking.serviceName || formatLabel(category);
+                    const guestCount =
+                      booking.guestCount ?? booking.requestedDates?.partySize;
+                    const currency =
+                      booking.currency || booking.priceBreakdown?.currency || 'INR';
+                    const amountMinor =
+                      booking.priceBreakdown?.travelerPaysMinor ??
+                      booking.priceSnapshotMinor ??
+                      0;
+                    const date = getBookingPeriod(booking);
+                    const city = booking.business?.city;
+                    const coverImageUrl = getBookingCoverUrl(booking);
 
-              return (
-                <Card
-                  key={booking.id}
-                  variant="outlined"
-                  padding="none"
-                  className={`min-w-0 overflow-hidden transition-opacity ${isCancelled ? 'opacity-80' : ''}`}
-                >
-                  <div className="flex min-w-0 items-start gap-3 p-4 sm:p-5">
-                    <BookingCardMedia
-                      imageUrl={coverImageUrl}
-                      alt={serviceName}
-                      category={category}
-                    />
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Typography
-                          variant="body"
-                          weight="bold"
-                          color="textPrimary"
-                          className="min-w-0 truncate"
-                        >
-                          {booking.businessName || booking.business?.businessName || 'Venue booking'}
-                        </Typography>
-                        <Badge variant={getStatusVariant(status)} size="sm">
-                          {formatLabel(status)}
-                        </Badge>
-                      </div>
-                      <Typography variant="caption" color="textSecondary" className="mt-1 block truncate">
-                        {serviceName}
-                        {city ? ` · ${city}` : ''}
-                      </Typography>
-                    </div>
-
-                    <div className="shrink-0 text-right tabular-nums" style={NUMERIC_STYLE}>
-                      <Typography variant="overline" color="textTertiary">
-                        TOTAL
-                      </Typography>
-                      <Typography variant="body" weight="bold" color="textPrimary">
-                        {formatCurrency(amountMinor / 100, currency)}
-                      </Typography>
-                    </div>
-                  </div>
-
-                  <div
-                    className="grid grid-cols-2 gap-4 border-y px-4 py-3.5 sm:grid-cols-3 sm:px-5"
-                    style={{
-                      borderColor: 'var(--token-semantic-colors-border-subtle)',
-                      backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                    }}
-                  >
-                    <BookingMeta icon="calendar" label="Date" value={date} />
-                    <BookingMeta
-                      icon="users"
-                      label="Guests"
-                      value={
-                        guestCount
-                          ? `${guestCount} ${guestCount === 1 ? 'guest' : 'guests'}`
-                          : 'Not specified'
-                      }
-                    />
-                    <BookingMeta
-                      icon="credit-card"
-                      label="Payment"
-                      value={formatPaymentMode(booking.paymentMode)}
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
-                    <span
-                      className="rounded border px-2 py-0.5 font-mono text-xs font-medium"
-                      style={{
-                        borderColor: 'var(--token-semantic-colors-border-subtle)',
-                        backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                        color: 'var(--token-semantic-colors-text-secondary)',
-                      }}
-                    >
-                      Ref {booking.bookingReference || booking.id.slice(-6)}
-                    </span>
-
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      {canCancel ? (
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          isLoading={cancellingId === booking.id && cancelMutation.isPending}
-                          onClick={() => handleCancel(booking.id)}
-                        >
-                          Cancel
-                        </Button>
-                      ) : null}
-                      <Button
-                        variant={isCancelled ? 'outline' : 'primary'}
-                        size="sm"
+                    return (
+                      <TableRow
+                        key={booking.id}
                         onClick={() => setSelectedBooking(booking)}
-                        rightIcon={<AppIcon name="arrow-right" size={14} />}
+                        className={`cursor-pointer hover:bg-black/[0.025] ${isCancelled ? 'opacity-80' : ''}`}
                       >
-                        {status === 'ACCEPTED' ? 'Review & Checkout' : 'View details'}
+                        <TableCell className="px-3 py-3 min-w-[180px] max-w-[260px]">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <BookingCardMedia
+                              imageUrl={coverImageUrl}
+                              alt={serviceName}
+                              category={category}
+                            />
+                            <div className="min-w-0">
+                              <Typography
+                                variant="bodySm"
+                                weight="bold"
+                                color="textPrimary"
+                                className="block truncate"
+                              >
+                                {booking.businessName || booking.business?.businessName || 'Venue booking'}
+                              </Typography>
+                              <Typography
+                                variant="caption"
+                                color="textSecondary"
+                                className="block truncate"
+                              >
+                                {[
+                                  serviceName,
+                                  city,
+                                  guestCount
+                                    ? `${guestCount} ${guestCount === 1 ? 'guest' : 'guests'}`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </Typography>
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell className="px-3 py-3 whitespace-nowrap text-xs text-text-secondary">
+                          {date}
+                        </TableCell>
+                        <TableCell className="hidden 2xl:table-cell px-3 py-3 whitespace-nowrap text-xs text-text-secondary">
+                          {formatPaymentMode(booking.paymentMode)}
+                        </TableCell>
+                        <TableCell className="px-3 py-3 whitespace-nowrap">
+                          <span
+                            className="rounded border px-2 py-0.5 font-mono text-xs font-medium"
+                            style={{
+                              borderColor: 'var(--token-semantic-colors-border-subtle)',
+                              backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+                              color: 'var(--token-semantic-colors-text-secondary)',
+                            }}
+                          >
+                            {booking.bookingReference || booking.id.slice(-6)}
+                          </span>
+                        </TableCell>
+                        <TableCell className="px-3 py-3 whitespace-nowrap">
+                          <Badge variant={getStatusVariant(status)} size="sm">
+                            {formatLabel(status)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell
+                          className="px-3 py-3 whitespace-nowrap text-right font-bold tabular-nums"
+                          style={NUMERIC_STYLE}
+                        >
+                          {formatCurrency(amountMinor / 100, currency)}
+                        </TableCell>
+                        <TableCell className="px-3 py-3 whitespace-nowrap text-right">
+                          <div
+                            className="inline-flex items-center justify-end gap-1.5"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            {canCancel ? (
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                isLoading={cancellingId === booking.id && cancelMutation.isPending}
+                                onClick={() => handleCancel(booking.id)}
+                              >
+                                Cancel
+                              </Button>
+                            ) : null}
+                            <Button
+                              variant={isCancelled ? 'outline' : 'primary'}
+                              size="sm"
+                              onClick={() => setSelectedBooking(booking)}
+                              rightIcon={<AppIcon name="arrow-right" size={14} />}
+                            >
+                              {status === 'ACCEPTED' ? 'Checkout' : 'View'}
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </Card>
+            {conversations.length > 0 ? (
+              <Card variant="outlined" padding="sm" className="shrink-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Typography variant="caption" weight="bold" color="textSecondary">
+                    HOST CONVERSATIONS ({conversations.length})
+                  </Typography>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {conversations.slice(0, 4).map((conv) => (
+                      <Button
+                        key={conv.id}
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          router.push(
+                            conv.bookingRequestId
+                              ? `/bookings/${conv.bookingRequestId}`
+                              : `/discover/business/${conv.businessId}`,
+                          )
+                        }
+                      >
+                        {conv.business?.businessName || 'Host Inquiry'}
+                        {conv.unreadByTraveler > 0 ? ` (${conv.unreadByTraveler})` : ''}
                       </Button>
-                    </div>
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Host Conversations */}
-      {conversations.length > 0 ? (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <Typography variant="h3" weight="bold" color="textPrimary">
-              Host Conversations ({conversations.length})
-            </Typography>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {conversations.slice(0, 6).map((conv) => (
-              <Card key={conv.id} variant="outlined" padding="md">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <Typography variant="bodySm" weight="bold" color="textPrimary" truncate>
-                      {conv.business?.businessName || 'Host Inquiry'}
-                    </Typography>
-                    {conv.lastMessagePreview ? (
-                      <Typography variant="caption" color="textSecondary" truncate>
-                        {conv.lastMessagePreview}
-                      </Typography>
-                    ) : null}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {conv.unreadByTraveler > 0 ? (
-                      <Badge variant="info" size="sm" label={`${conv.unreadByTraveler} new`} />
-                    ) : null}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        router.push(
-                          conv.bookingRequestId
-                            ? `/bookings/${conv.bookingRequestId}`
-                            : `/discover/business/${conv.businessId}`,
-                        )
-                      }
-                    >
-                      Open
-                    </Button>
+                    ))}
                   </div>
                 </div>
               </Card>
-            ))}
+            ) : null}
           </div>
-        </section>
-      ) : null}
+        ) : (
+          <div
+            data-testid="bookings-cards-scroll"
+            className="space-y-4 md:min-h-0 md:flex-1 app-scroll-region"
+          >
+            <div className="grid min-w-0 gap-4 md:grid-cols-2">
+              {filteredBookings.map((booking) => {
+                const status = getStatus(booking);
+                const isCancelled = CANCELLED_STATUSES.has(status);
+                const canCancel = status === 'REQUESTED' || status === 'PENDING';
+                const category =
+                  booking.businessCategory ||
+                  booking.business?.category ||
+                  booking.bookingType;
+                const serviceName =
+                  booking.service?.serviceName || booking.serviceName || formatLabel(category);
+                const guestCount =
+                  booking.guestCount ?? booking.requestedDates?.partySize;
+                const currency =
+                  booking.currency || booking.priceBreakdown?.currency || 'INR';
+                const amountMinor =
+                  booking.priceBreakdown?.travelerPaysMinor ??
+                  booking.priceSnapshotMinor ??
+                  0;
+                const date = getBookingPeriod(booking);
+                const city = booking.business?.city;
+                const coverImageUrl = getBookingCoverUrl(booking);
+
+                return (
+                  <Card
+                    key={booking.id}
+                    variant="outlined"
+                    padding="none"
+                    className={`min-w-0 overflow-hidden transition-opacity ${isCancelled ? 'opacity-80' : ''}`}
+                  >
+                    <div className="flex min-w-0 items-start gap-3 p-4 sm:p-5">
+                      <BookingCardMedia
+                        imageUrl={coverImageUrl}
+                        alt={serviceName}
+                        category={category}
+                      />
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Typography
+                            variant="body"
+                            weight="bold"
+                            color="textPrimary"
+                            className="min-w-0 truncate"
+                          >
+                            {booking.businessName || booking.business?.businessName || 'Venue booking'}
+                          </Typography>
+                          <Badge variant={getStatusVariant(status)} size="sm">
+                            {formatLabel(status)}
+                          </Badge>
+                        </div>
+                        <Typography variant="caption" color="textSecondary" className="mt-1 block truncate">
+                          {serviceName}
+                          {city ? ` · ${city}` : ''}
+                        </Typography>
+                      </div>
+
+                      <div className="shrink-0 text-right tabular-nums" style={NUMERIC_STYLE}>
+                        <Typography variant="overline" color="textTertiary">
+                          TOTAL
+                        </Typography>
+                        <Typography variant="body" weight="bold" color="textPrimary">
+                          {formatCurrency(amountMinor / 100, currency)}
+                        </Typography>
+                      </div>
+                    </div>
+
+                    <div
+                      className="grid grid-cols-2 gap-4 border-y px-4 py-3.5 sm:grid-cols-3 sm:px-5"
+                      style={{
+                        borderColor: 'var(--token-semantic-colors-border-subtle)',
+                        backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+                      }}
+                    >
+                      <BookingMeta icon="calendar" label="Date" value={date} />
+                      <BookingMeta
+                        icon="users"
+                        label="Guests"
+                        value={
+                          guestCount
+                            ? `${guestCount} ${guestCount === 1 ? 'guest' : 'guests'}`
+                            : 'Not specified'
+                        }
+                      />
+                      <BookingMeta
+                        icon="credit-card"
+                        label="Payment"
+                        value={formatPaymentMode(booking.paymentMode)}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+                      <span
+                        className="rounded border px-2 py-0.5 font-mono text-xs font-medium"
+                        style={{
+                          borderColor: 'var(--token-semantic-colors-border-subtle)',
+                          backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+                          color: 'var(--token-semantic-colors-text-secondary)',
+                        }}
+                      >
+                        Ref {booking.bookingReference || booking.id.slice(-6)}
+                      </span>
+
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {canCancel ? (
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            isLoading={cancellingId === booking.id && cancelMutation.isPending}
+                            onClick={() => handleCancel(booking.id)}
+                          >
+                            Cancel
+                          </Button>
+                        ) : null}
+                        <Button
+                          variant={isCancelled ? 'outline' : 'primary'}
+                          size="sm"
+                          onClick={() => setSelectedBooking(booking)}
+                          rightIcon={<AppIcon name="arrow-right" size={14} />}
+                        >
+                          {status === 'ACCEPTED' ? 'Review & Checkout' : 'View details'}
+                        </Button>
+                      </div>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+
+            {conversations.length > 0 ? (
+              <section className="space-y-3 pt-2">
+                <div className="flex items-center justify-between gap-2">
+                  <Typography variant="h3" weight="bold" color="textPrimary">
+                    Host Conversations ({conversations.length})
+                  </Typography>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {conversations.slice(0, 6).map((conv) => (
+                    <Card key={conv.id} variant="outlined" padding="md">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <Typography variant="bodySm" weight="bold" color="textPrimary" truncate>
+                            {conv.business?.businessName || 'Host Inquiry'}
+                          </Typography>
+                          {conv.lastMessagePreview ? (
+                            <Typography variant="caption" color="textSecondary" truncate>
+                              {conv.lastMessagePreview}
+                            </Typography>
+                          ) : null}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {conv.unreadByTraveler > 0 ? (
+                            <Badge variant="info" size="sm" label={`${conv.unreadByTraveler} new`} />
+                          ) : null}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              router.push(
+                                conv.bookingRequestId
+                                  ? `/bookings/${conv.bookingRequestId}`
+                                  : `/discover/business/${conv.businessId}`,
+                              )
+                            }
+                          >
+                            Open
+                          </Button>
+                        </div>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+          </div>
+        )}
+      </div>
 
       {/* Detail Slide-Over Drawer */}
       <Modal

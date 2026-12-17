@@ -261,11 +261,17 @@ export function useTravelerBookings() {
         const bookings = extractArray<BookingRequest>(res, ['bookings', 'requests']);
         saveCachedBookings(bookings);
         return bookings;
-      } catch {
-        return getCachedBookings();
+      } catch (err) {
+        const cached = getCachedBookings();
+        if (cached.length > 0) return cached;
+        throw err;
       }
     },
-    initialData: () => getCachedBookings(),
+    initialData: () => {
+      const cached = getCachedBookings();
+      return cached.length > 0 ? cached : undefined;
+    },
+    initialDataUpdatedAt: 0,
   });
 }
 
@@ -286,6 +292,7 @@ export function useTravelerBookingDetail(id?: string) {
       }
     },
     initialData: () => (id ? getCachedBookingDetail(id) : undefined),
+    initialDataUpdatedAt: 0,
     enabled: Boolean(id),
   });
 }
@@ -307,6 +314,7 @@ export function useTravelerReservationDetail(id?: string) {
       }
     },
     initialData: () => (id ? getCachedVoucher(id) : undefined),
+    initialDataUpdatedAt: 0,
     enabled: Boolean(id),
   });
 }

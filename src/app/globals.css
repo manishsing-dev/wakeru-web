@@ -6,7 +6,19 @@ html {
   scroll-padding-top: calc(var(--token-semantic-sizes-header-height) + var(--token-semantic-spacing-safe-top));
   scroll-padding-bottom: calc(var(--token-semantic-sizes-bottom-bar-height) + var(--token-semantic-spacing-safe-bottom) + var(--token-primitive-spacing-4));
   accent-color: var(--token-semantic-colors-interaction-primary-default);
-  scrollbar-color: var(--token-semantic-colors-scrollbar-thumb) var(--token-semantic-colors-scrollbar-track);
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+[data-shell="traveler"] *::-webkit-scrollbar,
+.app-scroll-region::-webkit-scrollbar {
+  display: none;
+}
+
+[data-shell="traveler"] *,
+.app-scroll-region {
+  scrollbar-width: none;
 }
 
 [data-shell="business"] {
@@ -847,7 +859,7 @@ dialog::backdrop {
 .app-scroll-region {
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  scrollbar-width: none;
 }
 
 .app-main-container {
