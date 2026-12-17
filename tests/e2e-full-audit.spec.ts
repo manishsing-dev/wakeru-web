@@ -869,4 +869,149 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
 
     expect(pageErrors).toEqual([]);
   });
+
+  test('Cashflow Timeline: fixed-height desktop inner scroll, settlement credit signage & 390px mobile responsive layout', async ({
+    context,
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await context.addCookies([
+      { name: 'wakeru_access_token', value: 'qa_audit_token', url: 'http://localhost:3000' },
+    ]);
+    await context.addInitScript(() => {
+      localStorage.setItem(
+        'wakeru_consent_preferences_v1',
+        JSON.stringify({
+          hasRecordedDecision: true,
+          source: 'banner',
+          updatedAt: new Date().toISOString(),
+          location: false,
+          camera: false,
+          contacts: false,
+          marketing: false,
+          analytics: false,
+        }),
+      );
+    });
+
+    const timelineTransactions = [
+      {
+        _id: 'tx_stl_recv_1',
+        title: 'Settlement: Received from Trip Split',
+        type: 'settlement_received',
+        category: 'other',
+        amount: 30000,
+        myShare: 30000,
+        currency: 'INR',
+        date: '2026-12-15T10:44:00.000Z',
+        paymentMethod: 'UPI',
+      },
+      ...Array.from({ length: 12 }, (_, idx) => ({
+        _id: `tx_exp_${idx + 1}`,
+        title: `Goa Timeline Entry ${idx + 1}`,
+        type: 'trip_expense',
+        category: 'transport',
+        amount: 1200 + idx * 100,
+        myShare: 600 + idx * 50,
+        currency: 'INR',
+        date: new Date(Date.UTC(2026, 11, 14 - Math.floor(idx / 3), 12, idx)).toISOString(),
+        paymentMethod: 'Card',
+        tripName: 'QA Demo: Goa Weekend',
+      })),
+    ];
+
+    await page.route('**/api/**', async (route) => {
+      const reqUrl = route.request().url();
+      const ok = (data: unknown) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true, data }),
+        });
+
+      if (reqUrl.includes('/api/readiness')) return route.fulfill({ status: 200, json: { ready: true } });
+      if (reqUrl.includes('/auth/me')) {
+        return ok({
+          user: { ...USER_A, preferences: { theme: 'dark', defaultCurrency: 'INR' } },
+          vendor: null,
+          hasVendorAccount: false,
+          regionCode: 'IN',
+        });
+      }
+      if (reqUrl.includes('/themes/active')) return ok({ theme: null });
+      if (reqUrl.includes('/notifications/unread-count')) return ok({ unreadCount: 0 });
+      if (reqUrl.includes('/notifications/stats')) return ok({ total: 0, unread: 0 });
+      if (reqUrl.includes('/finance/transactions')) {
+        return ok({
+          transactions: timelineTransactions,
+          pagination: { page: 1, limit: 25, total: timelineTransactions.length, totalPages: 1, hasMore: false },
+        });
+      }
+      return ok({});
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/finance/timeline', { waitUntil: 'domcontentloaded' });
+
+    await expect(page.getByRole('heading', { name: 'Cashflow Timeline' })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText('TOTAL INFLOW')).toBeVisible();
+    await expect(page.getByText('TOTAL OUTFLOW')).toBeVisible();
+    await expect(page.getByText('NET CASHFLOW')).toBeVisible();
+
+    // Settlement received renders as credit (+) with Settlement received badge rather than Expense (-)
+    const stlButton = page.getByRole('button', { name: /Settlement: Received from Trip Split/i });
+    await expect(stlButton).toBeVisible();
+    await expect(stlButton).toContainText('+₹30,000.00');
+    await expect(stlButton).toContainText('Settlement received');
+
+    // Outer page stays fixed-height (no whole-page vertical overflow) while inner timeline scrolls
+    const layoutMetrics = await page.evaluate(() => {
+      const rootOverflow = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+      const scrollCard = document.querySelector('[data-testid="cashflow-timeline-viewport"] > .app-scroll-region') as HTMLElement | null;
+      const initialScrollTop = scrollCard?.scrollTop ?? 0;
+      if (scrollCard) scrollCard.scrollTop = 220;
+      const afterScrollTop = scrollCard?.scrollTop ?? 0;
+      const header = document.querySelector('header');
+      const timelineHeading = Array.from(document.querySelectorAll('h1, h2')).find((el) =>
+        el.textContent?.includes('Cashflow Timeline'),
+      );
+      const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
+      const headingTop = timelineHeading ? timelineHeading.getBoundingClientRect().top : 0;
+      return {
+        rootOverflow,
+        hasScrollCard: Boolean(scrollCard),
+        scrollHeight: scrollCard?.scrollHeight ?? 0,
+        clientHeight: scrollCard?.clientHeight ?? 0,
+        initialScrollTop,
+        afterScrollTop,
+        headingBelowHeader: headingTop >= headerBottom - 1,
+      };
+    });
+
+    expect(layoutMetrics.hasScrollCard).toBe(true);
+    expect(layoutMetrics.scrollHeight).toBeGreaterThan(layoutMetrics.clientHeight);
+    expect(layoutMetrics.afterScrollTop).toBeGreaterThan(layoutMetrics.initialScrollTop);
+    expect(layoutMetrics.rootOverflow).toBeLessThanOrEqual(4);
+    expect(layoutMetrics.headingBelowHeader).toBe(true);
+
+    await page.screenshot({
+      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/cashflow-timeline-desktop.png',
+    });
+
+    // Responsive 390px mobile viewport check: no horizontal overflow and readable summary/entries
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(150);
+    const mobileHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(mobileHorizontalOverflow).toBeLessThanOrEqual(1);
+
+    await page.screenshot({
+      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/cashflow-timeline-mobile.png',
+    });
+
+    expect(pageErrors).toEqual([]);
+  });
 });

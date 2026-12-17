@@ -224,7 +224,7 @@ export function TransactionTimeline<T>({
               return (
                 <li
                   key={item.id}
-                  className="relative grid grid-cols-[84px_minmax(0,1fr)] items-center gap-2.5 sm:grid-cols-[104px_minmax(0,1fr)] sm:gap-3.5"
+                  className="relative grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2 sm:grid-cols-[104px_minmax(0,1fr)] sm:gap-3.5"
                 >
                   <span
                     className="absolute left-0 top-1/2 z-10 h-3.5 w-3.5 -translate-y-1/2 rounded-full border-[3px]"
@@ -235,7 +235,7 @@ export function TransactionTimeline<T>({
                     aria-hidden="true"
                   />
                   <time
-                    className="whitespace-nowrap pl-6 pr-1.5 text-right font-mono text-[11px] font-medium"
+                    className="whitespace-nowrap pl-5 pr-0.5 text-right font-mono text-[10px] font-medium sm:pl-6 sm:pr-1.5 sm:text-[11px]"
                     style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
                     dateTime={item.date}
                   >
@@ -245,7 +245,7 @@ export function TransactionTimeline<T>({
                     type="button"
                     onClick={() => onItemClick(item.source)}
                     data-expense-scroll-card={scrollFocusEffect ? '' : undefined}
-                    className="flex min-h-[62px] min-w-0 items-center justify-between gap-3 rounded-[18px] border px-3.5 py-2.5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 sm:gap-4"
+                    className="flex min-h-[60px] min-w-0 items-center justify-between gap-2.5 rounded-[18px] border px-2.5 py-2 text-left transition-all hover:-translate-y-0.5 hover:shadow-md cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 sm:min-h-[62px] sm:gap-4 sm:px-3.5 sm:py-2.5"
                     style={{
                       borderColor: 'var(--token-semantic-colors-border-subtle)',
                       backgroundColor: 'var(--token-semantic-colors-surface-raised)',
@@ -257,9 +257,9 @@ export function TransactionTimeline<T>({
                       item.currency,
                     )}. ${item.detail || item.categoryLabel || meta.label}.`}
                   >
-                    <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
                       <span
-                        className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-lg sm:h-10 sm:w-10"
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-base sm:h-10 sm:w-10 sm:text-lg"
                         style={{
                           backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
                         }}
@@ -269,7 +269,7 @@ export function TransactionTimeline<T>({
                       </span>
                       <span className="min-w-0 flex-1">
                         <span
-                          className="block truncate text-[13px] font-bold sm:text-sm"
+                          className="line-clamp-2 text-[13px] font-bold leading-snug sm:truncate sm:text-sm"
                           style={{ color: 'var(--token-semantic-colors-text-primary)' }}
                         >
                           {item.title}
