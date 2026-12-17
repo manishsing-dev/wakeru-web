@@ -104,7 +104,7 @@ export function TravelPlanOverviewBar({
   const travelStyleId = useId();
   const sharedNotesId = useId();
 
-  const { data: budgetAnalysis } = useBudgetAnalysis(tripId);
+  const { data: budgetAnalysis, isError: budgetError, isPlaceholderData } = useBudgetAnalysis(tripId);
   const { data: planningProgress } = usePlanningProgress(tripId);
 
   const updatePlanMutation = useUpdateTravelPlan(tripId);
@@ -363,7 +363,11 @@ export function TravelPlanOverviewBar({
               ) : null}
             </div>
 
-            {hasAnyBudgetNumbers ? (
+            {budgetError || isPlaceholderData || !analysisOverview ? (
+              <p role="status" className="text-xs">
+                {budgetError ? 'Budget totals unavailable. Check the currencies and try again.' : 'Checking budget totals…'}
+              </p>
+            ) : hasAnyBudgetNumbers ? (
               <div className="grid grid-cols-3 gap-2 text-xs">
                 <div
                   className="border p-2"

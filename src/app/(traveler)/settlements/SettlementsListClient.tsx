@@ -123,7 +123,7 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
     refetch,
   } = useMySettlements({ refetchInterval: 10_000 });
   const {
-    data: ledgerBalances,
+    data: ledger,
     isLoading: isLoadingLedger,
     isError: isLedgerError,
     isFetching: isFetchingLedger,
@@ -159,13 +159,29 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
   }, [data, identitySet]);
 
   const summary = (data as {
-    summary?: { totalToReceive?: number; totalToPay?: number; netPosition?: number };
+    summary?: {
+      totalToReceive?: number;
+      totalToPay?: number;
+      netPosition?: number;
+      byCurrency?: { currency: string; totalOwed: number; totalReceivable: number }[];
+    };
   } | undefined)?.summary;
 
-  const displayCurrency = ledgerBalances?.baseCurrency || regionCurrency;
+  const groups = Array.isArray(summary?.byCurrency) ? summary.byCurrency : [];
+  const currencies = new Set(groups.map((group) => group.currency));
+  for (const tx of [...legacyReceivables, ...legacyPayables]) {
+    const code = tx.baseCurrency || tx.currency;
+    if (code) currencies.add(code);
+  }
+  if (ledger?.baseCurrency) currencies.add(ledger.baseCurrency);
+  // The cross-trip ledger does not guarantee conversion to its first trip's currency.
+  const mixed = currencies.size > 1;
+  const ledgerBalances = mixed ? undefined : ledger;
+  const displayCurrency = ledgerBalances?.baseCurrency || groups[0]?.currency || regionCurrency;
 
   // Drive all summary figures from AuthoritativeBalances first so header metrics & counterparty rows never contradict.
   const totalReceivable = useMemo(() => {
+    if (mixed) return 0;
     if (typeof ledgerBalances?.netReceivable === 'number') {
       return ledgerBalances.netReceivable;
     }
@@ -173,9 +189,10 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
       return summary.totalToReceive;
     }
     return legacyReceivables.reduce((sum, tx) => sum + (tx.amountBase ?? tx.amount ?? 0), 0);
-  }, [ledgerBalances, legacyReceivables, summary]);
+  }, [mixed, ledgerBalances, legacyReceivables, summary]);
 
   const totalPayable = useMemo(() => {
+    if (mixed) return 0;
     if (typeof ledgerBalances?.netPayable === 'number') {
       return ledgerBalances.netPayable;
     }
@@ -183,7 +200,7 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
       return summary.totalToPay;
     }
     return legacyPayables.reduce((sum, tx) => sum + (tx.amountBase ?? tx.amount ?? 0), 0);
-  }, [ledgerBalances, legacyPayables, summary]);
+  }, [mixed, ledgerBalances, legacyPayables, summary]);
 
   const netBalance = useMemo(() => {
     if (typeof ledgerBalances?.netBalance === 'number') {
@@ -369,6 +386,18 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
 
       {/* Unified Settlement & Ledger Summary Card */}
       <GlassCard variant="prominent" padding="lg" pattern="hero" patternDensity="subtle" className="shrink-0">
+        {mixed ? (
+          <div className="space-y-2">
+            <h2 className="font-bold">Balances by currency</h2>
+            {groups.length === 0 && <p>Review each trip separately. Currencies cannot be combined.</p>}
+            {groups.map(({ currency, totalOwed, totalReceivable }) => (
+              <p key={currency} className="tabular-nums">
+                {currency} · You owe {formatCurrency(totalOwed, currency)}
+                {' · '}You’ll receive {formatCurrency(totalReceivable, currency)}
+              </p>
+            ))}
+          </div>
+        ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -458,6 +487,7 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
             </div>
           </div>
         </div>
+        )}
       </GlassCard>
 
       {/* Segmented Control */}

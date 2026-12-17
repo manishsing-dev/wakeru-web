@@ -14,34 +14,28 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  const rawText = await req.text();
-  let nextBody = rawText;
-
-  if (rawText) {
-    try {
-      const parsed: unknown = JSON.parse(rawText);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        nextBody = JSON.stringify({
-          ...(parsed as Record<string, unknown>),
-          tripId: (parsed as Record<string, unknown>).tripId || id,
-        });
-      }
-    } catch {
-      // Forward original raw body if non-JSON
-    }
-  } else {
-    nextBody = JSON.stringify({ tripId: id });
+  const expense: unknown = await req.json().catch(() => null);
+  if (!expense || typeof expense !== 'object' || Array.isArray(expense)) {
+    return Response.json(
+      { success: false, error: { code: 'INVALID_BODY', message: 'Expected a JSON expense object.' } },
+      { status: 400 },
+    );
+  }
+  if ('tripId' in expense && expense.tripId !== id) {
+    return Response.json(
+      { success: false, error: { code: 'TRIP_ID_MISMATCH', message: 'Expense tripId must match the URL.' } },
+      { status: 400 },
+    );
   }
 
   const headers = new Headers(req.headers);
-  if (!headers.get('content-type')) {
-    headers.set('content-type', 'application/json');
-  }
+  headers.set('content-type', 'application/json');
+  headers.delete('content-length');
 
   const forwardedReq = new Request(req.url, {
     method: 'POST',
     headers,
-    body: nextBody,
+    body: JSON.stringify({ ...expense, tripId: id }),
   });
 
   return proxyToWakeru(forwardedReq, '/expenses');
