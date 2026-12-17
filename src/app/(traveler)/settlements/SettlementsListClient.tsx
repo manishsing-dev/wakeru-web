@@ -125,6 +125,7 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
   const {
     data: ledgerBalances,
     isLoading: isLoadingLedger,
+    isError: isLedgerError,
     isFetching: isFetchingLedger,
     refetch: refetchLedger,
   } = useLedgerBalances();
@@ -313,9 +314,7 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
     void Promise.all([refetch(), refetchLedger()]);
   };
 
-  const hasCached = Boolean(ledgerBalances || data);
-
-  if ((isLoading || isLoadingLedger) && !hasCached) {
+  if (isLoading || isLoadingLedger) {
     return (
       <div className="mx-auto max-w-4xl space-y-4">
         <Skeleton height={160} />
@@ -326,11 +325,11 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
     );
   }
 
-  if (isError && !hasCached) {
+  if (isError || isLedgerError) {
     return (
       <RetryErrorState
         title="Unable to Load Settlements"
-        message="Could not retrieve your trip settlements right now."
+        message="We could not verify all balances. Retry to refresh your settlements."
         onRetry={handleRefresh}
       />
     );
