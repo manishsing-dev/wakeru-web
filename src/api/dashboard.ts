@@ -5,10 +5,19 @@ import { ISettlement } from '@/types/settlement.types';
 import { IUser } from '@/types/user.types';
 
 export interface DashboardBalanceSummary {
-  totalOwed?: number;
-  totalLent?: number;
-  netBalance?: number;
-  baseCurrency?: string;
+  totalOwed?: number | null;
+  totalLent?: number | null;
+  netBalance?: number | null;
+  baseCurrency?: string | null;
+  status?: string;
+  byCurrency?: DashboardCurrencyBalance[];
+}
+
+export interface DashboardCurrencyBalance {
+  baseCurrency: string;
+  totalOwed: number;
+  totalLent: number;
+  netBalance: number;
 }
 
 export interface DashboardMonthlyTrendItem {

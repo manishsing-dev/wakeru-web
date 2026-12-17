@@ -7,6 +7,7 @@ import { useSpendingTrends } from '@/hooks/useInsights';
 import { useMyTrips } from '@/hooks/useTrips';
 import { formatCurrency } from '@/lib/formatters';
 import { SimpleBarChart } from '@/components/charts/Charts';
+import { CurrencyBalances } from '@/components/finance/CurrencyBalances';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -73,6 +74,7 @@ export function ProfileDashboardClient() {
   const receivable = dashboard?.balances?.totalLent ?? 0;
   const payable = dashboard?.balances?.totalOwed ?? 0;
   const currency = dashboard?.balances?.baseCurrency || 'INR';
+  const mixed = dashboard?.balances?.status === 'mixed' || (dashboard?.balances?.byCurrency?.length ?? 0) > 1;
   const pendingActions = dashboard?.pendingActions || [];
   const completedTrips = dashboard?.recentlyCompleted || [];
 
@@ -109,7 +111,7 @@ export function ProfileDashboardClient() {
       </div>
 
       {/* Balances KPI */}
-      <GlassCard variant="prominent" padding="lg">
+      {mixed ? <CurrencyBalances groups={dashboard?.balances?.byCurrency ?? []} /> : <GlassCard variant="prominent" padding="lg">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 tabular-nums">
           <div>
             <Typography variant="caption" color="textSecondary">
@@ -151,7 +153,7 @@ export function ProfileDashboardClient() {
             </p>
           </div>
         </div>
-      </GlassCard>
+      </GlassCard>}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Category Velocity */}
@@ -159,7 +161,7 @@ export function ProfileDashboardClient() {
           <Typography variant="h3" weight="bold" color="textPrimary">
             Top Categories
           </Typography>
-          {barData.length === 0 ? (
+          {mixed || barData.length === 0 ? (
             <EmptyState
               icon="bar-chart-2"
               title="No Category Spend Yet"
@@ -212,7 +214,7 @@ export function ProfileDashboardClient() {
       {/* Active Trips & Monthly Trend */}
       {(activeTrips.length > 0 || monthlyTrendData.length > 0) && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {monthlyTrendData.length > 0 && (
+          {!mixed && monthlyTrendData.length > 0 && (
             <Card variant="outlined" padding="md" className="space-y-4">
               <Typography variant="h3" weight="bold" color="textPrimary">
                 Monthly Spend Trend
@@ -273,7 +275,7 @@ export function ProfileDashboardClient() {
                       {t.title}
                     </Typography>
                     <Typography variant="caption" color="textSecondary">
-                      Total: {formatCurrency(t.totalSpent ?? 0, currency)}
+                      Total: {formatCurrency(t.totalSpent ?? 0, t.baseCurrency || currency)}
                     </Typography>
                   </div>
                   <Badge variant="success" size="sm">

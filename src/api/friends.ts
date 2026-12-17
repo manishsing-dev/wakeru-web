@@ -5,8 +5,9 @@ import {
   validateContract,
 } from './schemas';
 import { IUser } from '@/types/user.types';
+import type { FriendBalance } from '@/lib/friendBalances';
 
-export interface FriendItem {
+export interface FriendItem extends FriendBalance {
   _id: string;
   id?: string;
   userId?: string;
@@ -19,7 +20,6 @@ export interface FriendItem {
   photoUrl?: string;
   avatar?: string;
   netBalance?: number;
-  settlementBalance?: number;
   createdAt?: string;
 }
 

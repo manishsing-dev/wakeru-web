@@ -92,7 +92,7 @@ function mapCounterpartyRow(
         : tripLabel;
 
   return {
-    key: cp.counterpartyId || cp.counterpartyName,
+    key: currency + ':' + (cp.counterpartyId || cp.counterpartyName),
     counterpartyId: cp.counterpartyId,
     name: cp.counterpartyName || 'Traveler',
     email: cp.counterpartyEmail,
@@ -167,7 +167,12 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
     };
   } | undefined)?.summary;
 
-  const groups = Array.isArray(summary?.byCurrency) ? summary.byCurrency : [];
+  const ledgerGroups = ledger?.byCurrency;
+  const groups = ledgerGroups && ledgerGroups.length > 1
+    ? ledgerGroups.map(({ baseCurrency, netPayable, netReceivable }) => ({
+        currency: baseCurrency, totalOwed: netPayable, totalReceivable: netReceivable,
+      }))
+    : Array.isArray(summary?.byCurrency) ? summary.byCurrency : [];
   const currencies = new Set(groups.map((group) => group.currency));
   for (const tx of [...legacyReceivables, ...legacyPayables]) {
     const code = tx.baseCurrency || tx.currency;
@@ -175,7 +180,7 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
   }
   if (ledger?.baseCurrency) currencies.add(ledger.baseCurrency);
   // The cross-trip ledger does not guarantee conversion to its first trip's currency.
-  const mixed = currencies.size > 1;
+  const mixed = ledger?.status === 'mixed' || currencies.size > 1;
   const ledgerBalances = mixed ? undefined : ledger;
   const displayCurrency = ledgerBalances?.baseCurrency || groups[0]?.currency || regionCurrency;
 
@@ -226,13 +231,18 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
   }, [ledgerBalances, legacyReceivables, legacyPayables]);
 
   const { receivableRows, payableRows, settledRows } = useMemo(() => {
-    if (ledgerBalances && Array.isArray(ledgerBalances.counterparties)) {
+    const counterparties = mixed && ledgerGroups && ledgerGroups.length > 1
+      ? ledgerGroups.flatMap((group) => group.counterparties.map((cp) => ({
+          ...cp, baseCurrency: group.baseCurrency,
+        })))
+      : ledgerBalances?.counterparties;
+    if (Array.isArray(counterparties)) {
       const rec: CounterpartyRow[] = [];
       const pay: CounterpartyRow[] = [];
       const set: CounterpartyRow[] = [];
 
-      for (const cp of ledgerBalances.counterparties) {
-        const row = mapCounterpartyRow(cp, displayCurrency);
+      for (const cp of counterparties) {
+        const row = mapCounterpartyRow(cp, cp.baseCurrency || displayCurrency);
         if (cp.direction === 'owes_you' && row.amount >= 0.01) {
           rec.push(row);
         } else if (cp.direction === 'you_owe' && row.amount >= 0.01) {
@@ -303,7 +313,7 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
         ...allLegacyPay.filter((r) => r.statusKey === 'confirmed' || r.statusKey === 'paid'),
       ],
     };
-  }, [ledgerBalances, displayCurrency, legacyReceivables, legacyPayables]);
+  }, [mixed, ledgerGroups, ledgerBalances, displayCurrency, legacyReceivables, legacyPayables]);
 
   const pendingRows = useMemo(
     () => [...payableRows, ...receivableRows],
@@ -587,7 +597,7 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
                   </button>
 
                   <div className="flex flex-wrap items-center gap-3 shrink-0">
-                    {isReceivable && row.counterpartyId && (
+                    {!mixed && isReceivable && row.counterpartyId && (
                       <Button
                         variant="outline"
                         size="sm"

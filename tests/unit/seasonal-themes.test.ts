@@ -50,8 +50,11 @@ function loadTsModule<T>(relPathFromRoot: string): T {
 }
 
 const backdropMod = loadTsModule<{
-  shouldApplySeasonalTheme: (p: any) => boolean;
-  resolveSeasonalWallpaperSrc: (t: any) => string | null;
+  shouldApplySeasonalTheme: (p: {
+    surface: 'dashboard' | 'landing'; theme: typeof BASE_XMAS;
+    userWallpaperActive?: boolean; seasonalDisabled?: boolean; nowMs?: number;
+  }) => boolean;
+  resolveSeasonalWallpaperSrc: (t: { wallpaperKey: string | null; wallpaperUrl: string | null }) => string | null;
 }>('src/components/theming/ThemeBackdrop.tsx');
 
 const BASE_XMAS = {

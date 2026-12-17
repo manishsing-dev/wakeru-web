@@ -124,6 +124,7 @@ export function useUserJourneyState(): UserJourneyInfo {
           ) > 0 || Number(t.expenseCount || 0) > 0,
       );
     const hasActiveBalances =
+      dashboardData?.balances?.byCurrency?.some((group) => group.totalOwed > 0 || group.totalLent > 0) ||
       Number(dashboardData?.balances?.totalOwed || 0) > 0 ||
       Number(dashboardData?.balances?.totalLent || 0) > 0 ||
       Math.abs(Number(dashboardData?.balances?.netBalance || 0)) > 0 ||

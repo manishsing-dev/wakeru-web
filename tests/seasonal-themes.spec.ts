@@ -41,6 +41,12 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
     baseURL,
   }) => {
     test.skip(baseURL !== BASE_URL, 'Use the isolated appearance Playwright config');
+    const hydrationErrors: string[] = [];
+    page.on('console', message => {
+      if (/hydration failed|tree hydrated|hydration-mismatch/i.test(message.text())) {
+        hydrationErrors.push(message.text().slice(0, 180));
+      }
+    });
     await context.addInitScript(() => localStorage.setItem('wakeru_consent_preferences_v1', JSON.stringify({ hasRecordedDecision: true, source: 'banner', updatedAt: new Date().toISOString(), location: false, camera: false, contacts: false, marketing: false, analytics: false })));
     fs.mkdirSync(SCRATCH_DIR, { recursive: true });
     // Deliberately use local existing art as a test response only; remote image availability is tested separately.
@@ -50,9 +56,9 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
       const index = Number(route.request().url().match(/photos\/(\d+)/)?.[1] || 0) % files.length;
       return route.fulfill({ path: path.join(process.cwd(), 'public', files[index]), contentType: 'image/png' });
     });
-    let liveLandingTheme: any = { ...XMAS_THEME };
-    let liveDashboardTheme: any = { ...XMAS_THEME };
-    let userAppearance: Record<string, any> = {
+    let liveLandingTheme: typeof XMAS_THEME | null = { ...XMAS_THEME };
+    let liveDashboardTheme: typeof XMAS_THEME | null = { ...XMAS_THEME };
+    let userAppearance: Record<string, unknown> = {
       themePreset: 'light',
       backgroundType: 'color',
       backgroundColor: null,
@@ -65,7 +71,11 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
     let userThemeMode = 'light';
     let userRole: 'user' | 'admin' = 'admin';
 
-    const themesDb: any[] = [
+    const themesDb: Array<typeof XMAS_THEME & {
+      status: string; timezone: string; publishedAt: string | null; disabledAt: string | null;
+      rollbackOfThemeId: string | null; createdBy: string; publishedBy: string | null;
+      disabledBy: string | null; updatedBy: string; createdAt: string; updatedAt: string;
+    }> = [
       {
         ...XMAS_THEME,
         status: 'active',
@@ -81,7 +91,7 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
         updatedAt: new Date().toISOString(),
       },
     ];
-    const auditLogsDb: any[] = [
+    const auditLogsDb = [
       {
         id: 'sthmlog_1',
         themeId: 'sthm_xmas_2026',
@@ -412,5 +422,6 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
     await page.getByRole('button', { name: 'Schedule Window' }).click();
     await expect.poll(() => themesDb.find(t => t.id === 'scheduled_qa')?.status).toBe('scheduled');
     expect(liveLandingTheme).toBeNull();
+    expect(hydrationErrors).toEqual([]);
   });
 });

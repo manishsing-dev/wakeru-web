@@ -16,6 +16,7 @@ import { MoneyOverviewWidget } from '@/components/dashboard/MoneyOverviewWidget'
 import { NewUserDashboard } from '@/components/dashboard/NewUserDashboard';
 import { TripCarousel } from '@/components/dashboard/TripCarousel';
 import { BalanceBreakdownModal } from '@/components/finance/BalanceBreakdownModal';
+import { CurrencyBalances } from '@/components/finance/CurrencyBalances';
 import { useAuth } from '@/features/auth/AuthContext';
 import { dashboardApi } from '@/api/dashboard';
 import { getDashboardActionRoute } from '@/lib/dashboardNavigation';
@@ -143,8 +144,9 @@ export function DashboardClient() {
   const dashboardQuery = useDashboard(dashboardFilters);
 
   const balances = dashboardQuery.data?.balances;
-  const rawMonthlyTrend = dashboardQuery.data?.monthlyTrend;
-  const categories = dashboardQuery.data?.categories ?? [];
+  const mixed = balances?.status === 'mixed' || (balances?.byCurrency?.length ?? 0) > 1;
+  const rawMonthlyTrend = mixed ? undefined : dashboardQuery.data?.monthlyTrend;
+  const categories = mixed ? [] : dashboardQuery.data?.categories ?? [];
   const activeTrips = dashboardQuery.data?.activeTrips ?? [];
   const recentlyCompleted = dashboardQuery.data?.recentlyCompleted ?? [];
   const rawRecentExpenses = dashboardQuery.data?.recentExpenses;
@@ -509,14 +511,14 @@ export function DashboardClient() {
           {/* Financial Summary (7 cols) + Quick Actions 2x2 Grid (5 cols) */}
           <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
             <div className="lg:col-span-7">
-              <ExecutiveBalanceCard
+              {mixed ? <CurrencyBalances groups={balances?.byCurrency ?? []} /> : <ExecutiveBalanceCard
                 netBalance={netBalance}
                 totalOwed={totalOwed}
                 totalLent={totalLent}
                 currency={baseCurrency}
                 onPressExplain={() => setShowBreakdownModal(true)}
                 className="h-full"
-              />
+              />}
             </div>
 
             <Card
@@ -1015,7 +1017,7 @@ export function DashboardClient() {
       )}
 
       <BalanceBreakdownModal
-        visible={showBreakdownModal}
+        visible={!mixed && showBreakdownModal}
         onClose={() => setShowBreakdownModal(false)}
         currency={baseCurrency}
       />

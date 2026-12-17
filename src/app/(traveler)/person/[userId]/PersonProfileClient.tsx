@@ -35,6 +35,11 @@ import { Typography } from '@/design-system/components/Typography';
 type PersonTab = 'overview' | 'trips' | 'expenses' | 'activity';
 
 interface PersonProfileShape {
+  balance?: {
+    baseCurrency?: string | null;
+    netBalance?: number | null;
+    byCurrency?: { baseCurrency: string; netBalance: number }[];
+  };
   user?: {
     _id?: string;
     displayName?: string;
@@ -117,7 +122,10 @@ export function PersonProfileClient({ userId }: { userId: string }) {
   const displayName =
     person?.displayName || publicProfile?.displayName || 'Traveler';
   const personBio = person?.bio || publicProfile?.bio;
-  const netBalance = profile?.stats?.netBalance ?? 0;
+  const balance = profile?.balance || fullDetail?.balance || baseDetail?.balance;
+  const legacyNet = balance ? balance.netBalance : profile?.stats?.netBalance;
+  const rows = balance?.byCurrency?.length ? balance.byCurrency :
+    typeof legacyNet === 'number' ? [{ baseCurrency: balance?.baseCurrency || 'INR', netBalance: legacyNet }] : [];
 
   const sharedTrips = useMemo<SharedTripItem[]>(() => {
     const pages = (tripsPages?.pages || []) as Array<{
@@ -295,7 +303,8 @@ export function PersonProfileClient({ userId }: { userId: string }) {
             <Typography variant="caption" color="textSecondary">
               NET BALANCE
             </Typography>
-            <p
+            {rows.length === 0 && <p>Unavailable</p>}
+            {rows.map(({ baseCurrency, netBalance }) => <p key={baseCurrency}
               className="text-2xl font-extrabold"
               style={{
                 color:
@@ -305,8 +314,8 @@ export function PersonProfileClient({ userId }: { userId: string }) {
               }}
             >
               {netBalance >= 0 ? '+' : '−'}
-              {formatCurrency(Math.abs(netBalance), 'INR')}
-            </p>
+              {formatCurrency(Math.abs(netBalance), baseCurrency)} {baseCurrency}
+            </p>)}
             <Button
               variant="ghost"
               size="sm"

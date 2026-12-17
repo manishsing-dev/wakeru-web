@@ -44,6 +44,15 @@ const PADDING_MAP: Record<GlassCardPadding, string> = {
   xl: 'var(--token-primitive-spacing-8)',
 };
 
+// Browser preferences are read during store creation. Use the server's solid
+// surface during hydration, then subscribe to the resolved preference.
+function getCardSurface() {
+  const { backgroundType, cardStyle, cardStyleExplicit } = useThemeStore.getState();
+  const hasWallpaperBackdrop = backgroundType === 'image' || backgroundType === 'video';
+  return cardStyle === 'solid' && hasWallpaperBackdrop && !cardStyleExplicit ? 'glass' : cardStyle;
+}
+const serverSurface = () => 'solid' as const;
+
 export function GlassCard({
   variant = 'medium',
   padding = 'md',
@@ -61,10 +70,7 @@ export function GlassCard({
   style,
   ...rest
 }: GlassCardProps) {
-  const storeCardStyle = useThemeStore((s) => s.cardStyle);
-  const cardStyleExplicit = useThemeStore((s) => s.cardStyleExplicit);
-  const backgroundType = useThemeStore((s) => s.backgroundType);
-  const hasWallpaperBackdrop = backgroundType === 'image' || backgroundType === 'video';
+  const storeCardStyle = React.useSyncExternalStore(useThemeStore.subscribe, getCardSurface, serverSurface);
   const isInteractive = Boolean(interactive || pressable || onClick || onPress);
   const resolvedPatternVariant: PatternSurfaceVariant | null =
     pattern === true ? 'card' : pattern || null;
@@ -79,7 +85,7 @@ export function GlassCard({
     if (softMode || variant === 'soft') {
       return 'card-soft';
     }
-    if (storeCardStyle === 'solid' && (!hasWallpaperBackdrop || cardStyleExplicit)) {
+    if (storeCardStyle === 'solid') {
       return variant === 'prominent' ? 'card-solid-elevated' : 'card-solid';
     }
     if (storeCardStyle === 'soft') {

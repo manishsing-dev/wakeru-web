@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { apiClient } from '@/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
 import { formatCurrency, formatShortDate, getInitials } from '@/lib/formatters';
+import { friendBalances, friendNet, type FriendBalance } from '@/lib/friendBalances';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -21,14 +22,13 @@ import { Typography } from '@/design-system/components/Typography';
 /* Types matching /api/v1/friends/* responses                                 */
 /* -------------------------------------------------------------------------- */
 
-export interface FriendItem {
+export interface FriendItem extends FriendBalance {
   userId: string;
   displayName: string;
   photoURL?: string;
   email?: string;
   totalSharedTrips: number;
   countries: number;
-  settlementBalance: number;
   isFriend: boolean;
   hasPendingRequest: boolean;
   friendshipStatus: string;
@@ -442,7 +442,7 @@ export function FriendsClient() {
   const filteredFriends = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return friends.filter((friend) => {
-      if (friendFilter === 'unsettled' && Math.abs(friend.settlementBalance) < 0.01) {
+      if (friendFilter === 'unsettled' && !friendBalances(friend, baseCurrency).some((row) => row.settlementBalance !== 0)) {
         return false;
       }
       if (friendFilter === 'muted' && !friend.isMuted) {
@@ -454,13 +454,12 @@ export function FriendsClient() {
         (friend.email || '').toLowerCase().includes(q)
       );
     });
-  }, [friends, friendFilter, searchQuery]);
+  }, [friends, friendFilter, searchQuery, baseCurrency]);
 
   // Summary metrics
-  const totalNetBalance = useMemo(
-    () => friends.reduce((sum, f) => sum + (Number(f.settlementBalance) || 0), 0),
-    [friends],
-  );
+  const totals = useMemo(() => friendNet(friends, baseCurrency), [friends, baseCurrency]);
+  const multiple = (totals?.size ?? 0) > 1;
+  const [netCurrency, totalNetBalance] = totals?.entries().next().value ?? [baseCurrency, 0];
   const netIsZero = Math.abs(totalNetBalance) < 0.01;
   const netIsPositive = !netIsZero && totalNetBalance > 0;
 
@@ -606,13 +605,13 @@ export function FriendsClient() {
           },
           {
             label: 'Net Balance',
-            value: `${netIsZero ? '' : netIsPositive ? '+' : '-'}${formatCurrency(
+            value: !totals ? 'Unavailable' : multiple ? `${totals.size} currencies` : `${netIsZero ? '' : netIsPositive ? '+' : '-'}${formatCurrency(
               Math.abs(totalNetBalance),
-              baseCurrency,
+              netCurrency,
             )}`,
-            sub: netIsZero ? 'All settled up' : netIsPositive ? 'Owed to you' : 'You owe',
+            sub: multiple || !totals ? 'See individual balances' : netIsZero ? 'Zero net balance' : netIsPositive ? 'Owed to you' : 'You owe',
             icon: 'wallet' as const,
-            tone: netIsZero
+            tone: multiple || !totals || netIsZero
               ? ('default' as const)
               : netIsPositive
                 ? ('positive' as const)
@@ -806,8 +805,10 @@ export function FriendsClient() {
                   ) : (
                     <div className="space-y-2.5">
                       {filteredFriends.map((friend) => {
-                        const bal = Number(friend.settlementBalance) || 0;
-                        const isSettled = Math.abs(bal) < 0.01;
+                        const rows = friendBalances(friend, baseCurrency);
+                        const grouped = rows.length !== 1;
+                        const bal = rows[0]?.settlementBalance ?? 0;
+                        const isSettled = rows.length > 0 && rows.every((row) => row.settlementBalance === 0);
                         const owesYou = !isSettled && bal > 0;
                         const isRowBusy = busyActionId === friend.userId;
 
@@ -878,24 +879,28 @@ export function FriendsClient() {
                                   className="block text-[10px] font-semibold uppercase"
                                   style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
                                 >
-                                  {isSettled ? 'Balance' : owesYou ? 'Owes you' : 'You owe'}
+                                  {grouped || isSettled ? 'Balance' : owesYou ? 'Owes you' : 'You owe'}
                                 </span>
                                 <span
                                   className="text-sm font-extrabold tabular-nums"
                                   style={{
                                     ...NUMERIC_STYLE,
-                                    color: isSettled
+                                    color: grouped || isSettled
                                       ? 'var(--token-semantic-colors-text-secondary)'
                                       : owesYou
                                         ? 'var(--token-semantic-colors-balance-owed-to-me-text)'
                                         : 'var(--token-semantic-colors-balance-i-owe-text)',
                                   }}
                                 >
-                                  {isSettled
+                                  {!rows.length ? 'Unavailable' : grouped ? rows.map((row) => (
+                                    <span className="block" key={row.baseCurrency}>
+                                      {row.baseCurrency} {formatCurrency(row.settlementBalance, row.baseCurrency)}
+                                    </span>
+                                  )) : isSettled
                                     ? 'Settled'
                                     : `${owesYou ? '+' : '-'}${formatCurrency(
                                         Math.abs(bal),
-                                        baseCurrency,
+                                        rows[0].baseCurrency,
                                       )}`}
                                 </span>
                               </div>
@@ -907,7 +912,7 @@ export function FriendsClient() {
                                     size="sm"
                                     onClick={() => router.push('/settlements')}
                                   >
-                                    {owesYou ? 'Remind' : 'Settle'}
+                                    {grouped ? 'Review' : owesYou ? 'Remind' : 'Settle'}
                                   </Button>
                                 ) : null}
                                 <button

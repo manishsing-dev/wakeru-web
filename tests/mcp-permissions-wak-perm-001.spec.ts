@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import type { McpConnectionItem } from '../src/api/mcpPermissions';
 
 const TEST_USER = {
   _id: 'usr_manish',
@@ -87,12 +88,13 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
   test('renders connected AI clients, safety floor, grant-expansion confirmation modal, revoke flow & mobile layout', async ({
     context,
     page,
+    baseURL,
   }) => {
     await context.addCookies([
       {
         name: 'wakeru_access_token',
         value: 'qa_demo_token',
-        url: 'http://localhost:3000',
+        url: baseURL ?? 'http://localhost:3000',
       },
     ]);
     await context.addInitScript(() => {
@@ -111,7 +113,7 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
       );
     });
 
-    let connectionState: any = {
+    let connectionState: McpConnectionItem = {
       grantId: 'mcpg_claude_1',
       clientId: 'cli_claude_1',
       clientName: 'Claude Desktop',
@@ -130,6 +132,7 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
           read_trips: 'always_allow',
           add_itinerary: 'ask_first',
           add_stop: 'ask_first',
+          add_expense: 'ask_first',
           create_trip: 'ask_first',
           invite_members: 'ask_first',
           manage_expenses: 'ask_first',
@@ -142,7 +145,7 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
       },
     };
 
-    let putBodyReceived: any = null;
+    const updates: Array<{ confirmExpansion: boolean; selectedTripIds: string[] }> = [];
     let revokeCalled = false;
     let auditLogsState = [
       {
@@ -210,7 +213,7 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
 
       if (url.includes('/api/v1/mcp/connections/mcpg_claude_1/permissions') && method === 'PUT') {
         const body = route.request().postDataJSON();
-        putBodyReceived = body;
+        updates.push(body);
         connectionState = {
           ...connectionState,
           policy: {
@@ -307,6 +310,14 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
 
     await expect(page.getByRole('heading', { name: 'AI & MCP Access Controls' })).toBeVisible();
     await expect(page.getByText('Claude Desktop').first()).toBeVisible();
+    for (const width of [320, 360, 390, 430, 768, 1024, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.getByRole('button', { name: 'Save Permissions' })).toBeVisible();
+      await expect.poll(() => page.evaluate(() =>
+        document.documentElement.scrollWidth - window.innerWidth
+      ), { message: `MCP page overflow at ${width}px` }).toBeLessThanOrEqual(2);
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
 
     // High-risk Invite members must have Always Allow disabled
     const inviteGroup = page.getByRole('group', { name: 'Invite members permission' });
@@ -323,8 +334,8 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     await expect(page.getByText('Confirm Expanded AI Access')).toBeVisible();
     await page.getByRole('button', { name: 'Confirm Expanded Access' }).click();
 
-    await expect.poll(() => putBodyReceived?.confirmExpansion).toBe(true);
-    expect(putBodyReceived.selectedTripIds).toEqual(['trip_goa_1']);
+    await expect.poll(() => updates.at(-1)?.confirmExpansion).toBe(true);
+    expect(updates.at(-1)?.selectedTripIds).toEqual(['trip_goa_1']);
 
     // Mobile viewport overflow check + audit log visibility on clean mobile load
     await page.setViewportSize({ width: 390, height: 844 });

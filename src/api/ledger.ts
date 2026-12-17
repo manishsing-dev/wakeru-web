@@ -1,6 +1,7 @@
 import { apiClient, ApiResponse } from './client';
 
 export interface CounterpartyBalance {
+  baseCurrency?: string;
   counterpartyId: string;
   counterpartyName: string;
   counterpartyEmail?: string;
@@ -14,7 +15,7 @@ export interface CounterpartyBalance {
   tripIds: string[];
 }
 
-export interface AuthoritativeBalances {
+export interface CurrencyBalances {
   totalTripSpend: number;
   totalPaid: number;
   myShare: number;
@@ -29,6 +30,24 @@ export interface AuthoritativeBalances {
   baseCurrency: string;
   counterparties: CounterpartyBalance[];
 }
+
+export type AuthoritativeBalances = { byCurrency?: CurrencyBalances[] } & (
+  CurrencyBalances | {
+    status: 'mixed';
+    baseCurrency: null;
+    netBalance: null;
+    netPayable: null;
+    netReceivable: null;
+    totalTripSpend: null;
+    totalPaid: null;
+    myShare: null;
+    grossOwedToYou: null;
+    grossYouOwe: null;
+    pendingSettlementCount: number;
+    activeOutgoingPaymentsCount: number;
+    counterparties: CounterpartyBalance[];
+  }
+);
 
 export interface BalanceBreakdown {
   openingBalance: number;

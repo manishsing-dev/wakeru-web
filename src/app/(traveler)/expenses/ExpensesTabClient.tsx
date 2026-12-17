@@ -266,11 +266,18 @@ export function ExpensesTabClient() {
   }, [allExpenses, identityIds, filterType, sortBy]);
 
   const balances = dashData?.balances;
+  const groups = balances?.byCurrency ?? [];
+  const mixed = balances?.status === 'mixed' || groups.length > 1;
+  const expenseCurrencies = new Set(allExpenses.map((item) =>
+    item.amountBase != null ? item.baseCurrency || balances?.baseCurrency : item.localCurrency || item.currency,
+  ).filter(Boolean));
+  if (balances?.baseCurrency) expenseCurrencies.add(balances.baseCurrency);
+  const mixedSpend = mixed || expenseCurrencies.size > 1;
   const serverTotalAmount = (
     data?.pages?.[0] as { totalAmount?: number } | undefined
   )?.totalAmount;
   const totalSpent =
-    typeof serverTotalAmount === 'number'
+    mixedSpend ? null : typeof serverTotalAmount === 'number'
       ? serverTotalAmount
       : allExpenses.reduce(
           (sum, item) =>
@@ -312,7 +319,7 @@ export function ExpensesTabClient() {
   const summaryCards: Array<{
     key: ExpenseFilterType;
     label: string;
-    amount: number;
+    amount: number | null;
     icon: AppIconName;
     tone: 'primary' | 'positive' | 'negative';
     isPending: boolean;
@@ -523,7 +530,13 @@ export function ExpensesTabClient() {
                               : 'var(--token-semantic-colors-text-primary)',
                       }}
                     >
-                      {formatCurrency(item.amount, baseCurrency)}
+                      {item.key !== 'all' && mixed && groups.length > 0
+                        ? groups.map((group) => (
+                            <span className="block" key={group.baseCurrency}>
+                              {group.baseCurrency} {formatCurrency(item.key === 'you_paid' ? group.totalLent : group.totalOwed, group.baseCurrency)}
+                            </span>
+                          ))
+                        : item.amount === null || mixed ? 'Multiple currencies' : formatCurrency(item.amount, baseCurrency)}
                     </p>
                     <Typography variant="caption" color="textSecondary" truncate className="block">
                       {item.label}
@@ -680,7 +693,9 @@ export function ExpensesTabClient() {
                       : 'Member';
                   const tripLabel = getTripLabel(exp);
                   const categoryLabel = formatCategoryName(exp.category);
-                  const currency = exp.localCurrency || exp.currency || baseCurrency;
+                  const currency = exp.amountLocal == null && exp.amountBase != null
+                    ? exp.baseCurrency || baseCurrency
+                    : exp.localCurrency || exp.currency || baseCurrency;
                   const amount = exp.amountLocal ?? exp.amountBase ?? exp.amount ?? 0;
 
                   return (

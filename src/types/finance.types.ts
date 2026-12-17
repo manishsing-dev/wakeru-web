@@ -191,7 +191,15 @@ export interface FinanceOverviewPerson {
   direction: 'they_owe_you' | 'you_owe' | string;
 }
 
-export interface FinanceOverviewData {
+export type FinanceOverviewData = FinanceOverviewRow | {
+  month: string;
+  monthLabel: string;
+  currency: null;
+  byCurrency: FinanceOverviewRow[];
+  peopleBreakdown: [];
+};
+
+export interface FinanceOverviewRow {
   month: string;
   monthLabel?: string;
   currency?: string;

@@ -64,6 +64,18 @@ export function MoneyOverviewWidget({ month }: { month?: string }) {
     );
   }
 
+  if (data.currency === null) {
+    return (
+      <Card variant="outlined" padding="md" className="space-y-3">
+        <Typography variant="caption">{data.monthLabel} · Net balance by currency</Typography>
+        {data.byCurrency.map(row => (
+          <div key={row.currency} style={NUMERIC_STYLE}>
+            {row.currency} {row.netBalance.toLocaleString()} · Lent {row.amountLent} · Borrowed {row.amountBorrowed}
+          </div>
+        ))}
+      </Card>
+    );
+  }
   const currency = data.currency || 'INR';
   const netBalance = data.netBalance ?? 0;
   const netIsPositive = netBalance >= 0;
