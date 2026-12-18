@@ -14,7 +14,7 @@ import { TripItineraryTimeline } from './TripItineraryTimeline';
 import { TravelPlanOverviewBar } from './TravelPlanOverviewBar';
 import { TravelPlanLogisticsSections } from './TravelPlanLogisticsSections';
 import { partitionTravelPlanContacts } from './travelPlanContactUtils';
-import { selectPlannerBookingHighlight } from './travelPlanTimelineUtils';
+import { initialTripDate, selectPlannerBookingHighlight } from './travelPlanTimelineUtils';
 import {
   TravelPlanChecklistPanel,
   TravelPlanContactsPanel,
@@ -124,7 +124,7 @@ export function TravelPlanWorkspace({
   // Show Upcoming Booking ONLY if not already shown inside the selected timeline day (never duplicate Hotel check-in)
   const effectiveSelectedIso = (
     selectedDateKey ||
-    (tripStartDate ? tripStartDate.slice(0, 10) : todayIso)
+    initialTripDate(tripStartDate, tripEndDate, todayIso)
   ).slice(0, 10);
   const selectedDayObj = itineraryDays.find(
     (d) => (d.date || '').slice(0, 10) === effectiveSelectedIso,
@@ -139,18 +139,14 @@ export function TravelPlanWorkspace({
     [selectedDayObj?.activities],
   );
 
-  const bookingHighlight = useMemo(
-    () =>
-      selectPlannerBookingHighlight({
-        accommodations,
-        flights,
-        transports,
-        selectedDayLinkedIds,
-        selectedDayActivities: selectedDayObj?.activities,
-        todayIso,
-      }),
-    [accommodations, flights, transports, selectedDayLinkedIds, selectedDayObj?.activities, todayIso],
-  );
+  const bookingHighlight = selectPlannerBookingHighlight({
+    accommodations,
+    flights,
+    transports,
+    selectedDayLinkedIds,
+    selectedDayActivities: selectedDayObj?.activities,
+    todayIso,
+  });
 
   // Next stop directions URL for read-only travellers
   const nextStop = stops.find((s) => Boolean(s.city || s.name || s.location?.formattedAddress));

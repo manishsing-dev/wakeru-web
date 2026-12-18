@@ -1,12 +1,11 @@
 // Offline component integration. Uses the real report panel and formatters,
 // replacing data hooks and design primitives to avoid a running Next server.
-const fs = require('node:fs');
-const assert = require('node:assert/strict');
-const ts = require('typescript');
-const { chromium } = require('playwright');
-const test = require('node:test');
+const test = process.getBuiltinModule('node:test');
 
 test('switch currency and download selected year without combining currencies', async () => {
+  const [{ default: fs }, { default: assert }, { default: ts }, { chromium }] = await Promise.all([
+    import('node:fs'), import('node:assert/strict'), import('typescript'), import('playwright'),
+  ]);
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ acceptDownloads: true });

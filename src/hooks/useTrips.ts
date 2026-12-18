@@ -161,11 +161,11 @@ export function useTripMembers(
     },
     enabled: Boolean(tripId) && (options?.enabled ?? true),
     staleTime: 30_000,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
     refetchOnReconnect: true,
     refetchInterval: options?.refetchInterval ?? false,
     refetchIntervalInBackground: false,
-    placeholderData: keepPreviousData,
+
   });
 }
 

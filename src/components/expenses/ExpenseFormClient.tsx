@@ -224,6 +224,8 @@ function ExpenseFormInner({
   const autoGpsRequestedRef = useRef(false);
   const [touchedAmount, setTouchedAmount] = useState(false);
   const [touchedTitle, setTouchedTitle] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const pendingCreate = useRef<{ fingerprint: string; key: string } | null>(null);
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [gpsPermissionState, setGpsPermissionState] = useState<
     'granted' | 'prompt' | 'denied' | 'unsupported' | 'unknown'
@@ -246,20 +248,8 @@ function ExpenseFormInner({
 
   const stops = useMemo<TripStopItem[]>(() => {
     const raw = (trip?.stops || []) as TripStopItem[];
-    if (raw.length > 0) return raw;
-    if (!selectedTripId) return [];
-    return [
-      {
-        _id: `stop_${selectedTripId}`,
-        title: 'General',
-        city: '',
-        country: '',
-        order: 0,
-        currency: trip?.baseCurrency || 'INR',
-        currentExchangeRate: 1,
-      },
-    ];
-  }, [trip, selectedTripId]);
+    return raw;
+  }, [trip]);
 
   const [currentStep, setCurrentStep] = useState<number>(0);
   const [showTripModal, setShowTripModal] = useState(false);
@@ -1100,6 +1090,7 @@ function ExpenseFormInner({
 
   const handleSubmit = () => {
     if (isSubmitting) return;
+    setSaveError('');
     setSubmitAttempted(true);
     if (!selectedTripId) {
       showToast.warning(
@@ -1192,6 +1183,10 @@ function ExpenseFormInner({
       return;
     }
 
+    if (!effectiveStopId) {
+      setSaveError('No trip stop is available. Check the trip or add a stop before saving.');
+      return;
+    }
     const createPayload: Record<string, unknown> = {
       stopId: effectiveStopId,
       title: title.trim(),
@@ -1205,14 +1200,22 @@ function ExpenseFormInner({
       split: splitPayload,
     };
 
-    createExpense(createPayload, {
+    // Reuse the HTTP receipt only for an unchanged submission in this account and trip.
+    const fingerprint = JSON.stringify([user?._id, selectedTripId, createPayload]);
+    if (pendingCreate.current?.fingerprint !== fingerprint) {
+      if (!globalThis.crypto?.randomUUID) {
+        setSaveError('Secure saving requires HTTPS or localhost.');
+        return;
+      }
+      pendingCreate.current = { fingerprint, key: crypto.randomUUID() };
+    }
+    createExpense({ ...createPayload, requestKey: pendingCreate.current.key }, {
       onSuccess: () => {
-        showToast.success('Expense Added', 'Expense logged to trip ledger.');
         router.push(`/trips/${selectedTripId}/expenses`);
       },
       onError: (err: unknown) => {
         const msg = err instanceof Error ? err.message : 'Failed to create expense';
-        showToast.error('Create Failed', msg);
+        setSaveError(msg || 'Unable to confirm this expense.');
       },
     });
   };
@@ -1372,17 +1375,13 @@ function ExpenseFormInner({
                   padding="md"
                   className="space-y-4 border-l-4"
                   style={{
-                    borderLeftColor:
-                      amountError || titleError
-                        ? 'var(--token-semantic-colors-feedback-danger)'
-                        : isAmountValid && isTitleValid
-                          ? 'var(--token-semantic-colors-feedback-success)'
-                          : 'var(--token-semantic-colors-interaction-primary-default)',
                     borderColor:
                       amountError || titleError
                         ? 'var(--token-semantic-colors-feedback-danger)'
-                        : undefined,
-                  }}
+                        : isAmountValid && isTitleValid
+                          ? "var(--token-semantic-colors-border-default) var(--token-semantic-colors-border-default) var(--token-semantic-colors-border-default) var(--token-semantic-colors-feedback-success)"
+                          : "var(--token-semantic-colors-border-default) var(--token-semantic-colors-border-default) var(--token-semantic-colors-border-default) var(--token-semantic-colors-interaction-primary-default)",
+                    }}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -2883,6 +2882,12 @@ function ExpenseFormInner({
 
       {/* Solid Footer Action Bar */}
       <Card variant="outlined" padding="sm">
+        {saveError && (
+          <div role="alert" className="rounded-lg border border-red-400 p-3 text-sm text-red-800 dark:text-red-200">
+            <strong>Save unconfirmed.</strong> {saveError} Your draft is still here.
+            {' '}Check the <a className="underline" href={`/trips/${selectedTripId}/expenses`} target="_blank" rel="noopener noreferrer">trip expenses</a> before retrying to avoid a duplicate.
+          </div>
+        )}
         {(currentStep === 2 || submitAttempted) && primarySaveBlocker ? (
           <div
             role="status"

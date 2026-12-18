@@ -1028,7 +1028,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                 {joinRequests.map((req) => (
                   <Card key={req._id} variant="outlined" padding="sm" className="flex items-center justify-between gap-2">
                     <Typography variant="bodySm" weight="semibold" color="textPrimary">
-                      {req.user?.displayName || req.user?.name || 'Traveler'}
+                      {req.userName?.trim() || req.user?.displayName?.trim() || req.user?.name?.trim() || 'Traveler'}
                     </Typography>
                     <div className="flex gap-2">
                       <Button

@@ -6,6 +6,7 @@ export interface JoinRequestItem {
   id?: string;
   tripId: string;
   userId?: string;
+  userName?: string | null;
   user?: {
     _id: string;
     displayName?: string;

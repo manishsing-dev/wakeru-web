@@ -1,4 +1,5 @@
-  import { formatCurrency, formatDate, formatDateRange } from '@/lib/formatters';
+import { getStopDisplayLabel } from '@/app/(traveler)/trips/[id]/tripDestinationUtils';
+import { formatCurrency, formatDate, formatDateRange } from '@/lib/formatters';
 import type { IExpense } from '@/types/expense.types';
 import type { ISettlement } from '@/types/settlement.types';
 import type { ITrip, ITripMember } from '@/types/trip.types';
@@ -215,7 +216,7 @@ export function buildTripTextReport(
       const stopCur = stop.currency || currency;
       const expCount = getSafeNum(stop.expenseCount);
       lines.push(
-        `• ${stop.emoji ? `${stop.emoji} ` : ''}${stop.name} — ${localAmt.toLocaleString()} ${stopCur} (${formatCurrency(baseAmt, currency)}) • ${expCount} expenses`,
+        `• ${stop.emoji ? `${stop.emoji} ` : ''}${getStopDisplayLabel(stop, trip.title)} — ${localAmt.toLocaleString()} ${stopCur} (${formatCurrency(baseAmt, currency)}) • ${expCount} expenses`,
       );
     }
   } else {
@@ -300,7 +301,7 @@ export function buildTripHtmlReport(
           const stopCur = escapeHtml(stop.currency || currency);
           const expCount = getSafeNum(stop.expenseCount);
           const emoji = escapeHtml(stop.emoji || '📍');
-          const name = escapeHtml(stop.name || 'Stop');
+          const name = escapeHtml(getStopDisplayLabel(stop, trip.title));
           return `
             <div class="list-item">
               <div class="item-left">

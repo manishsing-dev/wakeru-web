@@ -10,6 +10,8 @@ import {
 } from '../../src/lib/dashboardNavigation.ts';
 import {
   buildChronologicalTimelineEntries,
+  initialTripDate,
+  timelineLabel,
   selectPlannerBookingHighlight,
 } from '../../src/app/(traveler)/trips/[id]/travelPlanTimelineUtils.ts';
 
@@ -117,6 +119,19 @@ test('WAK-31: Planner sorts dates chronologically and never invents spurious out
   assert.equal(built.tripDaysTotal, 2);
   assert.equal(built.tripDaysPlanned, 1);
   assert.equal(built.outsideDaysCount, 2);
+  assert.deepEqual(built.entries.map(timelineLabel), ['Pre-trip', 'Day 1', 'Day 2', 'Post-trip']);
+  for (const date of ['2026-12-16', '2026-12-17', '2026-12-30']) {
+    assert.equal(initialTripDate('2026-12-18', '2026-12-19', date), '2026-12-18');
+  }
+  assert.equal(initialTripDate('2026-12-18', '2026-12-19', '2026-12-19'), '2026-12-19');
+});
+
+test('WAK-31 dated days do not consume legacy entries for missing trip dates', () => {
+  const { entries } = buildChronologicalTimelineEntries({
+    tripStartDate: '2026-12-18', tripEndDate: '2026-12-19', orderedStops: [],
+    days: [{ date: '2026-12-18', theme: 'Arrival' }, { date: '', theme: 'Walk' }],
+  });
+  assert.deepEqual(entries.map((entry) => entry.day?.theme), ['Arrival', 'Walk']);
 });
 
 test('WAK-32: Ongoing stay shows Current stay and skips past completed bookings', () => {

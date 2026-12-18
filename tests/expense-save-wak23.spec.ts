@@ -42,6 +42,7 @@ async function setupExpensePageMocks(
   context: BrowserContext,
   page: Page,
   onCreateExpense: (payload: Record<string, unknown>) => void,
+  trip = TEST_TRIP,
 ) {
   await context.addCookies([
     {
@@ -120,7 +121,7 @@ async function setupExpensePageMocks(
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ success: true, data: { trip: TEST_TRIP } }),
+        body: JSON.stringify({ success: true, data: { trip: trip } }),
       });
     }
 
@@ -130,7 +131,7 @@ async function setupExpensePageMocks(
         contentType: 'application/json',
         body: JSON.stringify({
           success: true,
-          data: { trips: [TEST_TRIP], pagination: { page: 1, limit: 20, totalPages: 1 } },
+          data: { trips: [trip], pagination: { page: 1, limit: 20, totalPages: 1 } },
         }),
       });
     }
@@ -214,7 +215,7 @@ test('WAK-23 reproduction: valid 70/30 Transport expense saves with geolocation 
   context,
   page,
 }) => {
-  await context.grantPermissions(['geolocation'], { origin: 'http://localhost:3000' });
+  await context.grantPermissions(['geolocation'], { origin: test.info().project.use.baseURL });
   await context.setGeolocation({ latitude: 15.2993, longitude: 74.124 });
   let capturedPayload: Record<string, unknown> | null = null;
   let createCalls = 0;
@@ -293,3 +294,79 @@ test('WAK-23 blocker hint: missing expense name shows actionable banner and focu
   await expect(page.locator('input[name="title"]')).toBeFocused();
   expect(createCalls).toBe(0);
 });
+
+test('WAK-39 solo save shows a persistent failure and keeps the draft', async ({context, page}) => {
+  const solo = {...TEST_TRIP, members: TEST_TRIP.members.slice(0, 1)};
+  await setupExpensePageMocks(context, page, () => {}, solo);
+  let attempts = 0;
+  const keys: string[] = [];
+  await page.route('**/api/v1/expenses', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    attempts++;
+    keys.push(route.request().headers()['idempotency-key']);
+    expect(route.request().postDataJSON()).not.toHaveProperty('requestKey');
+    await route.fulfill({status: 422, json: {success: false, message: 'Check expense date'}});
+  });
+  await page.goto('/trips/trip_pg_links/expenses/add');
+  await page.locator('input[name="amountLocal"]').fill('1');
+  await page.locator('input[name="title"]').fill('Solo test');
+  const consent = page.getByRole('button', {name:'Accept all'});
+  if (await consent.isVisible()) await consent.click();
+  await page.getByRole('button', { name: 'Save Expense' }).click();
+  await expect(page.getByRole('alert').filter({hasText:'Save unconfirmed.'})).toContainText('before retrying');
+  await expect(page.locator('input[name="title"]')).toHaveValue('Solo test');
+  await expect(page.locator('input[name="amountLocal"]')).toHaveValue('1');
+  expect(attempts).toBe(1);
+  const save = page.getByRole('button', { name: 'Save Expense' });
+  await save.click();
+  await expect.poll(() => keys.length).toBe(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  await page.locator('input[name="title"]').fill('Edited solo');
+  await save.click();
+  await expect.poll(() => keys.length).toBe(3);
+  expect(keys[2]).not.toBe(keys[0]);
+});
+
+for (const review of [false, true]) {
+  test(`WAK-39 solo ${review ? 'review' : 'quick'} save waits for confirmation and posts once`, async ({context,page}) => {
+    const solo = {...TEST_TRIP, members: TEST_TRIP.members.slice(0,1)};
+    await setupExpensePageMocks(context, page, () => {}, solo);
+    const posts: unknown[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/v1/expenses', async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      const body = route.request().postDataJSON();
+      posts.push(body);
+      await gate;
+      await route.fulfill({status:201,json:{success:true,data:{expense:{
+        ...body, _id:'solo-id',tripId:solo._id,amountBase:1,baseCurrency:'INR',
+      }}}});
+    });
+    await page.goto('/trips/trip_pg_links/expenses/add');
+    const amount = page.locator('input[name="amountLocal"]');
+    await amount.fill('0');
+    await page.locator('input[name="title"]').fill('Solo test');
+    const consent = page.getByRole('button',{name:'Accept all'});
+    if (await consent.isVisible()) await consent.click();
+    const save = page.getByRole('button',{name:'Save Expense'});
+    await save.click({timeout:15000});
+    await expect(page.getByText(/Required before saving/)).toBeVisible();
+    expect(posts).toHaveLength(0);
+    await amount.fill('1');
+    if (review) {
+      await page.getByRole('button',{name:'Customize Split'}).click();
+      await page.getByRole('button',{name:'Continue to Review'}).click();
+    }
+    await save.click({timeout:15000});
+    try {
+      await expect.poll(() => posts.length,{timeout:10000}).toBe(1);
+      await expect(page.locator('button[type="submit"]').last()).toBeDisabled({timeout:5000});
+      expect(posts[0]).toMatchObject({amountLocal:1,paidBy:'usr_manish',stopId:'stop_1',
+        split:{method:'equal',memberIds:['usr_manish']}});
+    } finally { release(); }
+    await expect(page).toHaveURL(/trips\/trip_pg_links\/expenses\/?$/, {timeout:15000});
+    expect(posts).toHaveLength(1);
+  });
+}

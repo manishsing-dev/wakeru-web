@@ -460,3 +460,146 @@ test('WAK-07, WAK-26, WAK-03 & WAK-25: Unified invites badge, synced unread bell
   await expect(page.getByText('Legacy preserved')).toBeVisible();
   await expect(page.getByText('₹450.00')).toBeVisible();
 });
+
+test('WAK-06: sent invitation retains trip and traveler after reload, WAK-09 branding', async ({context, page}) => {
+  await seedAuthCookieAndConsent(context, page);
+  await page.route('**/api/**', route => {
+    const url = route.request().url();
+    const data = url.includes('/auth/me') ? {user: TEST_USER} :
+      url.includes('/invitations/sent') ? {invitations: [{
+        _id: 'sent1', tripId: {title:'Goa test'}, toUid:'private-id', toUser:{displayName:'Pat Guest'},
+        status:'pending', createdAt:'2026-12-18T10:00:00Z',
+      }]} : {};
+    return route.fulfill({json:{success:true,data}});
+  });
+  await page.goto('/invitations');
+  for (let i=0;i<2;i++) {
+    if (i) await page.reload();
+    await page.getByRole('tab',{name:/Sent/}).click();
+    await expect(page.getByText('Goa test',{exact:true})).toBeVisible();
+    await expect(page.getByText(/Pat Guest/)).toBeVisible();
+    await expect(page.getByText('private-id')).toHaveCount(0);
+    await expect(page).toHaveTitle(/Wakeru/i);
+    const sidebar = page.getByRole('complementary');
+    await expect(sidebar).toBeVisible();
+    await expect(sidebar).not.toContainText('TripSplit');
+  }
+});
+for (const method of ['cash', 'bank_transfer']) {
+  test('WAK-12 cancel and explicitly confirm ' + method, async ({context, page}) => {
+    await seedAuthCookieAndConsent(context,page);
+    const claims: unknown[] = [];
+    await page.route('**/api/**', route => {
+      const url = route.request().url();
+      const tx = {_id:'tx_1',from:'usr_manish',to:'usr_friend',fromName:'Manish',toName:'Friend',
+        amountBase:100,status: claims.length ? 'initiated' : 'pending'};
+      const settlement = {_id:'stl',tripId:'trip_goa',baseCurrency:'INR',transactions:[tx]};
+      if (url.endsWith('/transactions/tx_1/settle') && route.request().method()==='POST') {
+        claims.push(route.request().postDataJSON());
+        return route.fulfill({json:{success:true,data:{transaction:{...tx,status:'initiated'},settlement}}});
+      }
+      const data = url.includes('/auth/me') ? {user: TEST_USER} :
+        url.endsWith('/history') ? {history:[]} : url.includes('/settlements/trip/trip_goa') ? {settlement} : {};
+      return route.fulfill({json:{success:true,data}});
+    });
+    await page.goto('/settlements/trip_goa');
+    const mark = page.getByRole('button',{name:/Mark Paid/i}).first();
+    await expect(mark).toBeVisible({timeout:20000});
+    const consent = page.getByRole('button',{name:'Accept all'});
+    if (await consent.isVisible()) await consent.click();
+    for (const confirm of [false,true]) {
+      await mark.click({timeout:10000});
+      if (method==='bank_transfer') await page.getByText('Bank Transfer',{exact:true}).click({timeout:10000});
+      expect(claims).toEqual([]);
+      await page.getByRole('button',{name: confirm ? 'Send payment claim' : 'Cancel',exact:true}).click({timeout:10000});
+      await expect(page.getByRole('button',{name:'Send payment claim'})).toHaveCount(0,{timeout:10000});
+    }
+    expect(claims).toEqual([{paymentMethod:method}]);
+  });
+}
+
+test('WAK-33 total spent shows a loading skeleton during a delayed first response',async ({context,page})=>{
+  await seedAuthCookieAndConsent(context,page);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {release = resolve;});
+  await page.route('**/api/**',async route=>{
+    const url = route.request().url();
+    if (url.includes('/expenses/mine')) await gate;
+    const data = url.includes('/auth/me') ? {user: TEST_USER} :
+      url.includes('/expenses/mine') ? {expenses:[],pagination:{page:1,total:0,totalPages:1}} : {};
+    return route.fulfill({json:{success:true,data}});
+  });
+  await page.goto('/expenses',{waitUntil:'domcontentloaded'});
+  const skeleton = page.locator('[aria-label="Loading Total Spent"][aria-busy="true"]');
+  try { await expect(skeleton).toBeVisible({timeout:15000}); }
+  finally {release();}
+  await expect(skeleton).toHaveCount(0);
+});
+
+test('WAK-08 Friends retries transient verification without losing the session',async ({context,page})=>{
+  await seedAuthCookieAndConsent(context,page);
+  let checks = 0;
+  await page.route('**/api/**',route=>{
+    const url = route.request().url();
+    if (url.includes('/auth/me') && ++checks === 1) {
+      return route.fulfill({status:500,json:{success:false,message:'Temporary failure'}});
+    }
+    const data = url.includes('/auth/me') ? {user:TEST_USER} :
+      url.includes('/friends') ? {friends:[],requests:[],invites:[],count:0} : {};
+    return route.fulfill({json:{success:true,data}});
+  });
+  await page.goto('/friends');
+  await expect(page.getByRole('button',{name:'Add Friend'}).first()).toBeVisible({timeout:30000});
+  expect(checks).toBeGreaterThan(1);
+  expect((await context.cookies()).some(c=>c.name==='wakeru_access_token')).toBe(true);
+  await expect(page).toHaveURL(/\/friends$/);
+});
+
+test('WEB-09 saved wallpaper does not produce hydration errors on the admin appearance page', async ({context,page,baseURL})=>{
+  await context.addCookies([{name:'wakeru_access_token',value:'qa_admin_token',url:baseURL!}]);
+  await page.addInitScript(()=>localStorage.setItem('backgroundType','image'));
+  const errors: string[] = [];
+  page.on('console',msg=>{if (/hydration failed|tree hydrated|hydration-mismatch|did not match/i.test(msg.text())) errors.push(msg.text().slice(0,200));});
+  page.on('pageerror',err=>errors.push(err.message));
+  await page.route('**/api/**',route=>{
+    const data = route.request().url().includes('/auth/me') ?
+      {user:{...TEST_USER,role:'admin',roles:['admin']}} : {themes:[],items:[]};
+    return route.fulfill({json:{success:true,data}});
+  });
+  await page.goto('/admin/appearance');
+  await expect(page.getByRole('heading',{name:'Seasonal Event Themes'})).toBeVisible({timeout:25000});
+  expect(errors).toEqual([]);
+});
+
+test('WAK-01 confirmation disappears in the current tab and on another tab after refresh', async ({context,page})=>{
+  await seedAuthCookieAndConsent(context,page);
+  const confirmations: unknown[] = [];
+  await context.route('**/api/**',route=>{
+    const url = route.request().url();
+    if (url.endsWith('/transactions/tx_1/confirm') && route.request().method()==='POST'){
+      confirmations.push(route.request().postDataJSON());
+      return route.fulfill({json:{success:true,data:{isFullySettled:true}}});
+    }
+    const pending = confirmations.length===0;
+    const notice = {_id:'notice1',type:'SETTLEMENT_REQUEST',title:'Payment Sent',message:'Test payment',
+      isRead:!pending,isActionable:pending,createdAt:'2026-12-18T10:00:00Z',
+      data:{tripId:'trip_goa',transactionId:'tx_1',claimId:'claim1',claimStatus:pending?'pending_confirmation':'confirmed'},
+      actionButtons:pending?[{label:'Confirm Received',action:'confirm_payment',value:'tx_1',style:'primary'}]:[]};
+    const data = url.includes('/auth/me') ? {user:TEST_USER} :
+      url.includes('/notifications') ? {notifications:[notice],unreadCount:pending?1:0,pagination:{page:1,totalPages:1,total:1}} : {};
+    return route.fulfill({json:{success:true,data}});
+  });
+  const other = await context.newPage();
+  for (const tab of [page,other]){
+    await tab.goto('/notifications');
+    await expect(tab.getByText('Confirm Received',{exact:true}).first()).toBeVisible({timeout:20000});
+    const consent = tab.getByRole('button',{name:'Accept all'});
+    if (await consent.isVisible()) await consent.click();
+  }
+  await page.getByText('Confirm Received',{exact:true}).first().click({timeout:10000});
+  await expect.poll(()=>confirmations.length,{timeout:10000}).toBe(1);
+  await expect(page.getByText('Confirm Received',{exact:true})).toHaveCount(0,{timeout:10000});
+  await other.getByRole('button',{name:'Refresh',exact:true}).click({timeout:10000});
+  await expect(other.getByText('Confirm Received',{exact:true})).toHaveCount(0,{timeout:10000});
+  expect(confirmations).toEqual([{claimId:'claim1'}]);
+});

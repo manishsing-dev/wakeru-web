@@ -235,7 +235,9 @@ export function TravelPlanOverviewBar({
     }
   };
 
-  const analysisOverview = budgetAnalysis?.overview;
+  const analysisOverview = budgetError || isPlaceholderData ||
+    (plan.budgetOverview?.currency && plan.budgetOverview.currency !== budgetAnalysis?.overview?.currency)
+    ? undefined : budgetAnalysis?.overview;
   const displayCurrency =
     analysisOverview?.currency || plan.budgetOverview?.currency || baseCurrency;
   const totalBudget = analysisOverview?.totalBudget ?? plan.budgetOverview?.total ?? 0;
@@ -244,7 +246,7 @@ export function TravelPlanOverviewBar({
     (budgetAnalysis?.plannedCosts?.flights ?? 0) +
     (budgetAnalysis?.plannedCosts?.accommodation ?? 0) +
     (budgetAnalysis?.plannedCosts?.transport ?? 0);
-  const totalSpent = analysisOverview?.totalSpent ?? plan.budgetOverview?.spent ?? 0;
+  const totalSpent = analysisOverview?.totalSpent ?? 0;
   const hasAnyBudgetNumbers =
     totalBudget > 0 || totalEstimated > 0 || bookedTotal > 0 || totalSpent > 0;
   const effectiveJoined = joinedMemberCount ?? plan.groupSize ?? 1;
@@ -365,7 +367,7 @@ export function TravelPlanOverviewBar({
 
             {budgetError || isPlaceholderData || !analysisOverview ? (
               <p role="status" className="text-xs">
-                {budgetError ? 'Budget totals unavailable. Check the currencies and try again.' : 'Checking budget totals…'}
+                {budgetError || (!isPlaceholderData && budgetAnalysis) ? 'Budget totals unavailable. Check the currencies and try again.' : 'Checking budget totals…'}
               </p>
             ) : hasAnyBudgetNumbers ? (
               <div className="grid grid-cols-3 gap-2 text-xs">
@@ -414,6 +416,14 @@ export function TravelPlanOverviewBar({
                     {formatCurrency(totalSpent, displayCurrency)}
                   </p>
                 </div>
+                {totalBudget > 0 && Number.isFinite(analysisOverview.remaining) &&
+                  Number.isFinite(analysisOverview.utilizationPercentage) && (
+                  <p className="col-span-3 text-xs tabular-nums">
+                    {analysisOverview.utilizationPercentage}% utilized ·{' '}
+                    {formatCurrency(Math.abs(analysisOverview.remaining), displayCurrency)}{' '}
+                    {analysisOverview.remaining < 0 ? 'over budget' : 'remaining'}
+                  </p>
+                )}
               </div>
             ) : (
               <p className="text-xs" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>

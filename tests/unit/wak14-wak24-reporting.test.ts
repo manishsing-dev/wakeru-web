@@ -323,3 +323,15 @@ test('WAK-24 text and HTML trip reports match Settle Up outstanding balance with
   assert.match(fallbackText, /NET BEFORE SETTLEMENTS/);
   assert.match(fallbackText, /Trip Split: Owes ₹29,280\.00/);
 });
+
+test('WAK-05 report preserves spending without presenting a placeholder as a destination', () => {
+  const trip = { ...GOA_TRIP, stops: [{ name: GOA_TRIP.title, totalSpentBase: 51800, totalSpentLocal: 51800, currency: 'INR' }] };
+  const text = buildTripTextReport(trip, GOA_EXPENSES);
+  const html = buildTripHtmlReport(trip, GOA_EXPENSES);
+  assert.ok(text.includes('No destination yet — 51,800 INR'));
+  assert.ok(html.includes('No destination yet'));
+  assert.ok(!text.includes(GOA_TRIP.title + ' — 51,800'));
+  const real = { ...trip, stops: [{ ...trip.stops[0], city: 'Panaji' }] };
+  assert.ok(buildTripTextReport(real, GOA_EXPENSES).includes('Panaji —'));
+  assert.ok(buildTripHtmlReport(real, GOA_EXPENSES).includes('Panaji'));
+});

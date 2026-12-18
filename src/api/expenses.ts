@@ -20,8 +20,9 @@ export interface ExpensesQueryParams {
 export const expensesApi = {
   create: async (
     data: Partial<IExpense> & Record<string, unknown>,
+    idempotencyKey?: string,
   ): Promise<ApiResponse<{ expense: IExpense }>> => {
-    return apiClient.post('/expenses', data);
+    return apiClient.post('/expenses', data, { idempotencyKey });
   },
 
   getStopExpenses: async (

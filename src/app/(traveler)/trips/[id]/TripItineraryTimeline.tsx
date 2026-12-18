@@ -21,6 +21,8 @@ import type { IStop } from '@/types/trip.types';
 import { getStopDisplayLabel, isPlaceholderStop } from './tripDestinationUtils';
 import {
   buildChronologicalTimelineEntries,
+  initialTripDate,
+  timelineLabel,
   type ChronologicalTimelineEntry,
 } from './travelPlanTimelineUtils';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -284,10 +286,8 @@ export function TripItineraryTimeline({
   // Default to today during an active trip, else Day 1
   const defaultDateKey = useMemo(() => {
     const todayIso = new Date().toISOString().slice(0, 10);
-    const todayMatch = entries.find((e) => e.key === todayIso);
-    if (todayMatch) return todayMatch.key;
-    return entries[0]?.key || '';
-  }, [entries]);
+    return initialTripDate(tripStartDate, tripEndDate, todayIso);
+  }, [tripStartDate, tripEndDate]);
 
   const [internalSelectedKey, setInternalSelectedKey] = useState<string>(defaultDateKey);
   const selectedKey = controlledDateKey || internalSelectedKey || defaultDateKey;
@@ -393,7 +393,7 @@ export function TripItineraryTimeline({
     if (!dayId) return;
     showConfirmDialog({
       title: 'Remove activity',
-      message: `Remove "${label}" from Day ${entry.dayNumber}?`,
+      message: `Remove "${label}" from ${timelineLabel(entry)}?`,
       confirmLabel: 'Remove',
       destructive: true,
       onConfirm: () => {
@@ -404,7 +404,7 @@ export function TripItineraryTimeline({
             dayId,
             data: { activities: sortActivitiesChronologically(updated) },
           })
-          .then(() => showToast.success('Activity removed', `Updated Day ${entry.dayNumber}.`))
+          .then(() => showToast.success('Activity removed', `Updated ${timelineLabel(entry)}.`))
           .catch((error) => showToast.fromError(error, 'Could not remove activity'));
       },
     });
@@ -416,7 +416,7 @@ export function TripItineraryTimeline({
     if (!dayId) return;
     showConfirmDialog({
       title: 'Clear itinerary day',
-      message: `Clear planned activities on Day ${entry.dayNumber}?`,
+      message: `Clear planned activities on ${timelineLabel(entry)}?`,
       confirmLabel: 'Clear Day',
       destructive: true,
       onConfirm: () => {
@@ -474,7 +474,7 @@ export function TripItineraryTimeline({
 
       setMoveModal(null);
       setSelectedKey(targetEntry.key);
-      showToast.success('Activity moved', `Moved to Day ${targetEntry.dayNumber}.`);
+      showToast.success('Activity moved', `Moved to ${timelineLabel(targetEntry)}.`);
     } catch (error) {
       showToast.fromError(error, 'Could not move activity');
     }
@@ -1013,7 +1013,7 @@ export function TripItineraryTimeline({
                     onClick={() => openAddActivity(activeEntry)}
                     leftIcon={<AppIcon name="plus" size={14} />}
                   >
-                    Add activity to Day {activeEntry.dayNumber}
+                    Add activity to {timelineLabel(activeEntry)}
                   </Button>
                 ) : null}
               </div>
@@ -1070,7 +1070,7 @@ export function TripItineraryTimeline({
                     size={13}
                     color="var(--token-semantic-colors-interaction-primary-default)"
                   />
-                  <span>Add activity to Day {activeEntry.dayNumber}</span>
+                  <span>Add activity to {timelineLabel(activeEntry)}</span>
                 </button>
               ) : (
                 <span />
@@ -1101,7 +1101,7 @@ export function TripItineraryTimeline({
             : modalMode?.type === 'activity'
               ? `Add activity · ${modalDayLabel}`
               : modalMode?.type === 'edit-day'
-                ? `Edit Day ${modalMode.entry.dayNumber} · ${modalDayLabel}`
+                ? `Edit ${timelineLabel(modalMode.entry)} · ${modalDayLabel}`
                 : 'Add itinerary day'
         }
         description="Build a clear shared schedule for everyone on the trip."
@@ -1266,7 +1266,7 @@ export function TripItineraryTimeline({
           {entries.map((entry) => {
             const isCurrent = entry.date === moveModal?.sourceEntry.date;
             const isChosen = moveTargetDate === entry.date;
-            const label = `Day ${entry.dayNumber} · ${formatDayPillParts(entry.date).full}`;
+            const label = `${timelineLabel(entry)} · ${formatDayPillParts(entry.date).full}`;
             return (
               <button
                 key={entry.key}

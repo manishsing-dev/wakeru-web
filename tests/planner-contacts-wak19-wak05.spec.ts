@@ -30,6 +30,7 @@ async function setupGoaPlannerMocks(
   context: BrowserContext,
   page: Page,
   contacts: Array<Record<string, unknown>>,
+  chronology = false,
 ) {
   await context.addCookies([
     {
@@ -45,7 +46,7 @@ async function setupGoaPlannerMocks(
     title: 'QA Demo: Goa Weekend',
     baseCurrency: 'INR',
     totalSpentBase: 0,
-    startDate: '2026-12-14T00:00:00.000Z',
+    startDate: chronology ? '2026-12-18T00:00:00.000Z' : '2026-12-14T00:00:00.000Z',
     endDate: '2026-12-19T00:00:00.000Z',
     members: [
       { userId: 'usr_manish', displayName: 'Manish', role: 'owner', isActive: true },
@@ -66,10 +67,18 @@ async function setupGoaPlannerMocks(
     ],
   };
 
+  const overview = {
+    currency: 'USD', totalBudget: 100, totalEstimated: 100,
+    totalSpent: 62.5, remaining: 37.5, utilizationPercentage: 63,
+  };
   const plan = {
+    budgetOverview: overview,
     _id: 'plan_goa_1',
     tripId: 'trip_goa_wak05',
-    itinerary: [],
+    itinerary: chronology ? ['30', '18', '16'].map((date) => ({
+      date: '2026-12-' + date, destination: 'Goa',
+      activities: [{ time: '10:00', activity: 'Arrival ' + date, category: 'activity' }],
+    })) : [],
     checklist: [],
     flightDetails: [],
     accommodationDetails: [],
@@ -99,6 +108,11 @@ async function setupGoaPlannerMocks(
       });
     }
 
+    if (url.includes('/api/v1/trips/trip_goa_wak05/plan/budget')) {
+      return route.fulfill({ json: { success: true, data: {
+        overview, plannedCosts: { flights: 112.5, transport: 0, accommodation: 0 },
+      } } });
+    }
     if (url.includes('/api/v1/trips/trip_goa_wak05/plan/contacts')) {
       return route.fulfill({
         status: 200,
@@ -155,6 +169,22 @@ async function setupGoaPlannerMocks(
     });
   });
 }
+
+test('WAK-31 sorts logistics around the trip and opens Day 1, including an empty Day 2', async ({ context, page }) => {
+  await setupGoaPlannerMocks(context, page, [], true);
+  await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
+  await page.goto('/trips/trip_goa_wak05');
+  await page.getByRole('tab', { name: 'Planner' }).click();
+  const tabs = page.getByRole('tablist', { name: 'Trip days' }).getByRole('tab');
+  await expect(tabs).toHaveText([/16\s*Pre/, /18\s*Fri/, /19\s*Sat/, /30\s*Post/]);
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: 'Day 1 · Fri, 18 Dec', exact: true })).toBeVisible();
+  await tabs.nth(2).click();
+  await expect(page.getByRole('heading', { name: 'Day 2 · Sat, 19 Dec', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Trip details & budget' }).click();
+  await expect(page.getByText(/63% utilized/)).toBeVisible();
+  await expect(page.getByText(/37\.50/).first()).toBeVisible();
+});
 
 test('WAK-05 & WAK-19: unlocated placeholder stops show No destination yet and placeholder contacts count as 0', async ({
   context,

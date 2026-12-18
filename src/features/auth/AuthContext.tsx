@@ -667,6 +667,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setError(null);
     try {
       let firebaseResult: Awaited<ReturnType<typeof firebaseSignIn>> | null = null;
+      let travelerRejected = false;
       if (isFirebaseConfigured()) {
         try {
           firebaseResult = await firebaseSignIn(trimmedEmail, password);
@@ -679,6 +680,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (!isCredentialMiss) {
             throw firebaseError;
           }
+          travelerRejected = true;
         }
       }
 
@@ -691,6 +693,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           applyAuthenticatedPayload(getPayload(vendorResponse));
           return;
         } catch (vendorErr) {
+          if (vendorErr instanceof APIError && travelerRejected &&
+              (vendorErr.status >= 500 || vendorErr.status === 0 || vendorErr.status === 408)) {
+            throw createCodedAuthError(
+              'The traveler email or password is incorrect. Vendor sign-in could not be checked. Please try again.',
+              'TRAVELER_CREDENTIALS_REJECTED',
+            );
+          }
           if (vendorErr instanceof APIError && (vendorErr.status === 401 || vendorErr.status === 404)) {
             throw createCodedAuthError(
               'Invalid email or password.',

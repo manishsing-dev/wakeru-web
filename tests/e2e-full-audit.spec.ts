@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 const USER_A = {
   _id: 'usr_alpha',
@@ -431,7 +431,7 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
     context,
     page,
   }) => {
-    test.setTimeout(60_000);
+    test.setTimeout(Math.max(test.info().timeout, 60_000));
     const cartoRequests: string[] = [];
     const capturedStopPayloads: Array<Record<string, unknown>> = [];
     const pageErrors: string[] = [];
@@ -475,7 +475,7 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
     await expect(page.getByText(/Planning/i).first()).toBeVisible();
     await expect(page.getByText(/₹51,800/).first()).toBeVisible();
     await page.screenshot({
-      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/audit-dashboard-desktop.png',
+      path: test.info().outputPath('audit-dashboard-desktop.png'),
     });
 
     await page.getByText('Pending Settlements').first().click();
@@ -510,7 +510,7 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
     await expect(page.getByText('manish testing').first()).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(/₹30,630/).first()).toBeVisible();
     await page.screenshot({
-      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/audit-finance-include-trips.png',
+      path: test.info().outputPath('audit-finance-include-trips.png'),
     });
 
     await page.goto('/finance/transactions', { waitUntil: 'domcontentloaded' });
@@ -528,21 +528,10 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
     await page.getByRole('button', { name: 'Clean map' }).click();
     expect(cartoRequests).toEqual([]);
     await page.screenshot({
-      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/audit-stops-add-map.png',
+      path: test.info().outputPath('audit-stops-add-map.png'),
     });
 
-    const nameInput = page.locator('input').first();
-    await nameInput.fill('Ubud');
-    const countryInput = page.getByPlaceholder(/Search or pick country/i);
-    if (await countryInput.isVisible()) {
-      await countryInput.fill('Indonesia');
-      await countryInput.press('Tab');
-      const saveBtn = page.getByRole('button', { name: /Save Stop|Add Stop/i }).first();
-      if (await saveBtn.isEnabled()) {
-        await saveBtn.click();
-        expect(capturedStopPayloads.at(-1)?.country).toBe('ID');
-      }
-    }
+    await checkStopCountry(page, capturedStopPayloads);
 
     // 4. Whole-App Coverage Sweep across Desktop (1280x800) & Mobile (390x844)
     const routesToCheck = [
@@ -569,7 +558,7 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
         expect(overflow, `Horizontal overflow on ${routePath} at ${vp.width}x${vp.height}`).toBe(false);
         if (vp.width === 390 && routePath === '/settings/integrations/mcp') {
           await page.screenshot({
-            path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/audit-mcp-mobile.png',
+            path: test.info().outputPath('audit-mcp-mobile.png'),
           });
         }
       }
@@ -644,7 +633,7 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
     await expect(moreMenu.getByRole('menuitem', { name: /Admin Console/i })).toHaveCount(0);
 
     await page.screenshot({
-      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/audit-sidebar-more-light.png',
+      path: test.info().outputPath('audit-sidebar-more-light.png'),
     });
 
     // Escape closes menu and restores focus to More button
@@ -665,7 +654,7 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
     await expect(moreMenu).toBeVisible();
     await page.waitForTimeout(150);
     await page.screenshot({
-      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/audit-sidebar-more-dark.png',
+      path: test.info().outputPath('audit-sidebar-more-dark.png'),
     });
 
     await moreMenu.getByRole('menuitem', { name: /AI & MCP Access/i }).click();
@@ -997,7 +986,7 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
     expect(layoutMetrics.headingBelowHeader).toBe(true);
 
     await page.screenshot({
-      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/cashflow-timeline-desktop.png',
+      path: test.info().outputPath('cashflow-timeline-desktop.png'),
     });
 
     // Responsive 390px mobile viewport check: no horizontal overflow and readable summary/entries
@@ -1009,7 +998,7 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
     expect(mobileHorizontalOverflow).toBeLessThanOrEqual(1);
 
     await page.screenshot({
-      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/cashflow-timeline-mobile.png',
+      path: test.info().outputPath('cashflow-timeline-mobile.png'),
     });
 
     expect(pageErrors).toEqual([]);
@@ -1120,7 +1109,7 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
     expect(cardsMetrics.scrollRegionWidth).toBe('none');
 
     await page.screenshot({
-      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/bookings-cards-desktop.png',
+      path: test.info().outputPath('bookings-cards-desktop.png'),
     });
 
     // Switch to Table view and verify table rows, zero horizontal clipping on 1280px desktop, and row action
@@ -1138,7 +1127,7 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
     expect(tableFitsDesktop).toBe(true);
 
     await page.screenshot({
-      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/bookings-table-desktop.png',
+      path: test.info().outputPath('bookings-table-desktop.png'),
     });
 
     // Mobile 390px responsiveness check
@@ -1150,9 +1139,48 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
     expect(mobileHorizontalOverflow).toBeLessThanOrEqual(1);
 
     await page.screenshot({
-      path: 'C:/Users/msms5/.gemini/antigravity/brain/44dc6b3b-2756-4623-8743-f00fdb553904/scratch/bookings-table-mobile.png',
+      path: test.info().outputPath('bookings-table-mobile.png'),
     });
 
     expect(pageErrors).toEqual([]);
   });
+});
+
+async function checkStopCountry(page: Page, captures: Record<string, unknown>[]) {
+  await page.getByPlaceholder('e.g., Panaji, North Goa', {exact:true}).fill('Ubud');
+  const country = page.getByPlaceholder('India', {exact:true});
+  await country.fill('Indonesia');
+  await country.press('Tab');
+  const submit = page.getByRole('button', {name:'Add Stop to Trip'});
+  await expect(submit).toBeEnabled();
+  await submit.click({timeout: 15000});
+  await expect.poll(() => captures.at(-1)?.country).toBe('ID');
+  expect(captures).toHaveLength(1);
+}
+
+test('WAK-28 focused stop form sends Indonesia as ID once', async ({context,page,baseURL}) => {
+  await context.addCookies([{name:'wakeru_access_token', value:'qa_audit_token', url:baseURL!}]);
+  const captures: Record<string, unknown>[] = [];
+  await setupMockRoutes(page,{onStopPost: body => captures.push(body)});
+  await page.goto('/trips/trip_goa_qa/stops/add');
+  await expect(page.getByPlaceholder('India',{exact:true})).toBeVisible();
+  const consent = page.getByRole('button',{name:'Accept all'});
+  if (await consent.isVisible()) await consent.click();
+  await checkStopCountry(page,captures);
+});
+test('WAK-29 falls back to visible street tiles when primary tiles fail',async ({context,page,baseURL})=>{
+  await context.addCookies([{name:'wakeru_access_token',value:'qa_audit_token',url:baseURL!}]);
+  await setupMockRoutes(page,{});
+  let failures=0;
+  await page.route('https://server.arcgisonline.com/**', route=>{
+    failures++;
+    return route.abort();
+  });
+  await page.route('https://*.tile.openstreetmap.org/**', route=>route.fulfill({
+    contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#d2eac9"/></svg>',
+  }));
+  await page.goto('/trips/trip_goa_qa/stops/add');
+  await expect(page.getByRole('button',{name:'Clean map'})).toBeVisible({timeout:20000});
+  await expect(page.locator('img.leaflet-tile-loaded[src*="tile.openstreetmap.org"]').first()).toBeVisible({timeout:15000});
+  expect(failures).toBeGreaterThanOrEqual(2);
 });

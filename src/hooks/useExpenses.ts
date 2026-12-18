@@ -215,8 +215,8 @@ export function useCreateExpense() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (data: Partial<IExpense> & Record<string, unknown>) => {
-      const response = await expensesApi.create(data);
+    mutationFn: async ({ requestKey, ...data }: Partial<IExpense> & Record<string, unknown> & { requestKey?: string }) => {
+      const response = await expensesApi.create(data, requestKey);
       if (!response.data?.expense) {
         throw new Error(response.message || 'Failed to create expense');
       }

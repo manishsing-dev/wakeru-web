@@ -9,6 +9,15 @@ import type { IStop } from '@/types/trip.types';
 
 export type TimelineDayScope = 'trip' | 'pre_trip' | 'post_trip';
 
+export function timelineLabel({ scope, dayNumber }: Pick<ChronologicalTimelineEntry, 'scope' | 'dayNumber'>) {
+  return scope === 'trip' ? `Day ${dayNumber}` : scope === 'pre_trip' ? 'Pre-trip' : 'Post-trip';
+}
+
+export function initialTripDate(start: string, end: string | undefined, today: string) {
+  const first = start?.slice(0, 10) || today;
+  return today >= first && today <= (end?.slice(0, 10) || first) ? today : first;
+}
+
 export interface ChronologicalTimelineEntry {
   key: string;
   date: string;
@@ -121,10 +130,11 @@ export function buildChronologicalTimelineEntries(params: {
   // Only cover the explicit trip date span plus any undated legacy entries (never extra dated rows).
   const coreSpan = Math.max(spanCount, unlinkedDays.length);
   const coreEntries: ChronologicalTimelineEntry[] = [];
+  let nextUnlinked = 0;
 
   for (let i = 0; i < coreSpan; i += 1) {
     const dayIso = addDaysIso(startIso, i);
-    const dayObj = byDate.get(dayIso) || unlinkedDays[i];
+    const dayObj = byDate.get(dayIso) || unlinkedDays[nextUnlinked++];
     const matchedStop = findMatchedStop(orderedStops, dayIso, dayObj);
     const rawPlace =
       dayObj?.destination || dayObj?.location || matchedStop?.city || matchedStop?.name;

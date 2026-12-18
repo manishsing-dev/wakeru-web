@@ -47,8 +47,8 @@ export function usePendingJoinRequests(tripId: string, enabled = true) {
     enabled: Boolean(tripId && enabled),
     retry: false,
     staleTime: 30_000,
-    refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: true,
+
   });
 }
 
