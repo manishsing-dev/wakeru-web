@@ -31,6 +31,7 @@ async function setupGoaPlannerMocks(
   page: Page,
   contacts: Array<Record<string, unknown>>,
   chronology = false,
+  regeneration = false,
 ) {
   await context.addCookies([
     {
@@ -67,6 +68,12 @@ async function setupGoaPlannerMocks(
     ],
   };
 
+  if (regeneration) {
+    const stop = trip.stops[0];
+    trip.stops = Array.from({ length: 5 }, (_, order) => ({
+      ...stop, order, _id: 'stop_' + order, name: 'Destination ' + order, title: 'Destination ' + order,
+    }));
+  }
   const overview = {
     currency: 'USD', totalBudget: 100, totalEstimated: 100,
     totalSpent: 62.5, remaining: 37.5, utilizationPercentage: 63,
@@ -75,7 +82,13 @@ async function setupGoaPlannerMocks(
     budgetOverview: overview,
     _id: 'plan_goa_1',
     tripId: 'trip_goa_wak05',
-    itinerary: chronology ? ['30', '18', '16'].map((date) => ({
+    itinerary: regeneration ? ['18', '19'].map((date) => ({
+      _id: 'day_' + date, date: '2026-12-' + date, destination: 'Goa',
+      activities: Array.from({ length: 10 }, (_, i) => ({
+        _id: date + '_' + i, time: String(10 + i) + ':00', activity: 'Visit ' + date + '-' + i,
+        category: 'activity', bookingReference: 'QA-reservation', notes: 'Reserved',
+      })),
+    })) : chronology ? ['30', '18', '16'].map((date) => ({
       date: '2026-12-' + date, destination: 'Goa',
       activities: [{ time: '10:00', activity: 'Arrival ' + date, category: 'activity' }],
     })) : [],
@@ -169,6 +182,40 @@ async function setupGoaPlannerMocks(
     });
   });
 }
+
+test('QA-PLAN-001 keeps twenty activities after two auto-plans and reload', async ({ context, page }) => {
+  await setupGoaPlannerMocks(context, page, [], true, true);
+  await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'));
+  let writes = 0;
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/plan/itinerary/generate')) writes++;
+  });
+  await page.goto('/trips/trip_goa_wak05');
+  await page.getByRole('tab', { name: 'Planner' }).click();
+  const verify = async () => {
+    const days = page.getByRole('tablist', { name: 'Trip days' }).getByRole('tab');
+    await expect(days).toHaveCount(2);
+    for (const d of [0, 1]) {
+      await days.nth(d).click();
+      for (let i = 0; i < 10; i++) {
+        await expect(page.getByText('Visit ' + (18 + d) + '-' + i, { exact: true })).toHaveCount(1);
+      }
+    }
+  };
+  await verify();
+  for (let i = 1; i <= 2; i++) {
+    await page.getByRole('button', { name: 'Auto-plan', exact: true }).click();
+    const apply = page.getByRole('button', { name: 'Apply Auto-plan' });
+    await apply.click();
+    await expect(apply).toBeHidden();
+    expect(writes).toBe(i);
+    await verify();
+  }
+  await page.reload();
+  await page.getByRole('tab', { name: 'Planner' }).click();
+  await verify();
+  expect(writes).toBe(2);
+});
 
 test('WAK-31 sorts logistics around the trip and opens Day 1, including an empty Day 2', async ({ context, page }) => {
   await setupGoaPlannerMocks(context, page, [], true);
