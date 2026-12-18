@@ -305,7 +305,7 @@ function setupMockRoutes(page: import('@playwright/test').Page, opts?: {
       });
     }
     if (reqUrl.includes(`/trips/${tripId}`)) {
-      return ok({
+      const trip = {
         _id: tripId,
         id: tripId,
         title: 'QA Demo: Goa Weekend',
@@ -334,7 +334,8 @@ function setupMockRoutes(page: import('@playwright/test').Page, opts?: {
             location: { lat: 15.4909, lng: 73.8278, formattedAddress: 'Panjim, Goa, India' },
           },
         ],
-      });
+      };
+      return ok({ trip });
     }
     if (reqUrl.includes('/trips')) {
       return ok({
