@@ -185,6 +185,7 @@ export function FinanceClient() {
   }, [lendingData]);
 
   const mo = dashboard?.monthlyOverview;
+  const budgetCurrency = mo?.currency || regionCurrency;
   const spent = Number(mo?.totalExpense ?? 0);
   const income = Number(mo?.totalIncome ?? 0);
   const budgetCap = Number(mo?.budget ?? budget?.totalBudget ?? 0);
@@ -369,6 +370,11 @@ export function FinanceClient() {
 
   return (
     <div className="space-y-6">
+      {mo?.excludedCurrencies?.length ? (
+        <p role="status" className="text-sm">
+          Budget totals include {budgetCurrency} only. Transactions in {mo.excludedCurrencies.join(', ')} remain in your history.
+        </p>
+      ) : null}
       <section
         className="relative isolate overflow-hidden border px-4 py-4 sm:px-6 sm:py-5"
         style={{
@@ -528,14 +534,14 @@ export function FinanceClient() {
               weight="bold"
               color={isOver ? 'danger' : 'textPrimary'}
             >
-              {formatCurrency(spent, regionCurrency)}
+              {formatCurrency(spent, budgetCurrency)}
             </Typography>
             <Typography variant="caption" color="textSecondary">
               {includeTripExpenses && (tripExpensesAmt > 0 || manualExpensesAmt > 0)
-                ? `Personal ${formatCurrency(manualExpensesAmt, regionCurrency)} · Trip shares ${formatCurrency(tripExpensesAmt, regionCurrency)}`
+                ? `Personal ${formatCurrency(manualExpensesAmt, budgetCurrency)} · Trip shares ${formatCurrency(tripExpensesAmt, budgetCurrency)}`
                 : hasBudget
-                  ? `of ${formatCurrency(budgetCap, regionCurrency)} limit`
-                  : `Avg ${formatCurrency(dailyAvg, regionCurrency)}/day`}
+                  ? `of ${formatCurrency(budgetCap, budgetCurrency)} limit`
+                  : `Avg ${formatCurrency(dailyAvg, budgetCurrency)}/day`}
             </Typography>
             {hasBudget ? (
               <ProgressBar
@@ -565,7 +571,7 @@ export function FinanceClient() {
               }
             >
               {hasBudget
-                ? formatCurrency(isOver ? over : left, regionCurrency)
+                ? formatCurrency(isOver ? over : left, budgetCurrency)
                 : 'Set cap'}
             </Typography>
             <Typography variant="caption" color="textSecondary">
@@ -592,7 +598,7 @@ export function FinanceClient() {
               weight="bold"
               color={income > 0 ? 'success' : 'textPrimary'}
             >
-              {income > 0 ? formatCurrency(income, regionCurrency) : String(txCount)}
+              {income > 0 ? formatCurrency(income, budgetCurrency) : String(txCount)}
             </Typography>
             <Typography variant="caption" color="textSecondary">
               {txCount} logged entr{txCount === 1 ? 'y' : 'ies'}
@@ -755,7 +761,7 @@ export function FinanceClient() {
                           weight="bold"
                           color={item.isOverBudget ? 'danger' : 'textPrimary'}
                         >
-                          {formatCurrency(item.spent, regionCurrency)}
+                          {formatCurrency(item.spent, budgetCurrency)}
                         </Typography>
                       </div>
                       <ProgressBar
@@ -792,7 +798,7 @@ export function FinanceClient() {
                     percentage: c.percentOfTotal || 0,
                     color: CHART_PALETTE[idx % CHART_PALETTE.length],
                   }))}
-                  totalValue={formatCurrency(spent, regionCurrency)}
+                  totalValue={formatCurrency(spent, budgetCurrency)}
                   totalLabel="Total Spend"
                 />
               )}
@@ -879,7 +885,7 @@ export function FinanceClient() {
           <ProgressBar
             progress={hasBudget ? percent / 100 : 0}
             showLabel
-            label={`${formatCurrency(spent, regionCurrency)} spent of ${formatCurrency(budgetCap, regionCurrency)}`}
+            label={`${formatCurrency(spent, budgetCurrency)} spent of ${formatCurrency(budgetCap, budgetCurrency)}`}
             variant={isOver ? 'danger' : 'accent'}
           />
 
@@ -893,7 +899,7 @@ export function FinanceClient() {
                       {cb.category}
                     </Typography>
                     <Typography variant="caption" color="textSecondary">
-                      {formatCurrency(cb.spent, regionCurrency)} / {formatCurrency(cb.amount, regionCurrency)}
+                      {formatCurrency(cb.spent, budgetCurrency)} / {formatCurrency(cb.amount, budgetCurrency)}
                     </Typography>
                   </div>
                   <ProgressBar

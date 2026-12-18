@@ -98,7 +98,7 @@ function mockFetchRecorder() {
       body: typeof init?.body === 'string' ? init.body : '',
     });
     if (url.includes('/finance/export')) {
-      return new Response('Date,Title,Amount\n2026-12-01,Train,450\n', {
+      return new Response('Date,Title,Amount,Currency\n2026-12-01,Train,450,INR\n2026-12-02,Train,5,USD\n', {
         status: 200,
         headers: { 'Content-Type': 'text/csv' },
       });
@@ -174,6 +174,7 @@ test('ROAD-201: financeApi exercises streak, budget CRUD, bill/goal CRUD, restor
   await financeApi.getTags();
   const blob = await financeApi.exportTransactions({ format: 'csv', type: 'all' });
   assert.ok(blob instanceof Blob);
+  assert.equal(await blob.text(), 'Date,Title,Amount,Currency\n2026-12-01,Train,450,INR\n2026-12-02,Train,5,USD\n');
   await financeApi.getMonthlyReport('2026-12');
   await financeApi.getYearlyReport('2026');
 

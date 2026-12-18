@@ -104,6 +104,8 @@ export interface DebtSummary {
 
 export interface DashboardData {
   monthlyOverview: {
+    currency?: string;
+    excludedCurrencies?: string[];
     month: string;
     totalIncome: number;
     totalExpense: number;

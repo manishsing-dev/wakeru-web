@@ -1,4 +1,5 @@
 import apiClient, { ApiResponse } from './client';
+import type { CurrencyReport } from '@/lib/financeReports';
 import {
   Bill,
   Budget,
@@ -490,7 +491,7 @@ export const financeApi = {
   },
 
   getMonthlyReport: (month?: string): Promise<
-    ApiResponse<{
+    ApiResponse<CurrencyReport<{
       month: string;
       summary: {
         totalIncome: number;
@@ -513,7 +514,7 @@ export const financeApi = {
       };
       transactionCount: number;
       averageDaily: number;
-    }>
+    }>>
   > => {
     return apiClient.get(
       `/finance/report/monthly${month ? `?month=${encodeURIComponent(month)}` : ''}`,
@@ -521,7 +522,7 @@ export const financeApi = {
   },
 
   getYearlyReport: (year?: string): Promise<
-    ApiResponse<{
+    ApiResponse<CurrencyReport<{
       year: string;
       monthlyReports: Array<{
         month: string;
@@ -544,7 +545,7 @@ export const financeApi = {
         bestMonth: { month: string; summary: { netSavings: number } } | null;
         worstMonth: { month: string; summary: { netSavings: number } } | null;
       };
-    }>
+    }>>
   > => {
     return apiClient.get(
       `/finance/report/yearly${year ? `?year=${encodeURIComponent(year)}` : ''}`,

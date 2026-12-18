@@ -13,6 +13,7 @@ import {
 } from '@/hooks/useFinance';
 import { formatCurrency, formatDate } from '@/lib/formatters';
 import { dedupeClientFinanceTransactions } from '@/lib/financeDedupe';
+import { transactionTotals } from '@/lib/financeReports';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import { useRegionStore } from '@/stores/region.store';
@@ -187,21 +188,10 @@ export function FinanceTransactionsClient() {
     return dedupeClientFinanceTransactions(raw);
   }, [data]);
 
-  const totals = useMemo(() => {
-    let inflow = 0;
-    let outflow = 0;
-    transactions.forEach((tx) => {
-      const amt = tx.myShare ?? tx.amount ?? 0;
-      const isCredit =
-        tx.type === 'income' ||
-        tx.type === 'repayment' ||
-        tx.type === 'settlement_received' ||
-        tx.type === 'borrowed';
-      if (isCredit) inflow += amt;
-      else outflow += amt;
-    });
-    return { inflow, outflow, net: inflow - outflow };
-  }, [transactions]);
+  const groupedTotals = useMemo(
+    () => transactionTotals(transactions, regionCurrency),
+    [transactions, regionCurrency],
+  );
 
   const timelineItems = useMemo(
     () =>
@@ -228,8 +218,8 @@ export function FinanceTransactionsClient() {
           date: transaction.date,
           amount: transaction.myShare ?? transaction.amount ?? 0,
           currency:
-            transaction.localCurrency ||
             transaction.currency ||
+            transaction.localCurrency ||
             regionCurrency,
           category: transaction.category || 'other',
           categoryLabel: typeLabel,
@@ -271,7 +261,7 @@ export function FinanceTransactionsClient() {
         id: tx._id || tx.id || '',
         title: tx.title || tx.personName || tx.category || 'Transaction',
         amount: tx.myShare ?? tx.amount ?? 0,
-        currency: tx.localCurrency || tx.currency || regionCurrency,
+        currency: tx.currency || tx.localCurrency || regionCurrency,
       }));
     showConfirmDialog({
       title: `Archive ${selectedIds.length} Transaction(s)?`,
@@ -593,15 +583,16 @@ export function FinanceTransactionsClient() {
         </Card>
       )}
 
-      {transactions.length > 0 && (
-        <Card variant="outlined" padding="md" className="shrink-0">
+      {groupedTotals.map((totals) => (
+        <Card key={totals.currency} variant="outlined" padding="md" className="shrink-0">
+          <p className="text-sm font-semibold">{totals.currency} · Loaded transactions</p>
           <div className="grid grid-cols-1 gap-3 text-center tabular-nums sm:grid-cols-3">
             <div className="min-w-0 py-2 sm:py-0">
               <Typography variant="caption" color="textSecondary">
                 INFLOW
               </Typography>
               <Typography variant="subtitle" weight="bold" color="success">
-                +{formatCurrency(totals.inflow, regionCurrency)}
+                +{formatCurrency(totals.inflow, totals.currency)}
               </Typography>
             </div>
             <div
@@ -612,7 +603,7 @@ export function FinanceTransactionsClient() {
                 OUTFLOW
               </Typography>
               <Typography variant="subtitle" weight="bold" color="danger">
-                −{formatCurrency(totals.outflow, regionCurrency)}
+                −{formatCurrency(totals.outflow, totals.currency)}
               </Typography>
             </div>
             <div className="min-w-0 py-2 sm:py-0">
@@ -625,12 +616,12 @@ export function FinanceTransactionsClient() {
                 color={totals.net >= 0 ? 'success' : 'danger'}
               >
                 {totals.net >= 0 ? '+' : '−'}
-                {formatCurrency(Math.abs(totals.net), regionCurrency)}
+                {formatCurrency(Math.abs(totals.net), totals.currency)}
               </Typography>
             </div>
           </div>
         </Card>
-      )}
+      ))}
 
       <div className="w-full min-w-0 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
         {isLoading && !hasCached ? (
@@ -687,7 +678,7 @@ export function FinanceTransactionsClient() {
                   const categoryLabel = (tx.category || 'other')
                     .replace(/[_-]+/g, ' ')
                     .replace(/\b\w/g, (ch) => ch.toUpperCase());
-                  const currency = tx.localCurrency || tx.currency || regionCurrency;
+                  const currency = tx.currency || tx.localCurrency || regionCurrency;
                   const amount = tx.myShare ?? tx.amount ?? 0;
 
                   return (
@@ -792,7 +783,7 @@ export function FinanceTransactionsClient() {
                   <Typography variant="bodySm" weight="bold" color="textPrimary" className="tabular-nums">
                     {formatCurrency(
                       tx.myShare ?? tx.amount ?? 0,
-                      tx.localCurrency || tx.currency || regionCurrency,
+                      tx.currency || tx.localCurrency || regionCurrency,
                     )}
                   </Typography>
                 </Card>

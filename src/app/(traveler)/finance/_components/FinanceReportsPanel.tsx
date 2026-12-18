@@ -8,6 +8,7 @@ import {
   useYearlyReport,
 } from '@/hooks/useFinance';
 import { formatCurrency } from '@/lib/formatters';
+import { reportPeriod, selectReport } from '@/lib/financeReports';
 import { showToast } from '@/stores/toast.store';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
@@ -40,7 +41,7 @@ const SHORT_MONTHS = [
 
 export function FinanceReportsPanel({
   month,
-  currency,
+  currency: defaultCurrency,
 }: {
   month: string;
   currency: string;
@@ -48,14 +49,19 @@ export function FinanceReportsPanel({
   const [scope, setScope] = useState<'monthly' | 'yearly'>('monthly');
   const [year, setYear] = useState(() => month.slice(0, 4));
 
-  const monthlyQuery = useMonthlyReport(month);
-  const yearlyQuery = useYearlyReport(year);
+  const [preferred, setPreferred] = useState(defaultCurrency);
+  const monthly = useMonthlyReport(month);
+  const yearly = useYearlyReport(year);
+  const monthlyQuery = { ...monthly, data: selectReport(monthly.data, preferred) };
+  const yearlyQuery = { ...yearly, data: selectReport(yearly.data, preferred) };
+  const groups = (scope === 'monthly' ? monthly : yearly).data?.byCurrency ?? [];
+  const currency = (scope === 'monthly' ? monthlyQuery : yearlyQuery).data?.currency || defaultCurrency;
   const exportMutation = useExportTransactions();
 
   const yearlyBars = useMemo(() => {
     const reports = yearlyQuery.data?.monthlyReports ?? [];
     return reports.map((r, idx) => ({
-      label: SHORT_MONTHS[idx] || r.month.slice(5),
+      label: SHORT_MONTHS[Number(r.month.slice(5)) - 1] || SHORT_MONTHS[idx],
       value: r.summary?.totalExpense ?? 0,
       color: 'var(--token-semantic-colors-interaction-primary-default)',
     }));
@@ -63,9 +69,7 @@ export function FinanceReportsPanel({
 
   const handleExport = async (format: 'csv' | 'excel') => {
     try {
-      const startDate = `${month}-01T00:00:00.000Z`;
-      const [y, m] = month.split('-').map(Number);
-      const endDate = new Date(Date.UTC(y, m, 0, 23, 59, 59, 999)).toISOString();
+      const { period, startDate, endDate } = reportPeriod(scope, month, year);
       const blob = await exportMutation.mutateAsync({
         startDate,
         endDate,
@@ -75,12 +79,12 @@ export function FinanceReportsPanel({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `finance-report-${month}.${format === 'csv' ? 'csv' : 'json'}`;
+      a.download = `finance-report-${period}.${format === 'csv' ? 'csv' : 'json'}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      showToast.success('Export Ready', `Downloaded ${format.toUpperCase()} report for ${month}.`);
+      showToast.success('Export Ready', `Downloaded ${format.toUpperCase()} report for ${period}.`);
     } catch (err) {
       showToast.fromError(err, 'Export Failed');
     }
@@ -116,11 +120,19 @@ export function FinanceReportsPanel({
             onClick={() => void handleExport('csv')}
             leftIcon={<AppIcon name="download" size={15} />}
           >
-            Export CSV
+            Export CSV (all currencies)
           </Button>
         </div>
       </div>
 
+      {groups.length > 0 && (
+        <label className="flex items-center gap-2">
+          Report currency
+          <select value={currency} onChange={(event) => setPreferred(event.target.value)}>
+            {groups.map((group) => <option key={group.currency} value={group.currency}>{group.currency}</option>)}
+          </select>
+        </label>
+      )}
       {scope === 'monthly' ? (
         monthlyQuery.isLoading ? (
           <Skeleton height={160} />
