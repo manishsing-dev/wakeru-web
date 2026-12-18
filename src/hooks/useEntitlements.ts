@@ -116,8 +116,8 @@ export function useEntitlements() {
   return {
     entitlements,
     plan: entitlements?.plan,
-    planKey: entitlements?.plan.key || 'free',
-    planName: entitlements?.plan.name || 'Free',
+    planKey: entitlements?.plan?.key || 'free',
+    planName: entitlements?.plan?.name || 'Free',
     isPaid: Boolean(entitlements?.isPaid),
     isLoading,
     isFetching,

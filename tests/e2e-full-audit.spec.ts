@@ -1158,6 +1158,33 @@ async function checkStopCountry(page: Page, captures: Record<string, unknown>[])
   expect(captures).toHaveLength(1);
 }
 
+for (const limit of [5, 1]) {
+  test(`WEB-07 handles omitted entitlement maps with a stop limit of ${limit}`, async ({context, page, baseURL}) => {
+    await context.addCookies([{name: 'wakeru_access_token', value: 'qa_audit_token', url: baseURL!}]);
+    const captures: Record<string, unknown>[] = [];
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await setupMockRoutes(page, {onStopPost: body => captures.push(body)});
+    await page.route('**/entitlements*', route => route.fulfill({
+      json: {success: true, data: {limits: {stopsPerTrip: {value: limit, unlimited: false}}}},
+    }));
+    await page.goto('/trips/trip_goa_qa/stops/add');
+    await expect(page.getByText(`1 / ${limit} stops used`)).toBeVisible();
+    const consent = page.getByRole('button', {name: 'Accept all'});
+    if (await consent.isVisible()) await consent.click();
+    if (limit === 5) {
+      await checkStopCountry(page, captures);
+    } else {
+      await page.getByPlaceholder('e.g., Panaji, North Goa', {exact: true}).fill('Ubud');
+      await page.getByPlaceholder('India', {exact: true}).fill('Indonesia');
+      await page.getByRole('button', {name: 'Add Stop to Trip'}).click();
+      await expect(page).toHaveURL(/\/plans(?:\?|$)/);
+      expect(captures).toHaveLength(0);
+    }
+    expect(errors).toEqual([]);
+  });
+}
+
 test('WAK-28 focused stop form sends Indonesia as ID once', async ({context,page,baseURL}) => {
   await context.addCookies([{name:'wakeru_access_token', value:'qa_audit_token', url:baseURL!}]);
   const captures: Record<string, unknown>[] = [];
