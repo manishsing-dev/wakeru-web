@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { SimpleBarChart } from '@/components/charts/Charts';
 import {
   useExportTransactions,
@@ -58,14 +58,11 @@ export function FinanceReportsPanel({
   const currency = (scope === 'monthly' ? monthlyQuery : yearlyQuery).data?.currency || defaultCurrency;
   const exportMutation = useExportTransactions();
 
-  const yearlyBars = useMemo(() => {
-    const reports = yearlyQuery.data?.monthlyReports ?? [];
-    return reports.map((r, idx) => ({
-      label: SHORT_MONTHS[Number(r.month.slice(5)) - 1] || SHORT_MONTHS[idx],
-      value: r.summary?.totalExpense ?? 0,
-      color: 'var(--token-semantic-colors-interaction-primary-default)',
-    }));
-  }, [yearlyQuery.data]);
+  const yearlyBars = (yearlyQuery.data?.monthlyReports ?? []).map((r, idx) => ({
+    label: SHORT_MONTHS[Number(r.month.slice(5)) - 1] || SHORT_MONTHS[idx],
+    value: r.summary?.totalExpense ?? 0,
+    color: 'var(--token-semantic-colors-interaction-primary-default)',
+  }));
 
   const handleExport = async (format: 'csv' | 'excel') => {
     try {

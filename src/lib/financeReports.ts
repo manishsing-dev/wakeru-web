@@ -1,3 +1,5 @@
+import { toMajorUnits, toMinorUnits } from './money.ts';
+
 export type CurrencyReport<T> = (T | { currency: null; summary: { netSavings: null } }) & {
   currency?: string | null;
   byCurrency?: Array<T & { currency: string }>;
@@ -29,11 +31,17 @@ export function transactionTotals(
 ) {
   const totals = new Map<string, { inflow: number; outflow: number }>();
   for (const tx of transactions) {
-    const currency = tx.currency || tx.localCurrency || fallback;
+    const currency = (tx.currency || tx.localCurrency || fallback).toUpperCase();
     const row = totals.get(currency) ?? { inflow: 0, outflow: 0 };
     const credit = ['income', 'repayment', 'settlement_received', 'borrowed'].includes(tx.type);
-    row[credit ? 'inflow' : 'outflow'] += tx.myShare ?? tx.amount;
+    const amount = tx.type === 'trip_expense' ? tx.myShare ?? tx.amount : tx.amount;
+    row[credit ? 'inflow' : 'outflow'] += toMinorUnits(amount, currency);
     totals.set(currency, row);
   }
-  return Array.from(totals, ([currency, row]) => ({ currency, ...row, net: row.inflow - row.outflow }));
+  return Array.from(totals, ([currency, row]) => ({
+    currency,
+    inflow: toMajorUnits(row.inflow, currency),
+    outflow: toMajorUnits(row.outflow, currency),
+    net: toMajorUnits(row.inflow - row.outflow, currency),
+  }));
 }

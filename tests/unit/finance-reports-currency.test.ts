@@ -25,6 +25,16 @@ test('CSV export uses selected year or full leap month in UTC', () => {
 
 test('cashflows stay separate and use trip shares', () => {
   assert.deepEqual(transactionTotals([
+    { currency: 'KWD', amount: 0.003, type: 'income' },
+    { currency: 'KWD', amount: 0.002, type: 'expense' },
+    { currency: 'USD', amount: 0.1, type: 'expense' },
+    { currency: 'USD', amount: 0.2, type: 'expense' },
+    { currency: 'USD', amount: 0.3, type: 'income' },
+  ], 'INR'), [
+    { currency: 'KWD', inflow: 0.003, outflow: 0.002, net: 0.001 },
+    { currency: 'USD', inflow: 0.3, outflow: 0.3, net: 0 },
+  ]);
+  assert.deepEqual(transactionTotals([
     { currency: 'USD', amount: 9, type: 'income' },
     { currency: 'JPY', amount: 9, type: 'expense' },
     { currency: 'USD', amount: 12, myShare: 4, type: 'trip_expense' },
