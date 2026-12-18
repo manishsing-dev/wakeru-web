@@ -290,6 +290,13 @@ test('WAK-14 & WAK-24: Goa Overview first load stays consistent and Trip Report 
   expect(previewText).toContain('Net before settlements: -₹29,280.00');
 
   // Verify downloaded printable HTML report uses the exact same Settle Up ₹30,000 figures
+  await page.evaluate(() => {
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{throw new Error('Denied');}}});
+    document.execCommand = () => false;
+  });
+  await page.getByRole('button',{name:'Copy Text Report'}).click();
+  await expect(page.getByText('Clipboard Blocked').first()).toBeVisible({timeout:5000});
+  await expect(preview).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: /Download Printable Report/i }).click();
   const download = await downloadPromise;

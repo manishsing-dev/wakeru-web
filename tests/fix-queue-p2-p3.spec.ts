@@ -478,6 +478,7 @@ test('WAK-06: sent invitation retains trip and traveler after reload, WAK-09 bra
     await page.getByRole('tab',{name:/Sent/}).click();
     await expect(page.getByText('Goa test',{exact:true})).toBeVisible();
     await expect(page.getByText(/Pat Guest/)).toBeVisible();
+    await expect(page.getByText('pending',{exact:true}).first()).toBeVisible();
     await expect(page.getByText('private-id')).toHaveCount(0);
     await expect(page).toHaveTitle(/Wakeru/i);
     const sidebar = page.getByRole('complementary');
@@ -509,6 +510,11 @@ for (const method of ['cash', 'bank_transfer']) {
     if (await consent.isVisible()) await consent.click();
     for (const confirm of [false,true]) {
       await mark.click({timeout:10000});
+      const modal = page.getByRole('dialog').filter({hasText:'Confirm Offline Payment Claim'});
+      await expect(modal).toContainText('No money is moved inside Wakeru.');
+      await expect(modal).toContainText('Friend');
+      await expect(modal).toContainText('₹100.00');
+      await expect(modal).toContainText('Payment Method');
       if (method==='bank_transfer') await page.getByText('Bank Transfer',{exact:true}).click({timeout:10000});
       expect(claims).toEqual([]);
       await page.getByRole('button',{name: confirm ? 'Send payment claim' : 'Cancel',exact:true}).click({timeout:10000});
@@ -551,6 +557,11 @@ test('WAK-08 Friends retries transient verification without losing the session',
   await page.goto('/friends');
   await expect(page.getByRole('button',{name:'Add Friend'}).first()).toBeVisible({timeout:30000});
   expect(checks).toBeGreaterThan(1);
+  const previous = checks;
+  await page.reload();
+  await expect(page.getByRole('button',{name:'Add Friend'}).first()).toBeVisible();
+  expect(checks).toBeGreaterThan(previous);
+  await expect(page.getByText(/sign in again/i)).toHaveCount(0);
   expect((await context.cookies()).some(c=>c.name==='wakeru_access_token')).toBe(true);
   await expect(page).toHaveURL(/\/friends$/);
 });
@@ -602,4 +613,24 @@ test('WAK-01 confirmation disappears in the current tab and on another tab after
   await other.getByRole('button',{name:'Refresh',exact:true}).click({timeout:10000});
   await expect(other.getByText('Confirm Received',{exact:true})).toHaveCount(0,{timeout:10000});
   expect(confirmations).toEqual([{claimId:'claim1'}]);
+});
+
+test('WEB-06 trip expense proxy rejects conflicting trips before forwarding and retains the retry key',async ({context,page})=>{
+  await seedAuthCookieAndConsent(context,page);
+  await page.goto('/invitations');
+  const result = await page.evaluate(async ()=>{
+    const key=crypto.randomUUID();
+    async function send(tripId:string) {
+      const response=await fetch('/api/v1/trips/trip-a/expenses',{
+        method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},
+        body:JSON.stringify({tripId,title:'Fixture'}),
+      });
+      return {status:response.status,body:await response.json()};
+    }
+    return {key, rejected:await send('trip-b'), accepted:await send('trip-a')};
+  });
+  expect(result.rejected.status).toBe(400);
+  expect(result.rejected.body.error.code).toBe('TRIP_ID_MISMATCH');
+  expect(result.accepted.status).toBe(200);
+  expect(result.accepted.body.data).toEqual({calls:1,key:result.key,tripId:'trip-a'});
 });
