@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/features/auth/AuthContext';
+import { usePlatformFlags } from '@/hooks/usePlatformFlags';
 import {
   useSendVendorPhoneOtp,
   useUpdateVendorProfile,
@@ -32,6 +33,7 @@ export default function VendorAccountPage() {
   const updateProfileMutation = useUpdateVendorProfile();
   const sendOtpMutation = useSendVendorPhoneOtp();
   const verifyOtpMutation = useVerifyVendorPhoneOtp();
+  const { vendorContactVerificationChannel, refetch: refetchVerificationChannel } = usePlatformFlags();
 
   const [phoneInput, setPhoneInput] = useState<string | null>(null);
   const [otpCode, setOtpCode] = useState('');
@@ -42,9 +44,10 @@ export default function VendorAccountPage() {
   } | null>(null);
   const effectivePhone =
     phoneInput ?? vendorProfile?.phone ?? sessionData?.vendor?.phone ?? '';
-  const isPhoneOtpVerified = Boolean(
-    vendorProfile?.phoneVerifiedAt || sessionData?.vendor?.phoneVerifiedAt,
-  );
+  const contact = vendorProfile ?? sessionData?.vendor;
+  const contactVerified = vendorContactVerificationChannel === 'email'
+    ? Boolean(contact?.email && contact.email === contact.contactEmailVerified)
+    : Boolean(contact?.phone && contact.phone === contact.contactSmsVerified);
 
   const handleSavePhone = (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,13 +63,12 @@ export default function VendorAccountPage() {
   };
 
   const handleSendOtp = async () => {
-    if (!effectivePhone.trim()) {
-      showToast.warning('Phone Required', 'Enter your mobile number with country code first.');
-      return;
-    }
     try {
       const res = await sendOtpMutation.mutateAsync(effectivePhone.trim());
       if (res.data) {
+        if (res.data.channel !== vendorContactVerificationChannel) {
+          void refetchVerificationChannel();
+        }
         setOtpChallengeInfo({
           maskedPhone: res.data.maskedPhone,
           channel: res.data.channel,
@@ -74,10 +76,13 @@ export default function VendorAccountPage() {
         });
         showToast.success(
           'Verification Code Sent',
-          `6-digit OTP sent via ${res.data.channel.toUpperCase()} for ${res.data.maskedPhone}.`,
+          res.data.channel === 'email'
+            ? 'Check your partner email for the 6-digit code.'
+            : `Check your texts at ${res.data.maskedPhone} for the 6-digit code.`,
         );
       }
     } catch (err) {
+      void refetchVerificationChannel();
       showToast.fromError(err, 'Could not send OTP');
     }
   };
@@ -95,8 +100,9 @@ export default function VendorAccountPage() {
       });
       setOtpChallengeInfo(null);
       setOtpCode('');
-      showToast.success('Phone Verified', 'Your partner mobile number is verified via OTP.');
+      showToast.success('Verification Complete', 'Your partner contact setup is complete.');
     } catch (err) {
+      void refetchVerificationChannel();
       showToast.fromError(err, 'OTP verification failed');
     }
   };
@@ -154,9 +160,9 @@ export default function VendorAccountPage() {
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-primary">Mobile Verification</span>
-                <Badge variant={isPhoneOtpVerified ? 'success' : 'warning'} size="sm">
-                  {isPhoneOtpVerified ? 'OTP Verified' : 'OTP Pending'}
+                <span className="text-xs font-semibold text-primary">Contact Verification</span>
+                <Badge variant={contactVerified ? 'success' : 'warning'} size="sm">
+                  {contactVerified ? 'Verified' : 'Pending'}
                 </Badge>
               </div>
               <Button
@@ -166,9 +172,14 @@ export default function VendorAccountPage() {
                 isLoading={sendOtpMutation.isPending}
                 onClick={() => void handleSendOtp()}
               >
-                {otpChallengeInfo ? 'Resend 6-Digit OTP' : 'Send OTP Code'}
+                {otpChallengeInfo ? 'Resend Code' : 'Send Verification Code'}
               </Button>
             </div>
+            <Typography variant="caption" color="textSecondary">
+              {vendorContactVerificationChannel === 'email'
+                ? 'The verification code goes to your partner email.'
+                : 'The verification code goes to your contact phone by SMS.'}
+            </Typography>
 
             <div className="flex flex-wrap items-end gap-2">
               <div className="flex-1 min-w-48">
@@ -197,8 +208,9 @@ export default function VendorAccountPage() {
               style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
             >
               <Typography variant="caption" color="textSecondary">
-                Enter the 6-digit verification code sent via {otpChallengeInfo.channel.toUpperCase()} for{' '}
-                <strong>{otpChallengeInfo.maskedPhone}</strong>.
+                {otpChallengeInfo.channel === 'email'
+                  ? 'Enter the 6-digit code sent to your partner email.'
+                  : `Enter the 6-digit code texted to ${otpChallengeInfo.maskedPhone}.`}
                 {otpChallengeInfo.devOtp ? ` (Dev code: ${otpChallengeInfo.devOtp})` : ''}
               </Typography>
               <div className="flex flex-wrap items-end gap-2">
@@ -216,7 +228,7 @@ export default function VendorAccountPage() {
                   size="sm"
                   isLoading={verifyOtpMutation.isPending}
                 >
-                  Verify Phone
+                  Verify Code
                 </Button>
               </div>
             </form>

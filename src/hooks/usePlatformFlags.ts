@@ -12,6 +12,7 @@ const DEFAULT_FLAGS: PlatformFlags = {
   adsEnabled: false,
   marketplaceEnabled: false,
   vendorRegistrationEnabled: true,
+  vendorContactVerificationChannel: 'email',
 };
 
 export function getCachedPlatformFlags(): PlatformFlags {
@@ -29,6 +30,7 @@ export function getCachedPlatformFlags(): PlatformFlags {
             ? stored.vendorRegistrationEnabled
             : true,
         updatedAt: stored.updatedAt,
+        vendorContactVerificationChannel: stored.vendorContactVerificationChannel === 'sms' ? 'sms' : 'email',
       };
     }
   } catch {
@@ -50,6 +52,7 @@ export function setCachedPlatformFlags(flags: PlatformFlags): void {
             ? flags.vendorRegistrationEnabled
             : true,
         updatedAt: flags.updatedAt,
+        vendorContactVerificationChannel: flags.vendorContactVerificationChannel === 'sms' ? 'sms' : 'email',
       }),
     );
   } catch {
@@ -91,6 +94,7 @@ export function usePlatformFlags() {
     adsEnabled: Boolean(flags.adsEnabled),
     marketplaceEnabled: Boolean(flags.marketplaceEnabled),
     vendorRegistrationEnabled: flags.vendorRegistrationEnabled !== false,
+    vendorContactVerificationChannel: flags.vendorContactVerificationChannel === 'sms' ? 'sms' as const : 'email' as const,
     isLoading,
     refetch,
   };
@@ -104,6 +108,7 @@ export function useAdminUpdatePlatformFlags() {
       adsEnabled?: boolean;
       marketplaceEnabled?: boolean;
       vendorRegistrationEnabled?: boolean;
+      vendorContactVerificationChannel?: PlatformFlags['vendorContactVerificationChannel'];
     }) => {
       const res = await configApi.adminUpdatePlatformFlags(updates);
       return res.data;

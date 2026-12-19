@@ -41,7 +41,11 @@ export default function VendorsPage() {
 
   const overviewQuery = useAdminOverview();
   const overview = overviewQuery.data?.data;
-  const { vendorRegistrationEnabled, isLoading: flagsLoading } = usePlatformFlags();
+  const {
+    vendorRegistrationEnabled,
+    vendorContactVerificationChannel,
+    isLoading: flagsLoading,
+  } = usePlatformFlags();
   const updateFlags = useAdminUpdatePlatformFlags();
 
   const vendorsQuery = useQuery({
@@ -271,6 +275,31 @@ export default function VendorsPage() {
             : 'Enable Vendor Registration'}
         </Button>
       </div>
+
+      <label className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4">
+        <span className="space-y-0.5">
+          <Typography variant="body" weight="semibold" color="textPrimary">
+            Vendor contact verification
+          </Typography>
+          <Typography variant="caption" color="textSecondary">
+            Choose which code vendors must complete before a listing can be approved.
+          </Typography>
+        </span>
+        <select
+          aria-label="Vendor contact verification method"
+          className="rounded-lg border bg-surface px-3 py-2 text-sm"
+          disabled={flagsLoading || updateFlags.isPending}
+          value={vendorContactVerificationChannel}
+          onChange={(event) =>
+            updateFlags.mutate({
+              vendorContactVerificationChannel: event.target.value === 'sms' ? 'sms' : 'email',
+            })
+          }
+        >
+          <option value="email">Partner email</option>
+          <option value="sms">Phone SMS</option>
+        </select>
+      </label>
 
       <KpiStrip items={kpis} columnsClass="grid-cols-1 sm:grid-cols-3" ariaLabel="Vendor stats" />
 

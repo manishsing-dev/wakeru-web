@@ -259,10 +259,14 @@ export default function VendorDashboardPage() {
                     },
                     {
                       onSuccess: () => {
-                        showToast.success('Registered', 'Vendor partner account created.');
+                        showToast.success(
+                          'Registered',
+                          'Request your verification code in Partner Account.',
+                        );
                         setShowRegisterForm(false);
                         void refreshUser();
                         void refetchSession();
+                        router.push('/vendor/account#phone-otp');
                       },
                       onError: (err) => showToast.fromError(err, 'Registration Failed'),
                     },

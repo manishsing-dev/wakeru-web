@@ -14,6 +14,7 @@ export const configApi = {
     adsEnabled?: boolean;
     marketplaceEnabled?: boolean;
     vendorRegistrationEnabled?: boolean;
+    vendorContactVerificationChannel?: PlatformFlags['vendorContactVerificationChannel'];
   }): Promise<ApiResponse<PlatformFlags>> => {
     return apiClient.patch('/admin/flags', updates);
   },

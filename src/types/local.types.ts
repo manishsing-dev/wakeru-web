@@ -928,6 +928,8 @@ export interface VendorProfile {
   name: string;
   phone?: string;
   phoneVerifiedAt?: string | null;
+  contactEmailVerified?: string | null;
+  contactSmsVerified?: string | null;
   status: 'ACTIVE' | 'SUSPENDED' | 'active' | 'suspended';
   createdAt?: string;
 }
@@ -1136,6 +1138,7 @@ export interface PlatformFlags {
   adsEnabled: boolean;
   marketplaceEnabled: boolean;
   vendorRegistrationEnabled?: boolean;
+  vendorContactVerificationChannel?: 'email' | 'sms';
   regions?: Record<
     string,
     {
@@ -1212,7 +1215,8 @@ export interface PhoneOtpSendResponse {
 export interface PhoneOtpVerifyResponse {
   verified: boolean;
   phone: string;
-  phoneVerifiedAt: string;
+  phoneVerifiedAt: string | null;
+  channel?: 'email' | 'sms';
 }
 
 export interface AdminServiceQueueItem extends BusinessService {
