@@ -65,6 +65,8 @@ export function SeasonalThemesAdminClient() {
   const disableMutation = useDisableSeasonalTheme();
   const rollbackMutation = useRollbackSeasonalTheme();
 
+  const expiryInputRef = useRef<HTMLInputElement>(null);
+  const [expiryError, setExpiryError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -96,6 +98,7 @@ export function SeasonalThemesAdminClient() {
 
   const loadThemeIntoEditor = (theme: AdminSeasonalThemeDTO) => {
     setActionError(null);
+    setExpiryError(null);
     setEditingId(theme.id);
     setName(theme.name);
     setPresetKey(theme.presetKey);
@@ -117,6 +120,7 @@ export function SeasonalThemesAdminClient() {
 
   const resetForNewTheme = () => {
     setActionError(null);
+    setExpiryError(null);
     setEditingId(null);
     setName('Christmas 2026 Holiday Theme');
     setPresetKey('christmas');
@@ -275,10 +279,31 @@ export function SeasonalThemesAdminClient() {
     }
   };
 
+  const confirmPublishNow = () => {
+    setActionError(null);
+    const error = validateScheduleWindow(null, fromScheduleLocal(endsAtLocal, adminTz), false);
+    setExpiryError(error);
+    if (error) {
+      expiryInputRef.current?.focus();
+      return;
+    }
+    showConfirmDialog({
+      title: 'Publish seasonal default?',
+      message: 'This will activate the theme for eligible users until its expiry. Personal wallpapers are not changed.',
+      confirmLabel: 'Confirm publish',
+      cancelLabel: 'Cancel',
+      onConfirm: handlePublishNow,
+    });
+  };
+
   const handlePublishNow = async () => {
     setActionError(null);
     const error = validateScheduleWindow(null, fromScheduleLocal(endsAtLocal, adminTz), false);
-    if (error) { setActionError(error); return; }
+    if (error) {
+      setExpiryError(error);
+      expiryInputRef.current?.focus();
+      return;
+    }
     if (!editingId) {
       try {
         const created = await createMutation.mutateAsync(buildPayload(false));
@@ -401,6 +426,13 @@ export function SeasonalThemesAdminClient() {
 
       {catalogQuery.isLoading ? (
         <Skeleton height={340} />
+      ) : catalogQuery.isError ? (
+        <Card variant="outlined" padding="md" className="space-y-3">
+          <p role="alert">Could not load seasonal themes or publication history.</p>
+          <Button size="sm" variant="outline" isLoading={catalogQuery.isFetching} onClick={() => void catalogQuery.refetch()}>
+            Retry
+          </Button>
+        </Card>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left column: Saved Themes & Audit History */}
@@ -851,12 +883,18 @@ export function SeasonalThemesAdminClient() {
 
                 <label className="space-y-1.5 text-xs">
                   <span className="font-semibold" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
-                    Auto-Expiry End ({adminTz})
+                    Auto-Expiry End ({adminTz}, required to publish or schedule)
                   </span>
                   <input
                     type="datetime-local"
+                    ref={expiryInputRef}
                     value={endsAtLocal}
-                    onChange={(e) => setEndsAtLocal(e.target.value)}
+                    aria-invalid={Boolean(expiryError)}
+                    aria-describedby={expiryError ? 'seasonal-expiry-error' : undefined}
+                    onChange={(e) => {
+                      setEndsAtLocal(e.target.value);
+                      setExpiryError(null);
+                    }}
                     className="w-full rounded-lg border px-3 py-2 text-sm"
                     style={{
                       borderColor: 'var(--token-semantic-colors-border-default)',
@@ -864,6 +902,11 @@ export function SeasonalThemesAdminClient() {
                       color: 'var(--token-semantic-colors-text-primary)',
                     }}
                   />
+                  {expiryError && (
+                    <span id="seasonal-expiry-error" role="alert" className="block" style={{ color: 'var(--token-semantic-colors-feedback-error-text)' }}>
+                      {expiryError}
+                    </span>
+                  )}
                 </label>
               </div>
 
@@ -893,7 +936,7 @@ export function SeasonalThemesAdminClient() {
                     size="sm"
                     variant="primary"
                     isLoading={publishMutation.isPending}
-                    onClick={() => showConfirmDialog({ title: 'Publish seasonal default?', message: 'This will activate the theme for eligible users until its expiry. Personal wallpapers are not changed.', confirmLabel: 'Confirm publish', cancelLabel: 'Cancel', onConfirm: handlePublishNow })}
+                    onClick={confirmPublishNow}
                   >
                     Publish Now
                   </Button>

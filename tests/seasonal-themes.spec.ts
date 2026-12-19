@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Route } from '@playwright/test';
 
 import path from 'node:path';
 import fs from 'node:fs';
@@ -36,6 +36,7 @@ const XMAS_THEME = {
 
 test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mobile & Admin)', () => {
   test('renders Christmas preset on landing & dashboard (light/dark, desktop/390px mobile), honors wallpaper/opt-out, and supports admin workflow', async ({
+    browser,
     context,
     page,
     baseURL,
@@ -106,7 +107,7 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
       },
     ];
 
-    await page.route('**/api/**', async (route) => {
+    const handleApi = async (route: Route) => {
       const url = route.request().url();
       const method = route.request().method();
 
@@ -273,7 +274,8 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
         contentType: 'application/json',
         body: JSON.stringify({ success: true, data: {} }),
       });
-    });
+    };
+    await page.route('**/api/**', handleApi);
 
     // 1. Landing Hero (Desktop 1280x800 + Mobile 390x844)
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -380,15 +382,20 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
     await page.goto('/dashboard');
     await expect(page.locator('[data-seasonal-theme="default"]')).toBeVisible();
 
-    // 5. Non-admin blocked from /admin/appearance by server layout or RoleGuard
+    // 5. Use a separate session for the non-admin redirect.
     userRole = 'user';
-    await context.addCookies([
-      { name: 'wakeru_access_token', value: 'qa_user_token', url: BASE_URL },
-    ]);
-    await page.goto('/admin/appearance');
-    await expect(page.getByRole('heading', { name: 'Seasonal Event Themes' })).not.toBeVisible({
-      timeout: 10000,
-    });
+    const travelerContext = await browser.newContext({ baseURL });
+    try {
+      await travelerContext.route('**/api/**', handleApi);
+      await travelerContext.addCookies([
+        { name: 'wakeru_access_token', value: 'qa_user_token', url: BASE_URL },
+      ]);
+      const travelerPage = await travelerContext.newPage();
+      await travelerPage.goto('/admin/appearance');
+      await expect(travelerPage).not.toHaveURL(/\/admin\/appearance/);
+    } finally {
+      await travelerContext.close();
+    }
 
     // 6. Admin Seasonal Themes screen (Desktop + Mobile Preview + Rollback)
     userRole = 'admin';
@@ -417,11 +424,29 @@ test.describe('Seasonal Themes (Landing, Dashboard Light/Dark, Desktop/390px Mob
     await page.getByRole('button', { name: 'New Seasonal Theme' }).click();
     const future = new Date(Date.now() + 86400000 * 2);
     const local = (d: Date) => new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 16);
+    await page.getByRole('button', { name: 'Publish Now' }).click();
+    await expect(page.getByText('Choose a future expiry date and time.')).toBeInViewport();
+    await expect(page.getByLabel('Auto-Expiry End', { exact: false })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Confirm publish' })).toHaveCount(0);
     await page.getByLabel('Schedule Start', { exact: false }).fill(local(future));
     await page.getByLabel('Auto-Expiry End', { exact: false }).fill(local(new Date(future.getTime() + 86400000)));
     await page.getByRole('button', { name: 'Schedule Window' }).click();
     await expect.poll(() => themesDb.find(t => t.id === 'scheduled_qa')?.status).toBe('scheduled');
     expect(liveLandingTheme).toBeNull();
+    // A failed catalog request must be distinguishable from a successful empty catalog.
+    let catalogUnavailable = true;
+    await page.route('**/api/v1/admin/seasonal-themes', async (route) => {
+      if (catalogUnavailable && route.request().method() === 'GET') {
+        return route.fulfill({ status: 500, json: { success: false } });
+      }
+      return route.fallback();
+    });
+    await page.reload();
+    await expect(page.getByText('Could not load seasonal themes or publication history.')).toBeVisible();
+    await expect(page.getByText('No seasonal themes created yet.', { exact: false })).toHaveCount(0);
+    catalogUnavailable = false;
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(page.getByText('Saved Seasonal Themes', { exact: false })).toBeVisible();
     expect(hydrationErrors).toEqual([]);
   });
 });

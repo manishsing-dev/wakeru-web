@@ -242,7 +242,7 @@ function ChristmasAccentsSvg({
           <circle cx="36" cy="70" r="2.5" fill={palette.gold} />
         </g></defs>
         <use href={`#xmas-tree-${uid}`} transform={treeTransform} opacity={isLanding ? 0.52 : 0.64} className={isLanding ? 'hidden sm:block' : undefined} />
-        {isLanding && <use href={`#xmas-tree-${uid}`} transform="translate(600 168) scale(0.42)" opacity="0.62" className="sm:hidden" />}
+        {isLanding && <use href={`#xmas-tree-${uid}`} transform={treeScale === 'md' ? 'translate(603 140) scale(0.27)' : 'translate(606 143) scale(0.2)'} opacity="0.85" className="sm:hidden" />}
         </>
       ) : null}
     </svg>
