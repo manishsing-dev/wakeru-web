@@ -19,7 +19,7 @@ import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
-import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { KpiStrip, type KpiStripItem } from '@/design-system/components/StatCard';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -77,10 +77,16 @@ export default function AdminPlansPage() {
 
   const { adsEnabled, marketplaceEnabled } = usePlatformFlags();
   const updateFlags = useAdminUpdatePlatformFlags();
-  const { data: regions = [] } = useAdminRegions();
+  const { data: regions = [], isError: regionsIsError } = useAdminRegions();
   const updateRegion = useAdminUpdateRegionFlags();
 
-  const { data: plans = [], isLoading, refetch } = useQuery<IPlan[]>({
+  const {
+    data: plans = [],
+    isLoading,
+    isError: plansIsError,
+    error: plansError,
+    refetch,
+  } = useQuery<IPlan[]>({
     queryKey: ADMIN_PLANS_QUERY_KEY,
     queryFn: async () => {
       const res = await subscriptionApi.adminListPlans();
@@ -137,22 +143,22 @@ export default function AdminPlansPage() {
     () => [
       {
         label: 'Total Plans',
-        value: plans.length,
-        hint: `${activePlansCount} active`,
+        value: plansIsError ? '—' : isLoading ? '…' : plans.length,
+        hint: plansIsError ? 'Read failed' : isLoading ? 'Loading…' : `${activePlansCount} active`,
         tone: 'neutral',
       },
       {
         label: 'Subscribers',
-        value: totalSubscribers,
-        tone: 'success',
+        value: plansIsError ? '—' : isLoading ? '…' : totalSubscribers,
+        tone: plansIsError ? 'neutral' : 'success',
       },
       {
         label: 'Region Shards',
-        value: regions.length,
-        tone: 'accent',
+        value: regionsIsError ? '—' : regions.length,
+        tone: regionsIsError ? 'neutral' : 'accent',
       },
     ],
-    [plans.length, activePlansCount, totalSubscribers, regions.length],
+    [plansIsError, isLoading, plans.length, activePlansCount, totalSubscribers, regionsIsError, regions.length],
   );
 
   return (
@@ -232,6 +238,16 @@ export default function AdminPlansPage() {
 
       {isLoading && plans.length === 0 ? (
         <Skeleton height={180} />
+      ) : plansIsError ? (
+        <RetryErrorState
+          title="Could not load subscription plans"
+          message={
+            plansError instanceof Error && plansError.message
+              ? plansError.message
+              : 'Failed to load subscription plans. Please retry.'
+          }
+          onRetry={() => void refetch()}
+        />
       ) : plans.length === 0 ? (
         <Card variant="outlined" padding="md">
           <EmptyState
@@ -340,6 +356,16 @@ export default function AdminPlansPage() {
 
         {auditLogsQuery.isLoading ? (
           <Skeleton height={80} />
+        ) : auditLogsQuery.isError ? (
+          <RetryErrorState
+            title="Could not load plan audit trail"
+            message={
+              auditLogsQuery.error instanceof Error && auditLogsQuery.error.message
+                ? auditLogsQuery.error.message
+                : 'Failed to fetch plan audit logs. Please retry.'
+            }
+            onRetry={() => void auditLogsQuery.refetch()}
+          />
         ) : !auditLogsQuery.data || auditLogsQuery.data.length === 0 ? (
           <Typography variant="caption" color="textSecondary">
             No plan audit records returned yet.

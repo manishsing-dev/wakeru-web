@@ -15,6 +15,7 @@ import {
 import { useEntitlements } from '@/hooks/useEntitlements';
 import { useLocationService, useSupportedCountries } from '@/hooks/useLocationService';
 import { useAddStop, useTrip, useUpdateStop } from '@/hooks/useTrips';
+import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type { IStop } from '@/types/trip.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -171,6 +172,76 @@ function StopFormInner({
   const [inspectingPin, setInspectingPin] = useState(false);
   const [nearbyStopsWarning, setNearbyStopsWarning] = useState<string | null>(null);
   const [suggestedPlaceNote, setSuggestedPlaceNote] = useState<string | null>(null);
+
+  const initialSnapshot = useMemo(
+    () => ({
+      name: existingStop?.name || '',
+      city: existingStop?.city || existingStop?.name || '',
+      emoji: existingStop?.emoji || '📍',
+      country: initialCountryName,
+      countryCode: initialIsoCode,
+      currency: existingStop?.currency || baseCurrency,
+      exchangeRate: existingStop?.currentExchangeRate
+        ? String(existingStop.currentExchangeRate)
+        : '1',
+      budget: existingStop?.budget ? String(existingStop.budget) : '',
+      startDate: existingStop?.startDate ? existingStop.startDate.split('T')[0] : '',
+      endDate: existingStop?.endDate ? existingStop.endDate.split('T')[0] : '',
+      notes: existingStop?.notes || '',
+      hasPin: Boolean(
+        typeof existingStop?.location?.lat === 'number' &&
+          typeof existingStop?.location?.lng === 'number',
+      ),
+      lat: existingStop?.location?.lat ?? 15.2993,
+      lng: existingStop?.location?.lng ?? 74.124,
+      address: existingStop?.location?.formattedAddress || '',
+    }),
+    [baseCurrency, existingStop, initialCountryName, initialIsoCode],
+  );
+
+  const isDirty =
+    name !== initialSnapshot.name ||
+    city !== initialSnapshot.city ||
+    emoji !== initialSnapshot.emoji ||
+    country !== initialSnapshot.country ||
+    countryCode !== initialSnapshot.countryCode ||
+    currency !== initialSnapshot.currency ||
+    exchangeRate !== initialSnapshot.exchangeRate ||
+    budget !== initialSnapshot.budget ||
+    startDate !== initialSnapshot.startDate ||
+    endDate !== initialSnapshot.endDate ||
+    notes !== initialSnapshot.notes ||
+    hasPin !== initialSnapshot.hasPin ||
+    (hasPin && (lat !== initialSnapshot.lat || lng !== initialSnapshot.lng)) ||
+    address !== initialSnapshot.address;
+
+  const isBusy = addStop.isPending || updateStop.isPending;
+
+  useEffect(() => {
+    if (!isDirty || isBusy) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isBusy, isDirty]);
+
+  const handleRequestLeave = () => {
+    if (!isDirty || isBusy) {
+      router.back();
+      return;
+    }
+    showConfirmDialog({
+      title: 'Discard unsaved destination?',
+      message:
+        'Your unsaved destination details (name, country, budget, or map pin) will be lost if you go back.',
+      cancelLabel: 'Keep editing',
+      confirmLabel: 'Discard changes',
+      destructive: true,
+      onConfirm: () => router.back(),
+    });
+  };
 
   const { data: supportedCountries = [] } = useSupportedCountries();
   const { checkNearbyStops, suggestStop, getCurrencyInfo } = useLocationService();
@@ -386,8 +457,6 @@ function StopFormInner({
     }
   };
 
-  const isBusy = addStop.isPending || updateStop.isPending;
-
   return (
     <div className="mx-auto w-full max-w-5xl space-y-5">
       {/* Header */}
@@ -396,7 +465,7 @@ function StopFormInner({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => router.back()}
+            onClick={handleRequestLeave}
             leftIcon={<AppIcon name="arrow-left" size={16} />}
           >
             Back
@@ -808,7 +877,7 @@ function StopFormInner({
               type="button"
               variant="outline"
               disabled={isBusy}
-              onClick={() => router.back()}
+              onClick={handleRequestLeave}
               className="w-full sm:w-auto"
             >
               Cancel

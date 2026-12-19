@@ -358,4 +358,124 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     await page.getByRole('button', { name: 'Disconnect Client' }).last().click();
     await expect.poll(() => revokeCalled).toBe(true);
   });
+
+  test('MCP-03: approval screen displays all material fields including FX, budget, dates, location, notes & activities', async ({
+    context,
+    page,
+    baseURL,
+  }) => {
+    await context.addCookies([
+      {
+        name: 'wakeru_access_token',
+        value: 'qa_demo_token',
+        url: baseURL ?? 'http://localhost:3000',
+      },
+    ]);
+    await context.addInitScript(() => {
+      localStorage.setItem(
+        'wakeru_consent_preferences_v1',
+        JSON.stringify({
+          hasRecordedDecision: true,
+          source: 'banner',
+          updatedAt: new Date().toISOString(),
+          location: false,
+          camera: false,
+          contacts: false,
+          marketing: false,
+          analytics: false,
+        }),
+      );
+    });
+
+    await page.route('**/api/v1/**', async (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      const pathname = url.pathname;
+      const fulfillJson = (status: number, body: unknown) =>
+        route.fulfill({
+          status,
+          contentType: 'application/json',
+          body: JSON.stringify(body),
+        });
+
+      if (pathname.endsWith('/auth/me')) {
+        return fulfillJson(200, { success: true, data: { user: TEST_USER } });
+      }
+      if (pathname.endsWith('/notifications/unread-count')) {
+        return fulfillJson(200, { success: true, data: { unreadCount: 0 } });
+      }
+      if (pathname.endsWith('/mcp/approvals/apr_mcp03_test')) {
+        return fulfillJson(200, {
+          success: true,
+          data: {
+            id: 'apr_mcp03_test',
+            action: 'create_trip',
+            targetTripId: null,
+            clientId: 'cli_claude_1',
+            clientName: 'Claude Desktop',
+            status: 'pending',
+            expired: false,
+            expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+            preview: {
+              action: 'create_trip',
+              trip: {
+                title: 'Bali Audit Trip',
+                description: 'Coastal itinerary check',
+                startDate: '2026-08-01T00:00:00.000Z',
+                endDate: '2026-08-05T00:00:00.000Z',
+                baseCurrency: 'INR',
+                totalBudget: 75000,
+                defaultSplitMethod: 'equal',
+              },
+              stops: [
+                {
+                  order: 0,
+                  name: 'Ubud',
+                  emoji: '🌴',
+                  country: 'ID',
+                  countryName: 'Indonesia',
+                  currency: 'IDR',
+                  currentExchangeRate: 192.5,
+                  budget: 500000,
+                  startDate: '2026-08-01T00:00:00.000Z',
+                  endDate: '2026-08-03T00:00:00.000Z',
+                  location: { lat: -8.5069, lng: 115.2625, formattedAddress: 'Gianyar, Bali' },
+                  notes: 'Check rice terrace timings',
+                },
+              ],
+              activities: [
+                {
+                  dayNumber: 1,
+                  date: '2026-08-01T00:00:00.000Z',
+                  activity: 'Tegallalang Sunrise Walk',
+                  category: 'sightseeing',
+                  time: '06:30',
+                  location: 'Tegallalang',
+                  notes: 'Bring cash for entry',
+                },
+              ],
+            },
+          },
+        });
+      }
+      if (pathname.endsWith('/mcp/approvals/apr_mcp03_test/decision')) {
+        return fulfillJson(200, {
+          success: true,
+          data: { id: 'apr_mcp03_test', status: 'approved' },
+        });
+      }
+      return fulfillJson(200, { success: true, data: {} });
+    });
+
+    await page.goto('/mcp/approvals/apr_mcp03_test');
+    await expect(page.getByRole('heading', { name: 'Approve Trip Creation' })).toBeVisible();
+    await expect(page.getByText('Bali Audit Trip').first()).toBeVisible();
+    await expect(page.getByText(/FX 192\.5/).first()).toBeVisible();
+    await expect(page.getByText(/Budget 500000/).first()).toBeVisible();
+    await expect(page.getByText('Location: Gianyar, Bali')).toBeVisible();
+    await expect(page.getByText('Notes: Check rice terrace timings')).toBeVisible();
+    await expect(page.getByText('Tegallalang Sunrise Walk').first()).toBeVisible();
+    await expect(page.getByText('Notes: Bring cash for entry')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve action' })).toBeVisible();
+  });
 });

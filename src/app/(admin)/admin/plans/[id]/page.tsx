@@ -18,7 +18,7 @@ import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
-import { Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Typography } from '@/design-system/components/Typography';
 import { ADMIN_PLANS_QUERY_KEY } from '../queryKey';
@@ -119,6 +119,9 @@ function PlanEditorInner({
       if (isNew) {
         return subscriptionApi.adminCreatePlan(payload);
       }
+      if (!isNew && !(existingPlan?.id || existingPlan?._id)) {
+        throw new Error('Plan record must be loaded before saving changes.');
+      }
       return subscriptionApi.adminUpdatePlan(
         existingPlan?.id || existingPlan?._id || '',
         payload,
@@ -175,6 +178,10 @@ function PlanEditorInner({
       isDefault,
       isPublic,
       auditReason: auditReason.trim() || undefined,
+      expectedUpdatedAt:
+        !isNew && existingPlan?.updatedAt
+          ? new Date(existingPlan.updatedAt).toISOString()
+          : undefined,
     });
   };
 
@@ -306,13 +313,16 @@ function PlanEditorInner({
                 Default Plan Fallback
               </Typography>
               <Typography variant="caption" color="textSecondary">
-                Assigned automatically when a subscription ends or downgrades
+                {!isNew && existingPlan?.isDefault
+                  ? 'Assign another active plan as default to change the fallback.'
+                  : 'Assigned automatically when a subscription ends or downgrades'}
               </Typography>
             </div>
             <Button
               type="button"
               size="sm"
               variant={isDefault ? 'primary' : 'outline'}
+              disabled={!isNew && Boolean(existingPlan?.isDefault)}
               onClick={() => setIsDefault((v) => !v)}
             >
               {isDefault ? 'Default' : 'Standard'}
@@ -530,7 +540,13 @@ export default function AdminPlanDetailPage() {
   const planId = typeof params.id === 'string' ? params.id : '';
   const isNew = planId === 'new';
 
-  const { data: plan, isLoading } = useQuery({
+  const {
+    data: plan,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ['admin', 'plan', planId],
     queryFn: async () => {
       const res = await subscriptionApi.adminGetPlan(planId);
@@ -544,6 +560,36 @@ export default function AdminPlanDetailPage() {
       <div className="mx-auto max-w-4xl space-y-4">
         <Skeleton height={48} />
         <Skeleton height={280} />
+      </div>
+    );
+  }
+
+  if (!isNew && isError) {
+    return (
+      <div className="mx-auto max-w-4xl space-y-4">
+        <RetryErrorState
+          title="Could not load subscription plan"
+          message={
+            error instanceof Error && error.message
+              ? error.message
+              : 'Failed to load this subscription plan. Please retry.'
+          }
+          onRetry={() => void refetch()}
+        />
+      </div>
+    );
+  }
+
+  if (!isNew && !plan) {
+    return (
+      <div className="mx-auto max-w-4xl space-y-4">
+        <EmptyState
+          compact
+          contained={false}
+          icon="award"
+          title="Plan Not Found"
+          description="The requested subscription plan could not be found."
+        />
       </div>
     );
   }

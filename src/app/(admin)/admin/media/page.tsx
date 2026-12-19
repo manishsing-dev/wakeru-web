@@ -183,6 +183,13 @@ export default function MediaModerationPage() {
         getRowKey={(m) => m.id}
         columns={columns}
         isLoading={mediaQuery.isLoading}
+        error={
+          mediaQuery.isError
+            ? mediaQuery.error instanceof Error && mediaQuery.error.message
+              ? mediaQuery.error.message
+              : 'Failed to load media moderation queue. Please retry.'
+            : null
+        }
         onRetry={() => void mediaQuery.refetch()}
         tableAriaLabel="Media moderation queue"
         emptyState={{

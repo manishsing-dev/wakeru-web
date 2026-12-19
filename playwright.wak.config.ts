@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests',
-  testMatch: /(?:fix-queue-p2-p3|e2e-full-audit|planner-contacts-wak19-wak05|login-wak38|overview-report-wak14-wak24|expense-save-wak23|mcp-permissions-wak-perm-001)\.spec\.ts$/,
+  testMatch: /(?:fix-queue-p2-p3|e2e-full-audit|planner-contacts-wak19-wak05|login-wak38|overview-report-wak14-wak24|expense-save-wak23|mcp-permissions-wak-perm-001|admin-web17-web21|admin|stop-draft-guard-wak36)\.spec\.ts$/,
   workers: 1,
   timeout: 420_000,
   expect: { timeout: 45_000 },

@@ -12,7 +12,7 @@ import {
   FilterBar,
   PageHeader,
 } from '@/design-system/components/CompactShellPrimitives';
-import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { KpiStrip, type KpiStripItem } from '@/design-system/components/StatCard';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -98,6 +98,16 @@ export default function DemandInsightsPage() {
 
       {insightsQuery.isLoading ? (
         <Skeleton height={160} />
+      ) : insightsQuery.isError ? (
+        <RetryErrorState
+          title="Could not load demand insights"
+          message={
+            insightsQuery.error instanceof Error && insightsQuery.error.message
+              ? insightsQuery.error.message
+              : 'Failed to load travel demand telemetry. Please retry.'
+          }
+          onRetry={() => void insightsQuery.refetch()}
+        />
       ) : (
         <div className="space-y-4">
           <KpiStrip

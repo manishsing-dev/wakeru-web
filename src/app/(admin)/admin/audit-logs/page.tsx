@@ -148,6 +148,13 @@ export default function AuditLogsPage() {
         getRowKey={(log) => log.id || `${log.action}-${log.createdAt || log.timestamp}`}
         columns={columns}
         isLoading={logsQuery.isLoading}
+        error={
+          logsQuery.isError
+            ? logsQuery.error instanceof Error && logsQuery.error.message
+              ? logsQuery.error.message
+              : 'Failed to load audit logs. Please retry.'
+            : null
+        }
         onRetry={() => void logsQuery.refetch()}
         tableAriaLabel="System audit trail"
         emptyState={{

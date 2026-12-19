@@ -2,13 +2,13 @@
 
 import React, { useState } from 'react';
 import {
-  useAdminPayoutAccounts,
-  useAdminPayoutBatches,
+  useAdminPayoutAccountsPaged,
+  useAdminPayoutBatchesPaged,
   useGenerateAdminPayoutInvoice,
   useReviewAdminPayoutKyc,
   useUpdateAdminPayoutBatchStatus,
 } from '@/hooks/useLocal';
-import { formatCurrency, formatDate } from '@/lib/formatters';
+import { formatDate, formatMinorCurrency } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -18,7 +18,7 @@ import {
   FilterBar,
   PageHeader,
 } from '@/design-system/components/CompactShellPrimitives';
-import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -26,27 +26,24 @@ type PayoutTab = 'ACCOUNTS' | 'BATCHES';
 type KycFilter = 'ALL' | 'PENDING' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED';
 type BatchFilter = 'ALL' | 'PENDING' | 'PROCESSING' | 'PAID_OUT' | 'FAILED';
 
-function minorToMajorSafe(val?: string | number | null): number {
-  if (val === undefined || val === null || val === '') return 0;
-  try {
-    return Number(BigInt(String(val).split('.')[0] || '0')) / 100;
-  } catch {
-    return Number(val) / 100 || 0;
-  }
+function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
 }
 
 export default function AdminPayoutsPage() {
   const [activeTab, setActiveTab] = useState<PayoutTab>('ACCOUNTS');
   const [kycFilter, setKycFilter] = useState<KycFilter>('ALL');
   const [accountSearch, setAccountSearch] = useState('');
+  const [accountsPage, setAccountsPage] = useState(1);
   const [batchFilter, setBatchFilter] = useState<BatchFilter>('ALL');
+  const [batchesPage, setBatchesPage] = useState(1);
 
-  const accountsQuery = useAdminPayoutAccounts(
-    { kycStatus: kycFilter, search: accountSearch.trim() || undefined },
+  const accountsQuery = useAdminPayoutAccountsPaged(
+    { kycStatus: kycFilter, search: accountSearch.trim() || undefined, page: accountsPage, limit: 20 },
     activeTab === 'ACCOUNTS',
   );
-  const batchesQuery = useAdminPayoutBatches(
-    { status: batchFilter },
+  const batchesQuery = useAdminPayoutBatchesPaged(
+    { status: batchFilter, page: batchesPage, limit: 20 },
     activeTab === 'BATCHES',
   );
 
@@ -54,8 +51,10 @@ export default function AdminPayoutsPage() {
   const updateBatch = useUpdateAdminPayoutBatchStatus();
   const generateInvoice = useGenerateAdminPayoutInvoice();
 
-  const accounts = accountsQuery.data ?? [];
-  const batches = batchesQuery.data ?? [];
+  const accounts = accountsQuery.data?.data ?? [];
+  const accountsPagination = accountsQuery.data?.pagination;
+  const batches = batchesQuery.data?.data ?? [];
+  const batchesPagination = batchesQuery.data?.pagination;
 
   return (
     <div className="space-y-4">
@@ -90,7 +89,10 @@ export default function AdminPayoutsPage() {
         <div className="space-y-3">
           <FilterBar
             searchValue={accountSearch}
-            onSearchChange={setAccountSearch}
+            onSearchChange={(val) => {
+              setAccountSearch(val);
+              setAccountsPage(1);
+            }}
             searchPlaceholder="Search partner email, UPI, or holder..."
           >
             <ChipFilterStrip<KycFilter>
@@ -103,12 +105,21 @@ export default function AdminPayoutsPage() {
                 { key: 'REJECTED', label: 'Rejected' },
               ]}
               activeKey={kycFilter}
-              onChange={setKycFilter}
+              onChange={(next) => {
+                setKycFilter(next);
+                setAccountsPage(1);
+              }}
             />
           </FilterBar>
 
           {accountsQuery.isLoading ? (
             <Skeleton height={160} />
+          ) : accountsQuery.isError ? (
+            <RetryErrorState
+              title="Could not load payout accounts"
+              message={getErrorMessage(accountsQuery.error, 'Failed to fetch payout accounts.')}
+              onRetry={() => void accountsQuery.refetch()}
+            />
           ) : accounts.length === 0 ? (
             <Card variant="outlined" padding="md">
               <EmptyState
@@ -146,7 +157,7 @@ export default function AdminPayoutsPage() {
                         <Typography variant="caption" color="textSecondary">
                           {acc.vendorAccount?.email || acc.vendorAccountId} ·{' '}
                           {acc.upiId ? `UPI: ${acc.upiId}` : acc.accountNumberLast4 ? `Bank ****${acc.accountNumberLast4}` : 'No rail'} ·{' '}
-                          Wallet: {formatCurrency(minorToMajorSafe(acc.walletBalanceMinor), acc.payoutCurrency || 'INR')}
+                          Wallet: {formatMinorCurrency(acc.walletBalanceMinor, acc.payoutCurrency || 'INR')}
                         </Typography>
                       </div>
 
@@ -202,6 +213,29 @@ export default function AdminPayoutsPage() {
                   </Card>
                 );
               })}
+              {accountsPagination && accountsPagination.totalPages > 1 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={accountsPage <= 1}
+                    onClick={() => setAccountsPage((p) => Math.max(1, p - 1))}
+                  >
+                    Previous
+                  </Button>
+                  <Typography variant="caption" color="textSecondary">
+                    Page {accountsPagination.page} of {accountsPagination.totalPages} · {accountsPagination.total} total
+                  </Typography>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={accountsPage >= accountsPagination.totalPages}
+                    onClick={() => setAccountsPage((p) => p + 1)}
+                  >
+                    Next
+                  </Button>
+                </div>
+              ) : null}
             </div>
           )}
         </div>
@@ -217,11 +251,20 @@ export default function AdminPayoutsPage() {
               { key: 'FAILED', label: 'Failed' },
             ]}
             activeKey={batchFilter}
-            onChange={setBatchFilter}
+            onChange={(next) => {
+              setBatchFilter(next);
+              setBatchesPage(1);
+            }}
           />
 
           {batchesQuery.isLoading ? (
             <Skeleton height={160} />
+          ) : batchesQuery.isError ? (
+            <RetryErrorState
+              title="Could not load payout batches"
+              message={getErrorMessage(batchesQuery.error, 'Failed to fetch payout batches.')}
+              onRetry={() => void batchesQuery.refetch()}
+            />
           ) : batches.length === 0 ? (
             <Card variant="outlined" padding="md">
               <EmptyState
@@ -258,7 +301,7 @@ export default function AdminPayoutsPage() {
                         <Typography variant="caption" color="textSecondary">
                           {b.vendorAccount?.email || b.vendorAccountId} · Amount:{' '}
                           <strong className="text-primary tabular-nums">
-                            {formatCurrency(minorToMajorSafe(b.totalAmountMinor), b.currency || 'INR')}
+                            {formatMinorCurrency(b.totalAmountMinor, b.currency || 'INR')}
                           </strong>{' '}
                           · {formatDate(b.processedAt || b.createdAt)}
                         </Typography>
@@ -307,6 +350,29 @@ export default function AdminPayoutsPage() {
                   </Card>
                 );
               })}
+              {batchesPagination && batchesPagination.totalPages > 1 ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={batchesPage <= 1}
+                    onClick={() => setBatchesPage((p) => Math.max(1, p - 1))}
+                  >
+                    Previous
+                  </Button>
+                  <Typography variant="caption" color="textSecondary">
+                    Page {batchesPagination.page} of {batchesPagination.totalPages} · {batchesPagination.total} total
+                  </Typography>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={batchesPage >= batchesPagination.totalPages}
+                    onClick={() => setBatchesPage((p) => p + 1)}
+                  >
+                    Next
+                  </Button>
+                </div>
+              ) : null}
             </div>
           )}
         </div>

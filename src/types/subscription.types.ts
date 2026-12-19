@@ -107,4 +107,5 @@ export interface IPlanInput {
   isDefault?: boolean;
   isPublic?: boolean;
   auditReason?: string;
+  expectedUpdatedAt?: string;
 }

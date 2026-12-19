@@ -24,7 +24,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
             gcTime: 10 * 60_000,
             refetchOnWindowFocus: false,
             refetchOnReconnect: true,
-            retry: 2,
+            retry: false,
             retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 8000),
           },
           mutations: {

@@ -189,8 +189,30 @@ async function refreshBffSession(): Promise<boolean> {
   return refreshPromise;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(
+      signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError'),
+    );
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(
+        signal?.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError'),
+      );
+    };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function computeRetryDelayMs(attempt: number): number {
+  const base = 50 * 2 ** (attempt - 1);
+  return Math.round(base + Math.random() * Math.max(20, base * 0.5));
 }
 
 function isRetryableMethod(method: string, headers: Headers): boolean {
@@ -401,9 +423,12 @@ export async function fetchClient<T>(
           cache: 'no-store',
         });
       } catch (error) {
+        if (requestOptions.signal?.aborted) {
+          throw error;
+        }
         if (canRetryTransient && attempt < MAX_TRANSIENT_RETRIES) {
           attempt += 1;
-          await sleep(50 * 2 ** (attempt - 1));
+          await sleep(computeRetryDelayMs(attempt), requestOptions.signal);
           continue;
         }
         throw new APIError(
@@ -437,11 +462,12 @@ export async function fetchClient<T>(
 
       if (
         canRetryTransient &&
+        !requestOptions.signal?.aborted &&
         RETRYABLE_STATUS_CODES.has(response.status) &&
         attempt < MAX_TRANSIENT_RETRIES
       ) {
         attempt += 1;
-        await sleep(50 * 2 ** (attempt - 1));
+        await sleep(computeRetryDelayMs(attempt), requestOptions.signal);
         continue;
       }
 

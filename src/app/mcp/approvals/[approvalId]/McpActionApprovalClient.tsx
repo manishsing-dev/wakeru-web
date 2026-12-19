@@ -104,11 +104,29 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
 
   const title = record ? ACTION_TITLES[record.action] || `Approve ${record.action}` : 'Confirm AI Action';
   const preview = record?.preview || {};
+  const previewTrip =
+    preview.trip && typeof preview.trip === 'object'
+      ? (preview.trip as Record<string, unknown>)
+      : null;
   const previewStops = Array.isArray(preview.stops)
     ? (preview.stops as Array<Record<string, unknown>>)
     : preview.stop
       ? [preview.stop as Record<string, unknown>]
       : [];
+  const previewActivities = Array.isArray(preview.activities)
+    ? (preview.activities as Array<Record<string, unknown>>)
+    : Array.isArray(preview.items)
+      ? (preview.items as Array<Record<string, unknown>>)
+      : preview.activity && typeof preview.activity === 'object'
+        ? [
+            {
+              dayNumber: preview.dayNumber,
+              date: preview.date,
+              destination: preview.destination,
+              ...(preview.activity as Record<string, unknown>),
+            },
+          ]
+        : [];
   const previewRecipients = Array.isArray(preview.eligibleRecipients)
     ? (preview.eligibleRecipients as Array<Record<string, unknown>>)
     : [];
@@ -211,6 +229,45 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
               </p>
             </div>
 
+            {previewTrip ? (
+              <div className="space-y-2">
+                <Typography variant="caption" weight="bold" color="textPrimary">
+                  Trip Details
+                </Typography>
+                <div
+                  className="rounded-xl border px-3.5 py-2.5 text-xs space-y-1"
+                  style={{
+                    borderColor: 'var(--token-semantic-colors-border-default)',
+                    backgroundColor: 'var(--token-semantic-colors-surface-raised)',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className="text-sm">{String(previewTrip.title || 'Trip')}</strong>
+                    <span className="font-mono">
+                      {String(previewTrip.baseCurrency || 'INR')}
+                      {previewTrip.totalBudget !== undefined && previewTrip.totalBudget !== null
+                        ? ` · Budget ${String(previewTrip.totalBudget)}`
+                        : ''}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 opacity-80">
+                    {previewTrip.startDate || previewTrip.endDate ? (
+                      <span>
+                        Dates: {previewTrip.startDate ? String(previewTrip.startDate).slice(0, 10) : '—'} to{' '}
+                        {previewTrip.endDate ? String(previewTrip.endDate).slice(0, 10) : '—'}
+                      </span>
+                    ) : null}
+                    {previewTrip.defaultSplitMethod ? (
+                      <span>Default split: {String(previewTrip.defaultSplitMethod)}</span>
+                    ) : null}
+                  </div>
+                  {previewTrip.description ? (
+                    <p className="opacity-80">{String(previewTrip.description)}</p>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
             {previewStops.length > 0 ? (
               <div className="space-y-2">
                 <Typography variant="caption" weight="bold" color="textPrimary">
@@ -226,8 +283,11 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
                         backgroundColor: 'var(--token-semantic-colors-surface-raised)',
                       }}
                     >
-                      <strong>{String(stop.name || 'Stop')}</strong> —{' '}
-                      {String(stop.countryName || stop.country || 'Unspecified')}{' '}
+                      <strong>
+                        {stop.emoji ? `${String(stop.emoji)} ` : ''}
+                        {String(stop.name || 'Stop')}
+                      </strong>{' '}
+                      — {String(stop.countryName || stop.country || 'Unspecified')}{' '}
                       {stop.country ? <code>({String(stop.country)})</code> : null} ·{' '}
                       {String(stop.currency || 'INR')}
                       {stop.currentExchangeRate !== undefined && stop.currentExchangeRate !== null
@@ -242,11 +302,65 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
                           {stop.endDate ? String(stop.endDate).slice(0, 10) : '—'}
                         </span>
                       ) : null}
+                      {stop.location && typeof stop.location === 'object' ? (
+                        <span className="block opacity-80">
+                          Location:{' '}
+                          {String(
+                            (stop.location as Record<string, unknown>).formattedAddress ||
+                              (stop.location as Record<string, unknown>).address ||
+                              (stop.location as Record<string, unknown>).name ||
+                              ((stop.location as Record<string, unknown>).lat !== undefined &&
+                              (stop.location as Record<string, unknown>).lng !== undefined
+                                ? `${String((stop.location as Record<string, unknown>).lat)}, ${String((stop.location as Record<string, unknown>).lng)}`
+                                : JSON.stringify(stop.location)),
+                          )}
+                        </span>
+                      ) : null}
                       {stop.notes ? (
                         <span className="block opacity-80">Notes: {String(stop.notes)}</span>
                       ) : null}
                     </li>
                   ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {previewActivities.length > 0 ? (
+              <div className="space-y-2">
+                <Typography variant="caption" weight="bold" color="textPrimary">
+                  Itinerary Activities ({previewActivities.length})
+                </Typography>
+                <ul className="space-y-1.5">
+                  {previewActivities.map((item, idx) => {
+                    const nested =
+                      item.activity && typeof item.activity === 'object'
+                        ? (item.activity as Record<string, unknown>)
+                        : item;
+                    const titleText = String(nested.activity || item.title || 'Activity');
+                    return (
+                      <li
+                        key={`${titleText}-${idx}`}
+                        className="rounded-xl border px-3 py-2 text-xs"
+                        style={{
+                          borderColor: 'var(--token-semantic-colors-border-default)',
+                          backgroundColor: 'var(--token-semantic-colors-surface-raised)',
+                        }}
+                      >
+                        <strong>{titleText}</strong>
+                        {nested.category ? ` · ${String(nested.category)}` : ''}
+                        {item.dayNumber ? ` · Day ${String(item.dayNumber)}` : ''}
+                        {item.date ? ` (${String(item.date).slice(0, 10)})` : ''}
+                        {nested.time ? ` · ${String(nested.time)}` : ''}
+                        {item.destination ? ` · ${String(item.destination)}` : ''}
+                        {nested.location ? (
+                          <span className="block opacity-80">Location: {String(nested.location)}</span>
+                        ) : null}
+                        {nested.notes ? (
+                          <span className="block opacity-80">Notes: {String(nested.notes)}</span>
+                        ) : null}
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             ) : null}
@@ -274,7 +388,18 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
                     {preview.stopName ? <span>Stop: {String(preview.stopName)}</span> : null}
                     <span>Split: {String(previewExpense.splitMethod || 'equal')}</span>
                     {previewExpense.category ? <span>Category: {String(previewExpense.category)}</span> : null}
+                    {previewExpense.amountBase !== undefined && previewExpense.baseCurrency ? (
+                      <span>
+                        Base: {String(previewExpense.baseCurrency)} {String(previewExpense.amountBase)}
+                      </span>
+                    ) : null}
+                    {previewExpense.date ? (
+                      <span>Date: {String(previewExpense.date).slice(0, 10)}</span>
+                    ) : null}
                   </div>
+                  {previewExpense.notes ? (
+                    <p className="opacity-80">Notes: {String(previewExpense.notes)}</p>
+                  ) : null}
                   {previewExpenseSplits.length > 0 ? (
                     <ul className="space-y-1 border-t pt-2" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
                       {previewExpenseSplits.map((split, idx) => (

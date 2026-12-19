@@ -123,21 +123,34 @@ export default function VendorsPage() {
     () => [
       {
         label: 'Vendor Partners',
-        value: overview?.totalVendors ?? (pagination?.total ?? vendors.length),
+        value: overviewQuery.isError && vendorsQuery.isError
+          ? '—'
+          : (overview?.totalVendors ?? (vendorsQuery.isError ? '—' : (pagination?.total ?? (vendorsQuery.isLoading ? '…' : vendors.length)))),
         tone: 'accent',
       },
       {
         label: 'Active Listings',
-        value: overview?.activeBusinesses ?? 0,
-        tone: 'success',
+        value: overviewQuery.isError ? '—' : overview ? overview.activeBusinesses ?? 0 : '…',
+        tone: overviewQuery.isError ? 'neutral' : 'success',
       },
       {
         label: 'Pending KYC',
-        value: overview?.pendingBusinesses ?? 0,
-        tone: (overview?.pendingBusinesses ?? 0) > 0 ? 'warning' : 'neutral',
+        value: overviewQuery.isError ? '—' : overview ? overview.pendingBusinesses ?? 0 : '…',
+        tone: overviewQuery.isError
+          ? 'neutral'
+          : (overview?.pendingBusinesses ?? 0) > 0
+            ? 'warning'
+            : 'neutral',
       },
     ],
-    [overview, pagination?.total, vendors.length],
+    [
+      overviewQuery.isError,
+      vendorsQuery.isError,
+      vendorsQuery.isLoading,
+      overview,
+      pagination?.total,
+      vendors.length,
+    ],
   );
 
   const columns = useMemo<ResponsiveColumn<VendorProfile>[]>(
@@ -296,6 +309,13 @@ export default function VendorsPage() {
         getRowKey={(v) => v.id}
         columns={columns}
         isLoading={vendorsQuery.isLoading}
+        error={
+          vendorsQuery.isError
+            ? vendorsQuery.error instanceof Error && vendorsQuery.error.message
+              ? vendorsQuery.error.message
+              : 'Failed to load vendor accounts. Please retry.'
+            : null
+        }
         onRetry={() => void vendorsQuery.refetch()}
         tableAriaLabel="Registered vendor partners"
         emptyState={{

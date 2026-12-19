@@ -6,6 +6,7 @@ import { localAdminApi } from '@/api/admin';
 import { BusinessDetailDrawer } from '@/features/vendor/BusinessDetailDrawer';
 import { useDebouncedValue } from '@/hooks/useDebounce';
 import { useAdminOverview } from '@/hooks/useLocal';
+import { formatMinorCurrency } from '@/lib/formatters';
 import type { BookingRequest } from '@/types/local.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
@@ -58,17 +59,7 @@ function formatShortDate(value?: string | null): string {
 }
 
 function formatPrice(booking: BookingRequest): string {
-  const minor = Number(booking.priceSnapshotMinor || 0);
-  const currency = booking.currency || 'INR';
-  try {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency,
-      maximumFractionDigits: 2,
-    }).format(minor / 100);
-  } catch {
-    return `${currency} ${(minor / 100).toLocaleString('en-IN')}`;
-  }
+  return formatMinorCurrency(booking.priceSnapshotMinor ?? 0, booking.currency || 'INR');
 }
 
 export default function AdminBookingsPage() {
@@ -114,16 +105,31 @@ export default function AdminBookingsPage() {
     () => [
       {
         label: 'Queue Total',
-        value: pagination?.total ?? bookings.length,
+        value: bookingsQuery.isError ? '—' : (pagination?.total ?? (bookingsQuery.isLoading ? '…' : bookings.length)),
         tone: 'neutral',
       },
       {
         label: 'Pending Review',
-        value: overview?.pendingBookings ?? 0,
-        tone: (overview?.pendingBookings ?? 0) > 0 ? 'warning' : 'success',
+        value: overviewQuery.isError
+          ? '—'
+          : overview
+            ? overview.pendingBookings ?? 0
+            : '…',
+        tone: overviewQuery.isError
+          ? 'neutral'
+          : (overview?.pendingBookings ?? 0) > 0
+            ? 'warning'
+            : 'success',
       },
     ],
-    [pagination?.total, bookings.length, overview?.pendingBookings],
+    [
+      bookingsQuery.isError,
+      bookingsQuery.isLoading,
+      pagination?.total,
+      bookings.length,
+      overviewQuery.isError,
+      overview,
+    ],
   );
 
   const columns = useMemo<ResponsiveColumn<BookingRequest>[]>(
@@ -258,6 +264,13 @@ export default function AdminBookingsPage() {
         columns={columns}
         onRowClick={(booking) => setSelectedId(booking.id)}
         isLoading={bookingsQuery.isLoading}
+        error={
+          bookingsQuery.isError
+            ? bookingsQuery.error instanceof Error && bookingsQuery.error.message
+              ? bookingsQuery.error.message
+              : 'Failed to load booking inquiries. Please retry.'
+            : null
+        }
         onRetry={() => void bookingsQuery.refetch()}
         tableAriaLabel="Admin booking inquiries"
         emptyState={{

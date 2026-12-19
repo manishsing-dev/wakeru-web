@@ -5,7 +5,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { localAdminApi } from '@/api/admin';
 import { BusinessDetailDrawer } from '@/features/vendor/BusinessDetailDrawer';
 import { useDebouncedValue } from '@/hooks/useDebounce';
-import { formatCurrency, formatDate } from '@/lib/formatters';
+import { formatDate, formatMinorCurrency } from '@/lib/formatters';
 import type { Reservation } from '@/types/local.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
@@ -105,7 +105,7 @@ export default function AdminReservationsPage() {
           return (
             <span className="font-semibold tabular-nums text-xs">
               {typeof minor === 'number'
-                ? formatCurrency(minor / 100, reservation.currency || 'INR')
+                ? formatMinorCurrency(minor, reservation.currency || 'INR')
                 : '—'}
             </span>
           );
@@ -205,6 +205,13 @@ export default function AdminReservationsPage() {
         columns={columns}
         onRowClick={(r) => setSelectedId(r.id)}
         isLoading={reservationsQuery.isLoading}
+        error={
+          reservationsQuery.isError
+            ? reservationsQuery.error instanceof Error && reservationsQuery.error.message
+              ? reservationsQuery.error.message
+              : 'Failed to load reservations. Please retry.'
+            : null
+        }
         onRetry={() => void reservationsQuery.refetch()}
         tableAriaLabel="Confirmed platform reservations"
         emptyState={{
@@ -230,7 +237,7 @@ export default function AdminReservationsPage() {
             subtitle: `#${reservation.id.slice(-8)}${reservation.serviceName ? ` · ${reservation.serviceName}` : ''}`,
             meta:
               typeof minor === 'number'
-                ? formatCurrency(minor / 100, reservation.currency || 'INR')
+                ? formatMinorCurrency(minor, reservation.currency || 'INR')
                 : 'Confirmed',
             status: (
               <Badge
@@ -266,8 +273,8 @@ export default function AdminReservationsPage() {
                 [
                   'Value',
                   typeof getReservationAmountMinor(selectedReservation) === 'number'
-                    ? formatCurrency(
-                        (getReservationAmountMinor(selectedReservation) ?? 0) / 100,
+                    ? formatMinorCurrency(
+                        getReservationAmountMinor(selectedReservation) ?? 0,
                         selectedReservation.currency || 'INR',
                       )
                     : '—',

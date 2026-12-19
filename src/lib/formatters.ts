@@ -1,5 +1,5 @@
 import { ExpenseCategory } from '../types/expense.types';
-import { getCurrencyConfig } from './money';
+import { getCurrencyConfig, minorUnitsToMajor } from './money';
 import { useRegionStore } from '@/stores/region.store';
 
 export interface FormatDateOptions {
@@ -53,6 +53,33 @@ export function formatCurrency(
   } catch {
     return `${cfg.symbol} ${safeAmount.toFixed(cfg.decimals)}`;
   }
+}
+
+export function minorToMajor(
+  minorAmount?: string | number | bigint | null,
+  currency?: string,
+): number {
+  const resolvedCurrency = (
+    currency ||
+    useRegionStore.getState().currency ||
+    'INR'
+  ).toUpperCase();
+  return minorUnitsToMajor(minorAmount, resolvedCurrency);
+}
+
+export function formatMinorCurrency(
+  minorAmount?: string | number | bigint | null,
+  currency?: string,
+  localeOverride?: string,
+): string {
+  const resolvedCurrency = (
+    currency ||
+    useRegionStore.getState().currency ||
+    'INR'
+  ).toUpperCase();
+  const cfg = getCurrencyConfig(resolvedCurrency);
+  const major = minorToMajor(minorAmount, resolvedCurrency);
+  return formatCurrency(major, cfg.code, localeOverride);
 }
 
 export function formatCompactCurrency(

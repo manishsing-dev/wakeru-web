@@ -52,12 +52,33 @@ export const CURRENCY_CONFIGS: Record<string, CurrencyConfig> = {
   KWD: { code: 'KWD', symbol: 'KD', decimals: 3, minorUnitName: 'fils' },
 };
 
+const CURRENCY_DECIMALS_FALLBACK_CACHE = new Map<string, number>();
+
+function resolveIsoCurrencyDecimals(currencyCode: string): number {
+  const cached = CURRENCY_DECIMALS_FALLBACK_CACHE.get(currencyCode);
+  if (cached !== undefined) return cached;
+  let decimals = 2;
+  try {
+    const resolved = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: currencyCode,
+    }).resolvedOptions().maximumFractionDigits;
+    if (typeof resolved === 'number' && Number.isInteger(resolved) && resolved >= 0 && resolved <= 4) {
+      decimals = resolved;
+    }
+  } catch {
+    decimals = 2;
+  }
+  CURRENCY_DECIMALS_FALLBACK_CACHE.set(currencyCode, decimals);
+  return decimals;
+}
+
 export function getCurrencyConfig(currency: CurrencyCode = 'INR'): CurrencyConfig {
   const upper = (currency || 'INR').toUpperCase();
   return CURRENCY_CONFIGS[upper] || {
     code: upper,
     symbol: upper,
-    decimals: 2,
+    decimals: resolveIsoCurrencyDecimals(upper),
     minorUnitName: 'units',
   };
 }
@@ -97,6 +118,34 @@ export function toMajorUnits(
 ): number {
   const { decimals } = getCurrencyConfig(currency);
   return decimals === 0 ? minorAmount : minorAmount / 10 ** decimals;
+}
+
+export function minorUnitsToMajor(
+  minorAmount?: string | number | bigint | null,
+  currency: CurrencyCode = 'INR',
+): number {
+  if (minorAmount === undefined || minorAmount === null || minorAmount === '') return 0;
+  const { decimals } = getCurrencyConfig(currency);
+  const divisor = 10 ** decimals;
+
+  if (typeof minorAmount === 'bigint') {
+    if (decimals === 0) return Number(minorAmount);
+    const factor = BigInt(divisor);
+    const neg = minorAmount < BigInt(0);
+    const abs = neg ? -minorAmount : minorAmount;
+    const whole = abs / factor;
+    const frac = abs % factor;
+    const str = `${neg ? '-' : ''}${whole.toString()}.${frac.toString().padStart(decimals, '0')}`;
+    return Number(str);
+  }
+
+  const raw = String(minorAmount).trim();
+  if (/^-?\d+$/.test(raw)) {
+    return minorUnitsToMajor(BigInt(raw), currency);
+  }
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return 0;
+  return decimals === 0 ? num : num / divisor;
 }
 
 type ParsedDecimal = { coeff: bigint; scale: number };

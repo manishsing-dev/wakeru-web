@@ -2944,6 +2944,18 @@ export function useAdminPayoutAccounts(
   });
 }
 
+export function useAdminPayoutAccountsPaged(
+  filters?: { kycStatus?: string; search?: string; page?: number; limit?: number },
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: queryKeys.local.adminPayoutAccounts({ ...filters, _paged: 1 } as typeof filters),
+    queryFn: ({ signal }) => localAdminApi.getPayoutAccounts({ ...filters, signal }),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
 export function useReviewAdminPayoutKyc() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -2970,6 +2982,18 @@ export function useAdminPayoutBatches(
       const res = await localAdminApi.getPayoutBatches({ ...filters, signal });
       return res.data ?? [];
     },
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useAdminPayoutBatchesPaged(
+  filters?: { status?: string; vendorAccountId?: string; page?: number; limit?: number },
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: queryKeys.local.adminPayoutBatches({ ...filters, _paged: 1 } as typeof filters),
+    queryFn: ({ signal }) => localAdminApi.getPayoutBatches({ ...filters, signal }),
     placeholderData: keepPreviousData,
     enabled,
   });
@@ -3011,6 +3035,18 @@ export function useAdminSupportTickets(
       const res = await localAdminApi.listSupportTickets({ ...filters, signal });
       return res.data ?? [];
     },
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useAdminSupportTicketsPaged(
+  filters?: { status?: string; priority?: string; category?: string; search?: string; page?: number; limit?: number },
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: queryKeys.local.adminSupportTickets({ ...filters, _paged: 1 } as typeof filters),
+    queryFn: ({ signal }) => localAdminApi.listSupportTickets({ ...filters, signal }),
     placeholderData: keepPreviousData,
     enabled,
   });

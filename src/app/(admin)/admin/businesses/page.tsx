@@ -20,7 +20,7 @@ import {
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type { AdminServiceQueueItem, Business, BusinessMedia, VendorProfile } from '@/types/local.types';
-import { formatCurrency } from '@/lib/formatters';
+import { formatMinorCurrency } from '@/lib/formatters';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -32,7 +32,7 @@ import {
   ResponsiveDataView,
   type ResponsiveColumn,
 } from '@/design-system/components/CompactShellPrimitives';
-import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
@@ -153,32 +153,61 @@ export default function AdminBusinessesPage() {
     () => [
       {
         label: 'Businesses',
-        value: overview?.totalBusinesses ?? (bizPagination?.total ?? businesses.length),
-        hint: `${overview?.verifiedBusinesses ?? 0} verified`,
+        value: overviewQuery.isError && businessesQuery.isError
+          ? '—'
+          : (overview?.totalBusinesses ?? (businessesQuery.isError ? '—' : (bizPagination?.total ?? businesses.length))),
+        hint: overviewQuery.isError ? 'Overview unavailable' : `${overview?.verifiedBusinesses ?? 0} verified`,
         tone: 'neutral',
       },
       {
         label: 'Pending KYC',
-        value: overview?.pendingBusinesses ?? 0,
-        tone: (overview?.pendingBusinesses ?? 0) > 0 ? 'warning' : 'success',
+        value: overviewQuery.isError ? '—' : overview ? overview.pendingBusinesses ?? 0 : '…',
+        tone: overviewQuery.isError
+          ? 'neutral'
+          : (overview?.pendingBusinesses ?? 0) > 0
+            ? 'warning'
+            : 'success',
       },
       {
         label: 'Media Queue',
-        value: overview?.pendingMedia ?? mediaQueue.length,
-        tone: (overview?.pendingMedia ?? 0) > 0 ? 'warning' : 'neutral',
+        value: overviewQuery.isError && mediaQuery.isError
+          ? '—'
+          : (overview?.pendingMedia ?? (mediaQuery.isError ? '—' : mediaQueue.length)),
+        tone: overviewQuery.isError
+          ? 'neutral'
+          : (overview?.pendingMedia ?? 0) > 0
+            ? 'warning'
+            : 'neutral',
       },
       {
         label: 'Service Queue',
-        value: overview?.pendingServices ?? 0,
-        tone: (overview?.pendingServices ?? 0) > 0 ? 'warning' : 'neutral',
+        value: overviewQuery.isError ? '—' : overview ? overview.pendingServices ?? 0 : '…',
+        tone: overviewQuery.isError
+          ? 'neutral'
+          : (overview?.pendingServices ?? 0) > 0
+            ? 'warning'
+            : 'neutral',
       },
       {
         label: 'Vendors',
-        value: overview?.totalVendors ?? (vendorPagination?.total ?? vendors.length),
+        value: overviewQuery.isError && vendorsQuery.isError
+          ? '—'
+          : (overview?.totalVendors ?? (vendorsQuery.isError ? '—' : (vendorPagination?.total ?? vendors.length))),
         tone: 'accent',
       },
     ],
-    [overview, bizPagination?.total, businesses.length, mediaQueue.length, vendorPagination?.total, vendors.length],
+    [
+      overviewQuery.isError,
+      businessesQuery.isError,
+      mediaQuery.isError,
+      vendorsQuery.isError,
+      overview,
+      bizPagination?.total,
+      businesses.length,
+      mediaQueue.length,
+      vendorPagination?.total,
+      vendors.length,
+    ],
   );
 
   const handleRefresh = () => {
@@ -491,6 +520,16 @@ export default function AdminBusinessesPage() {
           />
           {servicesQueueQuery.isLoading ? (
             <Skeleton height={160} />
+          ) : servicesQueueQuery.isError ? (
+            <RetryErrorState
+              title="Could not load service review queue"
+              message={
+                servicesQueueQuery.error instanceof Error && servicesQueueQuery.error.message
+                  ? servicesQueueQuery.error.message
+                  : 'Failed to load services. Please retry.'
+              }
+              onRetry={() => void servicesQueueQuery.refetch()}
+            />
           ) : servicesQueue.length === 0 ? (
             <Card variant="outlined" padding="md">
               <EmptyState
@@ -527,7 +566,7 @@ export default function AdminBusinessesPage() {
                       <Typography variant="caption" color="textSecondary">
                         {svc.business?.businessName || svc.businessId} ({svc.business?.city || '—'}) ·{' '}
                         {svc.serviceType || 'other'} ·{' '}
-                        {formatCurrency((svc.basePriceMinor ?? 0) / 100, svc.currency || 'INR')}{' '}
+                        {formatMinorCurrency(svc.basePriceMinor ?? 0, svc.currency || 'INR')}{' '}
                         {svc.priceUnit || ''}
                       </Typography>
                       {svc.rejectionReason ? (
@@ -604,6 +643,13 @@ export default function AdminBusinessesPage() {
             getRowKey={(b) => b.id}
             columns={bizColumns}
             isLoading={businessesQuery.isLoading}
+            error={
+              businessesQuery.isError
+                ? businessesQuery.error instanceof Error && businessesQuery.error.message
+                  ? businessesQuery.error.message
+                  : 'Failed to load businesses. Please retry.'
+                : null
+            }
             onRetry={() => void businessesQuery.refetch()}
             tableAriaLabel="Businesses verification queue"
             emptyState={{
@@ -673,6 +719,16 @@ export default function AdminBusinessesPage() {
       {activeTab === 'MEDIA' ? (
         mediaQuery.isLoading && mediaQueue.length === 0 ? (
           <Skeleton height={180} />
+        ) : mediaQuery.isError ? (
+          <RetryErrorState
+            title="Could not load media moderation queue"
+            message={
+              mediaQuery.error instanceof Error && mediaQuery.error.message
+                ? mediaQuery.error.message
+                : 'Failed to load media items. Please retry.'
+            }
+            onRetry={() => void mediaQuery.refetch()}
+          />
         ) : mediaQueue.length === 0 ? (
           <Card variant="outlined" padding="md">
             <EmptyState
@@ -761,6 +817,13 @@ export default function AdminBusinessesPage() {
             getRowKey={(v) => v.id}
             columns={vendorColumns}
             isLoading={vendorsQuery.isLoading}
+            error={
+              vendorsQuery.isError
+                ? vendorsQuery.error instanceof Error && vendorsQuery.error.message
+                  ? vendorsQuery.error.message
+                  : 'Failed to load vendors. Please retry.'
+                : null
+            }
             onRetry={() => void vendorsQuery.refetch()}
             tableAriaLabel="Vendor accounts table"
             emptyState={{

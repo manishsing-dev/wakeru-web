@@ -4449,7 +4449,7 @@
   --token-semantic-motion-duration-normal: var(--token-primitive-duration-normal);
 }
 
-[data-shell="admin-command-center"] {
+:root:not([data-theme="dark"], [data-theme="midnight"], [data-theme="obsidian"], [data-theme="emerald"], [data-theme="amethyst"]) [data-shell="admin-command-center"] {
   color-scheme: light;
   --token-semantic-typography-body-family: var(--token-primitive-font-family-sans);
   --token-semantic-typography-display-family: var(--token-primitive-font-family-sans);

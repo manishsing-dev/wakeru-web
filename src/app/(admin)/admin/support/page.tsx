@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import {
   useAdminReplySupportTicket,
   useAdminSupportTicketDetail,
-  useAdminSupportTickets,
+  useAdminSupportTicketsPaged,
   useAdminUpdateSupportTicketStatus,
 } from '@/hooks/useLocal';
 import { formatDate } from '@/lib/formatters';
@@ -17,7 +17,7 @@ import {
   FilterBar,
   PageHeader,
 } from '@/design-system/components/CompactShellPrimitives';
-import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
@@ -27,16 +27,36 @@ type AdminTicketFilter = 'open' | 'in_progress' | 'awaiting_user' | 'resolved' |
 export default function AdminSupportPage() {
   const [statusFilter, setStatusFilter] = useState<AdminTicketFilter>('open');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [replyBody, setReplyBody] = useState('');
-  const [isInternal, setIsInternal] = useState(false);
+  const [draftsByTicket, setDraftsByTicket] = useState<Record<string, { body: string; isInternal: boolean }>>({});
   const [resolutionNote, setResolutionNote] = useState('');
 
-  const ticketsQuery = useAdminSupportTickets({
+  const currentDraft = selectedId
+    ? (draftsByTicket[selectedId] ?? { body: '', isInternal: false })
+    : { body: '', isInternal: false };
+  const replyBody = currentDraft.body;
+  const isInternal = currentDraft.isInternal;
+
+  const updateCurrentDraft = (patch: Partial<{ body: string; isInternal: boolean }>) => {
+    if (!selectedId) return;
+    setDraftsByTicket((prev) => ({
+      ...prev,
+      [selectedId]: {
+        body: patch.body ?? prev[selectedId]?.body ?? '',
+        isInternal: patch.isInternal ?? prev[selectedId]?.isInternal ?? false,
+      },
+    }));
+  };
+
+  const ticketsQuery = useAdminSupportTicketsPaged({
     status: statusFilter,
     search: search.trim() || undefined,
+    page,
+    limit: 20,
   });
-  const tickets = ticketsQuery.data ?? [];
+  const tickets = ticketsQuery.data?.data ?? [];
+  const pagination = ticketsQuery.data?.pagination;
 
   const detailQuery = useAdminSupportTicketDetail(selectedId || undefined);
   const activeTicket = detailQuery.data;
@@ -53,8 +73,17 @@ export default function AdminSupportPage() {
         body: replyBody.trim(),
         isInternal,
       });
-      setReplyBody('');
-      showToast.success('Message Posted', isInternal ? 'Saved internal note.' : 'Reply emailed to reporter.');
+      setDraftsByTicket((prev) => {
+        const next = { ...prev };
+        delete next[selectedId];
+        return next;
+      });
+      showToast.success(
+        'Message Posted',
+        isInternal
+          ? 'Saved internal ops note.'
+          : 'Reply saved to ticket. External email delivery is not confirmed synchronously.',
+      );
     } catch (err) {
       showToast.fromError(err, 'Reply Failed');
     }
@@ -91,7 +120,10 @@ export default function AdminSupportPage() {
 
       <FilterBar
         searchValue={search}
-        onSearchChange={setSearch}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setPage(1);
+        }}
         searchPlaceholder="Search ticket number, subject, or email..."
       >
         <ChipFilterStrip<AdminTicketFilter>
@@ -105,12 +137,25 @@ export default function AdminSupportPage() {
             { key: 'ALL', label: 'All' },
           ]}
           activeKey={statusFilter}
-          onChange={setStatusFilter}
+          onChange={(next) => {
+            setStatusFilter(next);
+            setPage(1);
+          }}
         />
       </FilterBar>
 
       {ticketsQuery.isLoading ? (
         <Skeleton height={180} />
+      ) : ticketsQuery.isError ? (
+        <RetryErrorState
+          title="Could not load support tickets"
+          message={
+            ticketsQuery.error instanceof Error && ticketsQuery.error.message
+              ? ticketsQuery.error.message
+              : 'Failed to load support tickets. Please retry.'
+          }
+          onRetry={() => void ticketsQuery.refetch()}
+        />
       ) : tickets.length === 0 ? (
         <Card variant="outlined" padding="md">
           <EmptyState
@@ -165,6 +210,29 @@ export default function AdminSupportPage() {
               </div>
             </Card>
           ))}
+          {pagination && pagination.totalPages > 1 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </Button>
+              <Typography variant="caption" color="textSecondary">
+                Page {pagination.page} of {pagination.totalPages} · {pagination.total} total
+              </Typography>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={page >= pagination.totalPages}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Next
+              </Button>
+            </div>
+          ) : null}
         </div>
       )}
 
@@ -174,8 +242,26 @@ export default function AdminSupportPage() {
         title={activeTicket ? `${activeTicket.ticketNumber} · ${activeTicket.subject}` : 'Ticket Details'}
         size="lg"
       >
-        {detailQuery.isLoading || !activeTicket ? (
+        {detailQuery.isLoading ? (
           <Skeleton height={180} />
+        ) : detailQuery.isError ? (
+          <RetryErrorState
+            title="Could not load ticket details"
+            message={
+              detailQuery.error instanceof Error && detailQuery.error.message
+                ? detailQuery.error.message
+                : 'Failed to load this support ticket. Please retry.'
+            }
+            onRetry={() => void detailQuery.refetch()}
+          />
+        ) : !activeTicket ? (
+          <EmptyState
+            compact
+            contained={false}
+            icon="help-circle"
+            title="Ticket Not Found"
+            description="The selected support ticket is no longer available."
+          />
         ) : (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3 border-default">
@@ -230,7 +316,7 @@ export default function AdminSupportPage() {
               <textarea
                 rows={3}
                 value={replyBody}
-                onChange={(e) => setReplyBody(e.target.value)}
+                onChange={(e) => updateCurrentDraft({ body: e.target.value })}
                 placeholder="Write a response or internal ops note..."
                 className="w-full rounded-md border border-default bg-surface px-3 py-2 text-sm text-primary"
               />
@@ -239,7 +325,7 @@ export default function AdminSupportPage() {
                   <input
                     type="checkbox"
                     checked={isInternal}
-                    onChange={(e) => setIsInternal(e.target.checked)}
+                    onChange={(e) => updateCurrentDraft({ isInternal: e.target.checked })}
                   />
                   Internal ops note (hidden from partner)
                 </label>

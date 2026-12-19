@@ -4,7 +4,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { localAdminApi } from '@/api/admin';
 import { useDebouncedValue } from '@/hooks/useDebounce';
-import { formatCurrency } from '@/lib/formatters';
+import { formatMinorCurrency } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 import type { Campaign } from '@/types/local.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -94,7 +94,7 @@ export default function AdminCampaignsPage() {
         renderCell: (campaign) => (
           <span className="font-semibold tabular-nums text-xs">
             {typeof campaign.dailyBudgetMinor === 'number'
-              ? `${formatCurrency(campaign.dailyBudgetMinor / 100, 'INR')} / day`
+              ? `${formatMinorCurrency(campaign.dailyBudgetMinor, campaign.currency || 'INR')} / day`
               : '—'}
           </span>
         ),
@@ -194,6 +194,13 @@ export default function AdminCampaignsPage() {
         getRowKey={(c) => c.id}
         columns={columns}
         isLoading={campaignsQuery.isLoading}
+        error={
+          campaignsQuery.isError
+            ? campaignsQuery.error instanceof Error && campaignsQuery.error.message
+              ? campaignsQuery.error.message
+              : 'Failed to load ad campaigns. Please retry.'
+            : null
+        }
         onRetry={() => void campaignsQuery.refetch()}
         tableAriaLabel="Ad campaigns queue"
         emptyState={{
@@ -218,7 +225,7 @@ export default function AdminCampaignsPage() {
             subtitle: campaign.businessId ? `Venue ${campaign.businessId.slice(-8)}` : campaign.id,
             meta:
               typeof campaign.dailyBudgetMinor === 'number'
-                ? `${formatCurrency(campaign.dailyBudgetMinor / 100, 'INR')} / day`
+                ? `${formatMinorCurrency(campaign.dailyBudgetMinor, campaign.currency || 'INR')} / day`
                 : undefined,
             status: (
               <Badge variant={b.variant} size="sm">

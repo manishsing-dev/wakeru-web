@@ -223,6 +223,13 @@ export default function ReviewReportsPage() {
         getRowKey={(r) => r.id}
         columns={columns}
         isLoading={reportsQuery.isLoading}
+        error={
+          reportsQuery.isError
+            ? reportsQuery.error instanceof Error && reportsQuery.error.message
+              ? reportsQuery.error.message
+              : 'Failed to load review reports. Please retry.'
+            : null
+        }
         onRetry={() => void reportsQuery.refetch()}
         tableAriaLabel="Reported reviews moderation queue"
         emptyState={{

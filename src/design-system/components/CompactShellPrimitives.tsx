@@ -92,14 +92,14 @@ export function PageHeader({
           </p>
         ) : null}
         <h1
-          className="compact-title truncate font-bold"
+          className="compact-title break-words font-bold leading-tight"
           style={{ color: 'var(--token-semantic-colors-text-primary)' }}
         >
           {title}
         </h1>
         {subtitle ? (
           <p
-            className="truncate"
+            className="break-words leading-snug"
             style={{
               fontSize: 'var(--token-semantic-typography-caption-size)',
               color: 'var(--token-semantic-colors-text-secondary)',
