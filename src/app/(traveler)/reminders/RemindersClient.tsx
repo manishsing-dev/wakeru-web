@@ -17,6 +17,7 @@ import {
 } from '@/hooks/useReminders';
 import { useMyTrips } from '@/hooks/useTrips';
 import { formatCurrency, formatDate } from '@/lib/formatters';
+import { useRegionStore } from '@/stores/region.store';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type { ReminderItem } from '@/api/reminders';
@@ -94,6 +95,7 @@ export function RemindersClient({
   initialAmount = '',
   initialTripId = '',
 }: RemindersClientProps = {}) {
+  const regionCurrency = useRegionStore((s) => s.currency) || 'INR';
   const [filter, setFilter] = useState<FilterKey>('all');
   const [tripFilterId, setTripFilterId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -243,12 +245,15 @@ export function RemindersClient({
         showToast.warning('Amount Required', 'Enter a positive settlement amount.');
         return;
       }
+      const selectedTrip = myTrips.find((t) => (t._id || t.id) === selectedTripId);
+      const settlementCurrency =
+        selectedTrip?.baseCurrency || selectedTrip?.currency || regionCurrency;
       createSettlementMutation.mutate(
         {
           toUserId: selectedFriendId,
           tripId: selectedTripId,
           amount: numeric,
-          currency: 'INR',
+          currency: settlementCurrency,
         },
         { onSuccess: resetAndClose, onError },
       );

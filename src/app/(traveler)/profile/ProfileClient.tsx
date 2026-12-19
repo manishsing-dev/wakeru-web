@@ -289,7 +289,12 @@ export function ProfileClient() {
                 }}
               >
                 <Typography variant="subtitle" weight="bold" color="textPrimary">
-                  {formatCurrency(stats?.thisMonth?.total ?? 0, 'INR')}
+                  {formatCurrency(
+                    stats?.thisMonth?.total ?? 0,
+                    (stats as { baseCurrency?: string } | undefined)?.baseCurrency ||
+                      currency ||
+                      'INR',
+                  )}
                 </Typography>
                 <Typography variant="caption" color="textTertiary">
                   THIS MONTH

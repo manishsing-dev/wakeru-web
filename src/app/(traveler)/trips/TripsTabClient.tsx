@@ -8,6 +8,7 @@ import { usePendingInvitations } from '@/hooks/useInvitations';
 import { useAdminJoinRequests } from '@/hooks/useJoinRequests';
 import { useLatestTrip, useMyTrips } from '@/hooks/useTrips';
 import { formatCurrency, formatDateRange } from '@/lib/formatters';
+import { useRegionStore } from '@/stores/region.store';
 import { getTripCoverImage, GUARANTEED_FALLBACK_COVER } from '@/lib/tripImage';
 import { HeroHorizonBackdrop } from '@/components/dashboard/DashboardArtwork';
 import { BackgroundPattern } from '@/components/background-patterns';
@@ -68,6 +69,7 @@ export function TripsTabClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useAuth();
+  const regionCurrency = useRegionStore((s) => s.currency) || 'INR';
   const activeFilterParam = (searchParams.get('filter') ?? initialFilter ?? '').trim();
   const isEndingSoonFilter = activeFilterParam === 'ending-soon';
 
@@ -166,7 +168,7 @@ export function TripsTabClient({
   const spotlightCover = spotlightTrip ? getTripCoverImage(spotlightTrip) : '';
   const spotlightMemberCount =
     spotlightTrip?.members?.length || 1;
-  const spotlightCurrency = spotlightTrip?.baseCurrency || spotlightTrip?.currency || 'INR';
+  const spotlightCurrency = spotlightTrip?.baseCurrency || spotlightTrip?.currency || regionCurrency;
 
   return (
     <div className="space-y-5">
@@ -277,7 +279,7 @@ export function TripsTabClient({
             {
               icon: 'wallet' as AppIconName,
               label: 'Total Spend',
-              value: formatCurrency(stats.totalSpentBase ?? 0, 'INR'),
+              value: formatCurrency(stats.totalSpentBase ?? 0, regionCurrency),
             },
             {
               icon: 'globe' as AppIconName,

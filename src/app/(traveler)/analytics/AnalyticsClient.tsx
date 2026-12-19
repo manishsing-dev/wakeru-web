@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { useUserAnalytics, useYearlySummary } from '@/hooks/useAnalytics';
 import { useDashboard } from '@/hooks/useDashboard';
 import { formatCurrency } from '@/lib/formatters';
+import { useRegionStore } from '@/stores/region.store';
 import { SimpleBarChart, SimpleDonut } from '@/components/charts/Charts';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Button } from '@/design-system/components/Button';
@@ -160,6 +161,7 @@ function computeStartDateIso(range: TimeRange, anchorTimestamp: number): string 
 }
 
 export function AnalyticsClient() {
+  const regionCurrency = useRegionStore((s) => s.currency);
   const [anchorTimestamp] = useState(() => Date.now());
   const [selectedYear, setSelectedYear] = useState(
     () => new Date(anchorTimestamp).getFullYear(),
@@ -238,6 +240,7 @@ export function AnalyticsClient() {
   const currency =
     summary?.baseCurrency ||
     (dashboardData as { baseCurrency?: string } | undefined)?.baseCurrency ||
+    regionCurrency ||
     'INR';
 
   const metrics: Array<{ label: string; value: string; icon: AppIconName }> = [

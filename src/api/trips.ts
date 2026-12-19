@@ -17,7 +17,11 @@ export interface TripsQueryParams {
   limit?: number;
   status?: string;
   search?: string;
+  searchName?: string;
+  searchUser?: string;
   archived?: boolean;
+  includeArchived?: boolean;
+  dateRange?: string;
   view?: 'summary' | 'full';
   includeStats?: 'true' | 'false';
   [key: string]: string | number | boolean | undefined;

@@ -35,6 +35,7 @@ interface TrendPoint {
   day?: string;
   amount?: number;
   totalAmount?: number;
+  totalSpent?: number;
   total?: number;
 }
 
@@ -69,7 +70,10 @@ function fillContinuousMonthTrends(points: TrendPoint[]): Array<{ label: string;
     const valueByKey = new Map<string, number>();
     points.forEach((pt) => {
       const k = String(pt.month || pt.label || '').trim();
-      valueByKey.set(k, Number(pt.amount ?? pt.totalAmount ?? pt.total ?? 0));
+      valueByKey.set(
+        k,
+        Number(pt.totalSpent ?? pt.amount ?? pt.totalAmount ?? pt.total ?? 0),
+      );
     });
     const sortedKeys = [...monthKeys].sort();
     const [sy, sm] = sortedKeys[0].split('-').map(Number);
@@ -93,7 +97,7 @@ function fillContinuousMonthTrends(points: TrendPoint[]): Array<{ label: string;
 
   return points.map((pt) => ({
     label: formatTrendLabel(String(pt.label || pt.month || pt.day || 'Period')),
-    value: Number(pt.amount ?? pt.totalAmount ?? pt.total ?? 0),
+    value: Number(pt.totalSpent ?? pt.amount ?? pt.totalAmount ?? pt.total ?? 0),
   }));
 }
 
@@ -207,9 +211,32 @@ export function InsightsClient({ initialTripId }: { initialTripId?: string }) {
     };
   }, [groupCompRaw]);
 
-  const tripComp = (tripCompRaw as {
-    data?: { currentTripTotal?: number; historicalAverage?: number };
-  } | undefined)?.data;
+  const tripComp = useMemo(() => {
+    const raw = (tripCompRaw as {
+      data?: {
+        currentTrip?: { title?: string; totalSpent?: number; perDay?: number; days?: number };
+        comparisons?: Array<{ totalSpent?: number; perDay?: number }>;
+        insights?: string[];
+        currentTripTotal?: number;
+        historicalAverage?: number;
+      };
+    } | undefined)?.data;
+    if (!raw) return null;
+    const currentTripTotal = raw.currentTrip?.totalSpent ?? raw.currentTripTotal ?? 0;
+    const comparisons = Array.isArray(raw.comparisons) ? raw.comparisons : [];
+    const historicalAverage =
+      raw.historicalAverage !== undefined
+        ? raw.historicalAverage
+        : comparisons.length > 0
+          ? comparisons.reduce((sum, c) => sum + Number(c.totalSpent ?? 0), 0) / comparisons.length
+          : 0;
+    return {
+      currentTripTotal,
+      historicalAverage,
+      hasComparisons: comparisons.length > 0 || raw.historicalAverage !== undefined,
+      insights: Array.isArray(raw.insights) ? raw.insights : [],
+    };
+  }, [tripCompRaw]);
 
   const smartInsights = useMemo(() => {
     const list: Array<{ title: string; desc: string; variant: 'info' | 'warning' | 'success' }> = [];
@@ -468,11 +495,13 @@ export function InsightsClient({ initialTripId }: { initialTripId?: string }) {
               <Typography variant="body" color="textSecondary">
                 Current Trip:{' '}
                 <strong className="text-text-primary">
-                  {formatCurrency(tripComp.currentTripTotal ?? 0, currency)}
+                  {formatCurrency(tripComp.currentTripTotal, currency)}
                 </strong>{' '}
                 · Average:{' '}
                 <strong className="text-text-primary">
-                  {formatCurrency(tripComp.historicalAverage ?? 0, currency)}
+                  {tripComp.hasComparisons
+                    ? formatCurrency(tripComp.historicalAverage, currency)
+                    : 'No prior trips'}
                 </strong>
               </Typography>
             </Card>

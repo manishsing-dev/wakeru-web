@@ -6,6 +6,7 @@ import { useDashboard } from '@/hooks/useDashboard';
 import { useSpendingTrends } from '@/hooks/useInsights';
 import { useMyTrips } from '@/hooks/useTrips';
 import { formatCurrency } from '@/lib/formatters';
+import { useRegionStore } from '@/stores/region.store';
 import { SimpleBarChart } from '@/components/charts/Charts';
 import { CurrencyBalances } from '@/components/finance/CurrencyBalances';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -18,6 +19,7 @@ import { Typography } from '@/design-system/components/Typography';
 
 export function ProfileDashboardClient() {
   const router = useRouter();
+  const regionCurrency = useRegionStore((s) => s.currency);
   const { data: dashboard, isLoading, isError, refetch } = useDashboard();
   const { data: tripsPages } = useMyTrips();
   const { data: trendsRaw } = useSpendingTrends();
@@ -31,11 +33,19 @@ export function ProfileDashboardClient() {
   );
 
   const monthlyTrendData = useMemo(() => {
-    const raw = (trendsRaw as { data?: { trends?: Array<{ label?: string; month?: string; amount?: number; totalAmount?: number }>; monthly?: Array<{ label?: string; month?: string; amount?: number; totalAmount?: number }> } } | undefined)?.data;
+    type TrendItem = {
+      label?: string;
+      month?: string;
+      totalSpent?: number;
+      amount?: number;
+      totalAmount?: number;
+      total?: number;
+    };
+    const raw = (trendsRaw as { data?: { trends?: TrendItem[]; monthly?: TrendItem[] } } | undefined)?.data;
     const pts = raw?.trends || raw?.monthly || [];
     return pts.slice(-6).map((p) => ({
-      label: String(p.label || p.month || '').slice(0, 6),
-      value: Number(p.amount ?? p.totalAmount ?? 0),
+      label: String(p.label || p.month || '').slice(0, 8),
+      value: Number(p.totalSpent ?? p.amount ?? p.totalAmount ?? p.total ?? 0),
     }));
   }, [trendsRaw]);
 
@@ -73,7 +83,7 @@ export function ProfileDashboardClient() {
   const net = dashboard?.balances?.netBalance ?? 0;
   const receivable = dashboard?.balances?.totalLent ?? 0;
   const payable = dashboard?.balances?.totalOwed ?? 0;
-  const currency = dashboard?.balances?.baseCurrency || 'INR';
+  const currency = dashboard?.balances?.baseCurrency || regionCurrency || 'INR';
   const mixed = dashboard?.balances?.status === 'mixed' || (dashboard?.balances?.byCurrency?.length ?? 0) > 1;
   const pendingActions = dashboard?.pendingActions || [];
   const completedTrips = dashboard?.recentlyCompleted || [];

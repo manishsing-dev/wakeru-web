@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTripStory } from '@/hooks/useTrips';
+import { formatCurrency } from '@/lib/formatters';
+import { useRegionStore } from '@/stores/region.store';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -24,6 +26,7 @@ interface StorySlide {
 
 export function TripStoryClient({ tripId }: { tripId: string }) {
   const router = useRouter();
+  const regionCurrency = useRegionStore((s) => s.currency) || 'INR';
   const { data: storyData, isLoading, isError, error, refetch } = useTripStory(tripId);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -34,12 +37,15 @@ export function TripStoryClient({ tripId }: { tripId: string }) {
       title?: string;
       duration?: string;
       coverImage?: string;
+      baseCurrency?: string;
+      currency?: string;
       stats?: {
         totalSpent?: number;
         totalExpenses?: number;
         countriesVisited?: number;
         citiesVisited?: number;
         distanceTraveled?: number;
+        baseCurrency?: string;
       };
       memberHighlights?: Array<{
         displayName?: string;
@@ -61,10 +67,12 @@ export function TripStoryClient({ tripId }: { tripId: string }) {
     ];
 
     if (obj.stats) {
+      const storyCurrency =
+        obj.stats.baseCurrency || obj.baseCurrency || obj.currency || regionCurrency;
       items.push({
         id: 'stats',
         title: 'By the Numbers',
-        content: `Total Spent: ₹${obj.stats.totalSpent ?? 0} • Expenses: ${obj.stats.totalExpenses ?? 0} • Cities: ${obj.stats.citiesVisited ?? 0} • Distance: ${obj.stats.distanceTraveled ?? 0}km`,
+        content: `Total Spent: ${formatCurrency(obj.stats.totalSpent ?? 0, storyCurrency)} • Expenses: ${obj.stats.totalExpenses ?? 0} • Cities: ${obj.stats.citiesVisited ?? 0} • Distance: ${obj.stats.distanceTraveled ?? 0}km`,
       });
     }
 
@@ -86,7 +94,7 @@ export function TripStoryClient({ tripId }: { tripId: string }) {
     }
 
     return items;
-  }, [storyData]);
+  }, [storyData, regionCurrency]);
 
   useEffect(() => {
     if (paused || slides.length <= 1) return;
