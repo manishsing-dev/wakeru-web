@@ -4,7 +4,7 @@ import { FeedbackClient } from './FeedbackClient';
 
 export const metadata: Metadata = {
   title: 'Send Feedback | Wakeru',
-  description: 'Share bug reports, ideas, and feedback with the TripSplit team.',
+  description: 'Share bug reports, ideas, and feedback with the Wakeru team.',
 };
 
 export default function FeedbackPage() {

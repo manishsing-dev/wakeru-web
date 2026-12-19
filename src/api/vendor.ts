@@ -424,12 +424,39 @@ export const localVendorApi = {
       `/vendor/services/${serviceId}/submit`,
     ),
 
-  getLeads: (businessId: string) =>
-    apiClient.get<{ success: boolean; data: BusinessLead[] }>(
+  getLeads: async (
+    businessId: string,
+    params?: { status?: string; page?: number; limit?: number },
+  ) => {
+    const res = await apiClient.get<{
+      success: boolean;
+      data: BusinessLead[] | { leads?: BusinessLead[]; items?: BusinessLead[]; pagination?: Record<string, unknown> };
+      leads?: BusinessLead[];
+      pagination?: Record<string, unknown>;
+    }>(
       `/vendor/businesses/${businessId}/leads`,
-    ),
+      params ? { params } : undefined,
+    );
+    const items = Array.isArray(res.data)
+      ? res.data
+      : Array.isArray(res.leads)
+        ? res.leads
+        : (res.data?.leads ?? res.data?.items ?? []);
+    const rawPagination =
+      res.pagination ??
+      (!Array.isArray(res.data) ? res.data?.pagination : undefined);
+    return {
+      ...res,
+      data: items,
+      pagination: normalizePaginationMeta(rawPagination, items.length),
+    };
+  },
 
-  updateLeadStatus: (leadId: string, status: string, notes?: string) =>
+  updateLeadStatus: (
+    leadId: string,
+    status: 'new' | 'contacted' | 'interested' | 'converted' | 'closed',
+    notes?: string,
+  ) =>
     apiClient.patch<{ success: boolean }>(`/vendor/leads/${leadId}/status`, {
       status,
       ...(notes ? { notes } : {}),
@@ -438,6 +465,7 @@ export const localVendorApi = {
   getAllBookingRequests: (params?: {
     statusGroup?: 'new' | 'accepted' | 'upcoming' | 'past' | 'all';
     status?: string;
+    search?: string;
     page?: number;
     limit?: number;
   }) =>
@@ -450,6 +478,11 @@ export const localVendorApi = {
         limit: number;
         total: number;
         totalPages: number;
+      };
+      counts?: {
+        new: number;
+        upcoming: number;
+        past: number;
       };
     }>('/vendor/booking-requests', { params }),
 
@@ -499,14 +532,20 @@ export const localVendorApi = {
     );
   },
 
-  getReservations: async (businessId: string) => {
+  getReservations: async (
+    businessId: string,
+    params?: { status?: string; page?: number; limit?: number },
+  ) => {
     const res = await apiClient.get<{
       success: boolean;
       data:
         | Reservation[]
         | { reservations: Reservation[]; pagination?: Record<string, unknown> };
       pagination?: Record<string, unknown>;
-    }>(`/vendor/businesses/${businessId}/reservations`);
+    }>(
+      `/vendor/businesses/${businessId}/reservations`,
+      params ? { params } : undefined,
+    );
     const validated = validateContract(
       VendorReservationsEnvelopeSchema,
       res.data ?? [],
@@ -534,10 +573,35 @@ export const localVendorApi = {
       `/vendor/reservations/${reservationId}`,
     ),
 
-  getReviews: (businessId: string) =>
-    apiClient.get<{ success: boolean; data: BusinessReview[] }>(
+  getReviews: async (
+    businessId: string,
+    params?: { page?: number; limit?: number; provenance?: string },
+  ) => {
+    const res = await apiClient.get<{
+      success: boolean;
+      data:
+        | BusinessReview[]
+        | { reviews?: BusinessReview[]; items?: BusinessReview[]; pagination?: Record<string, unknown> };
+      reviews?: BusinessReview[];
+      pagination?: Record<string, unknown>;
+    }>(
       `/vendor/businesses/${businessId}/reviews`,
-    ),
+      params ? { params } : undefined,
+    );
+    const items = Array.isArray(res.data)
+      ? res.data
+      : Array.isArray(res.reviews)
+        ? res.reviews
+        : (res.data?.reviews ?? res.data?.items ?? []);
+    const rawPagination =
+      res.pagination ??
+      (!Array.isArray(res.data) ? res.data?.pagination : undefined);
+    return {
+      ...res,
+      data: items,
+      pagination: normalizePaginationMeta(rawPagination, items.length),
+    };
+  },
 
   replyToReview: (reviewId: string, reply: string) =>
     apiClient.post<{ success: boolean; data: BusinessReview }>(
@@ -550,13 +614,39 @@ export const localVendorApi = {
       `/vendor/businesses/${businessId}/campaigns`,
     ),
 
-  createCampaign: (businessId: string, data: Partial<Campaign>) =>
+  createCampaign: (
+    businessId: string,
+    data: {
+      name: string;
+      startAt: string;
+      endAt: string;
+      dailyBudgetMinor: number;
+      totalBudgetMinor: number;
+      campaignType?: string;
+      billingModel?: 'CPC' | 'CPM' | 'FIXED_PLACEMENT';
+      unitBidMinor?: number;
+      placements?: string[];
+      targetCities?: Array<{
+        city: string;
+        country?: string;
+        latitude?: number;
+        longitude?: number;
+        radiusKm?: number;
+      }>;
+      targetCategoryIds?: string[];
+      targetMasterItemIds?: string[];
+      targetingConfig?: Record<string, unknown>;
+    },
+  ) =>
     apiClient.post<{ success: boolean; data: Campaign }>(
       `/vendor/businesses/${businessId}/campaigns`,
       data,
     ),
 
-  updateCampaignStatus: (campaignId: string, status: string) =>
+  updateCampaignStatus: (
+    campaignId: string,
+    status: 'draft' | 'pending_review' | 'active' | 'paused' | 'completed' | 'rejected',
+  ) =>
     apiClient.patch<{ success: boolean; data: Campaign }>(
       `/vendor/campaigns/${campaignId}/status`,
       { status },
@@ -640,6 +730,15 @@ export const localVendorApi = {
     apiClient.get<{ success: boolean; data: VendorOrganizationPortfolio }>(
       '/vendor/organization',
     ),
+
+  uploadOrganizationLogo: (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return apiClient.post<{
+      success: boolean;
+      data: { logoUrl: string; provider?: string; publicId?: string };
+    }>('/vendor/organization/logo/upload', formData);
+  },
 
   updateOrganization: (data: Partial<VendorOrganizationPortfolio>) =>
     apiClient.patch<{ success: boolean; data: VendorOrganizationPortfolio }>(
@@ -786,10 +885,17 @@ export const localVendorApi = {
       `/vendor/support/tickets/${ticketId}`,
     ),
 
-  replySupportTicket: (ticketId: string, body: string) =>
+  replySupportTicket: (
+    ticketId: string,
+    body: string,
+    clientMessageId?: string,
+  ) =>
     apiClient.post<{ success: boolean; data: SupportTicketMessage }>(
       `/vendor/support/tickets/${ticketId}/messages`,
-      { body },
+      {
+        body,
+        ...(clientMessageId ? { clientMessageId } : {}),
+      },
     ),
 
   closeSupportTicket: (ticketId: string) =>

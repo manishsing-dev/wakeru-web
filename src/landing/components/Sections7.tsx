@@ -418,7 +418,7 @@ export function Footer() {
           </div>
         </div>
         <div className="mt-14 pt-7 border-t border-ink/8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p className="font-mono text-[11px] text-ink/45">© 2026 TripSplit × Wakeru. Made for better trips.</p>
+          <p className="font-mono text-[11px] text-ink/45">© 2026 Wakeru. Made for better trips.</p>
           <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-ink/35 flex items-center gap-2">
             GOA <IconPlane size={12} className="text-coral2/60" /> BALI <IconPlane size={12} className="text-coral2/60" /> NEXT?
           </p>

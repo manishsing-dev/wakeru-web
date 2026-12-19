@@ -17,7 +17,7 @@ import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
-import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -33,7 +33,13 @@ export default function BusinessTeamPage() {
   const businessId = typeof params.id === 'string' ? params.id : '';
 
   const { data: business } = useVendorBusinessDetail(businessId);
-  const { data: roster, isLoading } = useVendorBusinessMembers(businessId);
+  const {
+    data: roster,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useVendorBusinessMembers(businessId);
   const inviteMutation = useInviteBusinessMember();
   const updateMutation = useUpdateBusinessMember();
   const removeMutation = useRemoveBusinessMember();
@@ -144,6 +150,13 @@ export default function BusinessTeamPage() {
 
         {isLoading ? (
           <Skeleton height={120} />
+        ) : isError ? (
+          <RetryErrorState
+            title="Could not load team members"
+            message="Role roster is unavailable right now. Please retry."
+            isRetrying={isFetching}
+            onRetry={() => void refetch()}
+          />
         ) : members.length === 0 ? (
           <EmptyState
             compact

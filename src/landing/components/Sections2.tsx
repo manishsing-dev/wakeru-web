@@ -229,7 +229,7 @@ export function Splitter() {
         <SectionHead
           kicker="Expense splitting"
           title={[<>Stop calculating.</>, <><span className="text-coral">Start enjoying.</span></>]}
-          copy="Add an expense, pick who paid, choose who's in — TripSplit handles the math automatically. Try it yourself ↓"
+          copy="Add an expense, pick who paid, choose who's in — Wakeru handles the math automatically. Try it yourself ↓"
         />
 
         <div className="mt-10 grid lg:grid-cols-2 gap-5 items-stretch">
@@ -749,7 +749,7 @@ export function Timeline() {
 //         <SectionHead
 //           kicker="Expense splitting"
 //           title={[<>Stop calculating.</>, <><span className="text-coral2">Start enjoying.</span></>]}
-//           copy="Add an expense, pick who paid, choose who's in — TripSplit handles the math automatically. Try it yourself ↓"
+//           copy="Add an expense, pick who paid, choose who's in — Wakeru handles the math automatically. Try it yourself ↓"
 //         />
 
 //         <div className="mt-14 grid lg:grid-cols-2 gap-6 items-stretch">

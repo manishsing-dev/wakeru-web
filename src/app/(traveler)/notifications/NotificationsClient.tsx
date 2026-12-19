@@ -699,7 +699,10 @@ export function NotificationsClient() {
   };
 
   const statsTotal = Number(statsData?.total ?? notifications.length);
-  const statsUnread = Number(statsData?.unread ?? unreadCount);
+  const statsUnread =
+    typeof data?.unreadCount === 'number'
+      ? unreadCount
+      : Number(statsData?.unread ?? 0);
 
   return (
     <div className="w-full min-w-0 space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">

@@ -17,7 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/design-system/compon
 import { Button } from '@/design-system/components/Button';
 import { Badge } from '@/design-system/components/Badge';
 import { Input } from '@/design-system/components/Input';
-import { Skeleton } from '@/design-system/components/Feedback';
+import { RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 
 interface RequiredDocItem {
   key: string;
@@ -59,7 +59,14 @@ export default function BusinessVerificationPage() {
   const id = params.id as string;
 
   const { data: business } = useVendorBusinessDetail(id);
-  const { data: verificationRaw, isLoading, refetch } = useBusinessVerification(id);
+  const {
+    data: verificationRaw,
+    isLoading,
+    isError: verificationError,
+    isFetching: verificationFetching,
+    error: verificationErr,
+    refetch,
+  } = useBusinessVerification(id);
   const uploadDocMutation = useUploadKycDocumentFile();
   const submitVerificationMutation = useRequestBusinessVerification();
 
@@ -315,10 +322,23 @@ export default function BusinessVerificationPage() {
         </div>
       ) : null}
 
-      <div className="space-y-3">
-        <h3 className="text-sm font-bold text-primary">
-          Mandatory Document Checklist ({requiredDocs.length - missingDocKeys.length} / {requiredDocs.length} ready)
-        </h3>
+      {verificationError ? (
+        <RetryErrorState
+          title="Could not load verification documents"
+          message={
+            verificationErr instanceof Error && verificationErr.message
+              ? verificationErr.message
+              : 'Document status is unavailable right now. Retry before uploading or resubmitting files.'
+          }
+          isRetrying={verificationFetching}
+          onRetry={() => void refetch()}
+        />
+      ) : (
+        <>
+          <div className="space-y-3">
+            <h3 className="text-sm font-bold text-primary">
+              Mandatory Document Checklist ({requiredDocs.length - missingDocKeys.length} / {requiredDocs.length} ready)
+            </h3>
 
         {requiredDocs.map((reqDoc) => {
           const existing = latestExistingByType.get(reqDoc.key);
@@ -446,6 +466,8 @@ export default function BusinessVerificationPage() {
           </CardContent>
         </Card>
       ) : null}
+        </>
+      )}
     </div>
   );
 }

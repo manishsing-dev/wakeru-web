@@ -11,10 +11,10 @@ import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card, CardContent } from '@/design-system/components/Card';
 import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
-import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { Modal } from '@/design-system/components/Modal';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/design-system/components/Table';
-import { formatCurrency, formatDate, formatDateRange } from '@/lib/formatters';
+import { formatDate, formatDateRange, formatMinorCurrency } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 
 type BookingFilter = 'ALL' | 'REQUESTED' | 'ACCEPTED' | 'DECLINED' | 'COMPLETED';
@@ -63,36 +63,61 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<BookingFilter>('ALL');
+  const [page, setPage] = useState(1);
+  const [totalBookings, setTotalBookings] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
   const [declineTargetId, setDeclineTargetId] = useState<string | null>(null);
   const [declineReason, setDeclineReason] = useState<string>('');
   const [customReason, setCustomReason] = useState<string>('');
   const [submittingAction, setSubmittingAction] = useState(false);
 
-  const loadBookings = useCallback(async () => {
+  const loadBookings = useCallback(async (targetPage = page, targetFilter = statusFilter) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await vendorApi.getBookingRequests(id);
-      setBookings(res.data || []);
+      const res = await vendorApi.getBookingRequests(id, {
+        page: targetPage,
+        limit: 20,
+        ...(targetFilter !== 'ALL' ? { status: targetFilter } : {}),
+      });
+      const list = res.data || [];
+      setBookings(list);
+      const pag = res.pagination;
+      setTotalBookings(pag?.total ?? list.length);
+      setTotalPages(Math.max(1, pag?.totalPages ?? Math.ceil((pag?.total ?? list.length) / 20)));
     } catch (loadError) {
       console.error('Failed to load vendor bookings', loadError);
+      setBookings([]);
       setError('Could not load booking requests. Try refreshing the page.');
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, page, statusFilter]);
 
   useEffect(() => {
     let active = true;
     vendorApi
-      .getBookingRequests(id)
+      .getBookingRequests(id, {
+        page,
+        limit: 20,
+        ...(statusFilter !== 'ALL' ? { status: statusFilter } : {}),
+      })
       .then((res) => {
-        if (active) setBookings(res.data || []);
+        if (!active) return;
+        const list = res.data || [];
+        setError(null);
+        setBookings(list);
+        const pag = res.pagination;
+        setTotalBookings(pag?.total ?? list.length);
+        setTotalPages(Math.max(1, pag?.totalPages ?? Math.ceil((pag?.total ?? list.length) / 20)));
       })
       .catch((loadError: unknown) => {
         console.error('Failed to load vendor bookings', loadError);
-        if (active) setError('Could not load booking requests. Try refreshing the page.');
+        if (active) {
+          setBookings([]);
+          setError('Could not load booking requests. Try refreshing the page.');
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -100,7 +125,7 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, page, statusFilter]);
 
   const filteredBookings = useMemo(() => {
     if (statusFilter === 'ALL') return bookings;
@@ -267,6 +292,7 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
             type="button"
             onClick={() => {
               setStatusFilter(filter);
+              setPage(1);
               setSelectedBookingId(null);
             }}
             aria-pressed={statusFilter === filter}
@@ -286,19 +312,23 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
                   : 'var(--token-semantic-colors-text-secondary)',
             }}
           >
-            {filter === 'ALL' ? 'All requests' : filter.toLowerCase()} <span className="ml-1 tabular-nums">{counts[filter]}</span>
+            {filter === 'ALL' ? 'All requests' : filter.toLowerCase()}{' '}
+            <span className="ml-1 tabular-nums">
+              {statusFilter === filter ? totalBookings : filter === 'ALL' ? totalBookings : counts[filter]}
+            </span>
           </button>
         ))}
       </div>
 
-      {error ? (
-        <p role="alert" className="rounded-lg border border-feedback-error-border bg-feedback-error-background px-3 py-2 text-xs text-feedback-error-text">
-          {error}
-        </p>
-      ) : null}
-
       {loading && bookings.length === 0 ? (
         <Skeleton height={280} />
+      ) : error ? (
+        <RetryErrorState
+          title="Could not load booking requests"
+          message={error}
+          isRetrying={loading}
+          onRetry={() => void loadBookings(page, statusFilter)}
+        />
       ) : filteredBookings.length === 0 ? (
         <Card variant="outlined">
           <CardContent className="py-10 text-center">
@@ -365,7 +395,7 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
                     {booking.guestCount ?? 1} guests
                   </TableCell>
                   <TableCell className="whitespace-nowrap !px-3 !py-2.5 text-right text-xs font-semibold tabular-nums">
-                    {formatCurrency((booking.priceSnapshotMinor ?? 0) / 100, booking.currency || 'INR')}
+                    {formatMinorCurrency(booking.priceSnapshotMinor ?? 0, booking.currency || 'INR')}
                   </TableCell>
                   <TableCell className="!px-3 !py-2.5">
                     <Badge variant={getStatusVariant(getStatus(booking))} size="sm">{getStatus(booking)}</Badge>
@@ -377,9 +407,37 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
               ))}
             </TableBody>
           </Table>
-          <p className="px-3 pt-2 text-xs text-tertiary">
-            Showing {filteredBookings.length} of {bookings.length} requests
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2">
+            <p className="text-xs text-tertiary tabular-nums">
+              Showing {filteredBookings.length} of {totalBookings} requests (page {page} of {totalPages})
+            </p>
+            {totalPages > 1 ? (
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={page <= 1 || loading}
+                  onClick={() => {
+                    setSelectedBookingId(null);
+                    setPage((p) => Math.max(1, p - 1));
+                  }}
+                >
+                  Previous
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={page >= totalPages || loading}
+                  onClick={() => {
+                    setSelectedBookingId(null);
+                    setPage((p) => Math.min(totalPages, p + 1));
+                  }}
+                >
+                  Next
+                </Button>
+              </div>
+            ) : null}
+          </div>
         </div>
       )}
 
@@ -461,7 +519,7 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
               <div className="flex items-center justify-between gap-3">
                 <span className="text-xs text-secondary">Booking total</span>
                 <span className="text-base font-bold tabular-nums text-primary">
-                  {formatCurrency((selectedBooking.priceSnapshotMinor ?? 0) / 100, selectedBooking.currency || 'INR')}
+                  {formatMinorCurrency(selectedBooking.priceSnapshotMinor ?? 0, selectedBooking.currency || 'INR')}
                 </span>
               </div>
               {selectedBooking.priceBreakdown ? (
@@ -475,7 +533,7 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
                     <div key={String(label)} className="flex justify-between gap-3">
                       <dt className="text-secondary">{label}</dt>
                       <dd className="font-medium text-primary">
-                        {amount === undefined ? '—' : formatCurrency(Number(amount) / 100, selectedBooking.currency || 'INR')}
+                        {amount === undefined ? '—' : formatMinorCurrency(Number(amount), selectedBooking.currency || 'INR')}
                       </dd>
                     </div>
                   ))}

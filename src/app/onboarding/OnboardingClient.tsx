@@ -77,8 +77,8 @@ const SHOWCASE_PILLARS: FeatureHighlight[] = [
 
 const FAQS = [
   {
-    q: 'What is TripSplit?',
-    a: 'TripSplit is a travel companion and expense-splitting operating system designed for friends, families, and group expeditions. It helps you plan itineraries, log expenses across currencies, scan receipts with AI, and see who owes whom without spreadsheet chaos.',
+    q: 'What is Wakeru?',
+    a: 'Wakeru is a travel companion and expense-splitting operating system designed for friends, families, and group expeditions. It helps you plan itineraries, log expenses across currencies, scan receipts with AI, and see who owes whom without spreadsheet chaos.',
   },
   {
     q: 'How does expense splitting work?',
@@ -90,15 +90,15 @@ const FAQS = [
   },
   {
     q: 'How do settlements work?',
-    a: 'TripSplit computes net balances in integer minor units and runs min-cash-flow debt simplification so your crew settles in as few transfers as possible, via UPI or direct recording.',
+    a: 'Wakeru computes net balances in integer minor units and runs min-cash-flow debt simplification so your crew settles in as few transfers as possible, via UPI or direct recording.',
   },
   {
     q: 'Can I track personal expenses outside of trips?',
-    a: 'Yes. TripSplit includes a personal finance ledger where you can track monthly transactions, lending/IOUs, and category budget envelopes.',
+    a: 'Yes. Wakeru includes a personal finance ledger where you can track monthly transactions, lending/IOUs, and category budget envelopes.',
   },
   {
-    q: 'Is TripSplit free?',
-    a: 'Yes! TripSplit Free includes unlimited trips, friends, multi-currency expense tracking, and debt simplification. Optional Pro plans unlock AI receipt scanning and expanded reporting exports.',
+    q: 'Is Wakeru free?',
+    a: 'Yes! Wakeru Free includes unlimited trips, friends, multi-currency expense tracking, and debt simplification. Optional Pro plans unlock AI receipt scanning and expanded reporting exports.',
   },
 ];
 
@@ -212,7 +212,7 @@ export function OnboardingClient() {
                   color: 'var(--token-semantic-colors-text-primary)',
                 }}
               >
-                TRIPSPLIT
+                WAKERU
               </span>
             </Link>
 
@@ -340,7 +340,7 @@ export function OnboardingClient() {
           <section id="how-it-works" className="max-w-6xl mx-auto px-4 sm:px-6 py-12 space-y-8">
             <div className="text-center max-w-2xl mx-auto space-y-2">
               <Typography variant="overline" weight="bold" color="primary" align="center">
-                HOW TRIPSPLIT WORKS
+                HOW WAKERU WORKS
               </Typography>
               <Typography variant="h2" weight="bold" color="textPrimary" align="center">
                 Less calculating. More travelling.
@@ -540,7 +540,7 @@ export function OnboardingClient() {
         >
           <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4">
             <Typography variant="caption" color="textTertiary">
-              TripSplit — Travel Together. Split Smarter.
+              Wakeru — Travel Together. Split Smarter.
             </Typography>
             <div className="flex items-center gap-4 text-xs font-medium">
               <Link href="/login" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>

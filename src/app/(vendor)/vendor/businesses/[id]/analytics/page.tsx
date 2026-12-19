@@ -3,7 +3,7 @@
 import React, { use, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useVendorAnalytics } from '@/hooks/useLocal';
-import { formatCurrency } from '@/lib/formatters';
+import { formatCurrency, minorToMajor } from '@/lib/formatters';
 import { useRegionStore } from '@/stores/region.store';
 import { Card, CardContent, CardHeader, CardTitle } from '@/design-system/components/Card';
 import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
@@ -78,7 +78,7 @@ export default function BusinessAnalyticsPage({
   const currency = data?.currency || regionCurrency || 'INR';
   const revenueMajor =
     data?.revenueMinor !== undefined
-      ? Number(data.revenueMinor) / 100
+      ? minorToMajor(data.revenueMinor, currency)
       : Number(data?.revenue ?? 0);
 
   const conversionRate =
@@ -90,7 +90,7 @@ export default function BusinessAnalyticsPage({
   const dailyTrend = data?.dailyTrend || [];
   const maxTrendImpressions = Math.max(1, ...dailyTrend.map((d) => d.impressions || 0));
   const ctrPct = Number(data?.ctr ?? 0);
-  const adSpendMajor = Number(data?.totalSpentMinor ?? 0) / 100;
+  const adSpendMajor = minorToMajor(data?.totalSpentMinor ?? 0, currency);
 
   const handleExportCsv = () => {
     const rows = [

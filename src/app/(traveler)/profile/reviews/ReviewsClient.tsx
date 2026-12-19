@@ -113,7 +113,7 @@ export function ReviewsClient() {
           <EmptyState
             icon="message-circle"
             title="No Feedback Found"
-            description="Submit feedback to help shape upcoming TripSplit features."
+            description="Submit feedback to help shape upcoming Wakeru features."
             actionLabel="Send Feedback"
             onAction={() => router.push('/profile/feedback')}
           />

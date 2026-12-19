@@ -25,7 +25,7 @@ import {
   lifecycleToneToBadgeVariant,
   resolveUnifiedBusinessLifecycle,
 } from '@/features/vendor/statusModel';
-import { formatCurrency, formatDateRange } from '@/lib/formatters';
+import { formatDateRange, formatMinorCurrency } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 import type { BookingRequest, Business } from '@/types/local.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -343,7 +343,7 @@ export default function VendorDashboardPage() {
     },
     {
       label: 'Available wallet',
-      value: formatCurrency(walletMinor / 100, wallet?.currency || 'INR'),
+      value: formatMinorCurrency(walletMinor, wallet?.currency || 'INR'),
       detail: 'Ready to withdraw',
       statusLabel: 'Available',
       statusTone: 'success',
@@ -351,7 +351,7 @@ export default function VendorDashboardPage() {
     },
     {
       label: 'Pending escrow',
-      value: formatCurrency(escrowMinor / 100, wallet?.currency || 'INR'),
+      value: formatMinorCurrency(escrowMinor, wallet?.currency || 'INR'),
       detail: `${dashSummary?.totalReviews ?? 0} reviews`,
       statusLabel: escrowMinor > 0 ? 'In escrow' : 'Clear',
       statusTone: 'neutral',
@@ -407,7 +407,7 @@ export default function VendorDashboardPage() {
           className="whitespace-nowrap font-semibold"
           style={{ fontVariantNumeric: 'var(--token-domain-typography-currency-variant)' }}
         >
-          {formatCurrency((req.priceSnapshotMinor ?? 0) / 100, req.currency || 'INR')}
+          {formatMinorCurrency(req.priceSnapshotMinor ?? 0, req.currency || 'INR')}
         </span>
       ),
     },
@@ -609,7 +609,7 @@ export default function VendorDashboardPage() {
             renderMobileRow={(req) => ({
               title: req.travelerName || 'Traveler',
               subtitle: `${req.businessName || req.business?.businessName || 'Listing'} · ${req.guestCount ?? 1} guests`,
-              meta: `${formatDateRange(req.checkInDate || req.bookingDate, req.checkOutDate)} · ${formatCurrency((req.priceSnapshotMinor ?? 0) / 100, req.currency || 'INR')}`,
+              meta: `${formatDateRange(req.checkInDate || req.bookingDate, req.checkOutDate)} · ${formatMinorCurrency(req.priceSnapshotMinor ?? 0, req.currency || 'INR')}`,
               status: <Badge variant="warning" size="sm">New</Badge>,
               actions: (
                 <>

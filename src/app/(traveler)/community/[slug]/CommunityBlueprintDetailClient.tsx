@@ -160,7 +160,7 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
         : undefined;
     const res = await shareContent({
       title: blueprint.title,
-      text: `Check out "${blueprint.title}" on TripSplit:`,
+      text: `Check out "${blueprint.title}" on Wakeru:`,
       url,
     });
     if (res.copied) {

@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { usersApi } from '@/api/users';
+import { localVendorApi } from '@/api/vendor';
 import {
   useUpdateVendorOrganization,
   useVendorOrganization,
@@ -13,7 +13,7 @@ import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
-import { Skeleton } from '@/design-system/components/Feedback';
+import { RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -34,7 +34,7 @@ function OrganizationFormInner({
 }: {
   org: OrgModel | null | undefined;
   saving: boolean;
-  onSave: (payload: Record<string, unknown>) => void;
+  onSave: (payload: Record<string, unknown>) => Promise<boolean>;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [displayName, setDisplayName] = useState(org?.displayName || '');
@@ -42,53 +42,77 @@ function OrganizationFormInner({
   const [slug, setSlug] = useState(org?.slug || '');
   const [bio, setBio] = useState(org?.bio || '');
   const [logoUrl, setLogoUrl] = useState(org?.logoUrl || '');
+  const [pendingLogoFile, setPendingLogoFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [yearsActive, setYearsActive] = useState(String(org?.yearsActive ?? 1));
   const [uploadingLogo, setUploadingLogo] = useState(false);
 
-  const handleUploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  const handleSelectLogo = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    try {
-      setUploadingLogo(true);
-      const res = await usersApi.uploadProfilePicture(file);
-      if (res.data?.photoURL) {
-        setLogoUrl(res.data.photoURL);
-        showToast.success('Uploaded', 'Brand logo updated.');
-      }
-    } catch (err: unknown) {
-      showToast.error(
-        'Upload Failed',
-        err instanceof Error ? err.message : 'Unable to upload logo.',
-      );
-    } finally {
-      setUploadingLogo(false);
-    }
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPendingLogoFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
+    showToast.info('Logo Selected', 'Click Save Organization Profile to publish your brand mark.');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!displayName.trim() && !legalName.trim()) {
       showToast.warning('Name Required', 'Provide an operator display or legal name.');
       return;
     }
 
-    onSave({
+    let resolvedLogoUrl = logoUrl.trim() || undefined;
+    if (pendingLogoFile) {
+      try {
+        setUploadingLogo(true);
+        const uploadRes = await localVendorApi.uploadOrganizationLogo(pendingLogoFile);
+        if (uploadRes.data?.logoUrl) {
+          resolvedLogoUrl = uploadRes.data.logoUrl;
+          setLogoUrl(uploadRes.data.logoUrl);
+          setPendingLogoFile(null);
+          if (previewUrl) {
+            URL.revokeObjectURL(previewUrl);
+            setPreviewUrl(null);
+          }
+        }
+      } catch (err: unknown) {
+        showToast.error(
+          'Upload Failed',
+          err instanceof Error ? err.message : 'Unable to upload organization logo.',
+        );
+        return;
+      } finally {
+        setUploadingLogo(false);
+      }
+    }
+
+    await onSave({
       displayName: displayName.trim(),
       legalName: legalName.trim() || undefined,
       slug: slug.trim() || undefined,
       bio: bio.trim() || undefined,
-      logoUrl: logoUrl.trim() || undefined,
+      logoUrl: resolvedLogoUrl,
       yearsActive: Math.max(1, Number.parseInt(yearsActive || '1', 10) || 1),
     });
   };
 
+  const displayedLogo = previewUrl || logoUrl;
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        {logoUrl ? (
+        {displayedLogo ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={logoUrl}
+            src={displayedLogo}
             alt={displayName || 'Brand'}
             className="h-12 w-12 rounded-xl object-cover"
           />
@@ -107,9 +131,9 @@ function OrganizationFormInner({
           <input
             ref={fileRef}
             type="file"
-            accept="image/*"
-            onChange={(e) => void handleUploadLogo(e)}
-            disabled={uploadingLogo}
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handleSelectLogo}
+            disabled={uploadingLogo || saving}
             className="hidden"
           />
           <Button
@@ -117,13 +141,32 @@ function OrganizationFormInner({
             size="sm"
             variant="outline"
             isLoading={uploadingLogo}
+            disabled={saving}
             onClick={() => fileRef.current?.click()}
             leftIcon={<AppIcon name="upload" size={14} />}
           >
             Upload Brand Mark
           </Button>
+          {pendingLogoFile ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={uploadingLogo || saving}
+              onClick={() => {
+                setPendingLogoFile(null);
+                if (previewUrl) URL.revokeObjectURL(previewUrl);
+                setPreviewUrl(null);
+                if (fileRef.current) fileRef.current.value = '';
+              }}
+            >
+              Discard Selected Logo
+            </Button>
+          ) : null}
           <Typography variant="caption" color="textSecondary">
-            Shown on portfolio and booking cards.
+            {pendingLogoFile
+              ? 'Preview only — saved when you click Save Organization Profile.'
+              : 'Shown on portfolio and booking cards.'}
           </Typography>
         </div>
       </div>
@@ -184,7 +227,7 @@ function OrganizationFormInner({
 
 export default function VendorOrganizationPage() {
   const router = useRouter();
-  const { data: org, isLoading, refetch } = useVendorOrganization();
+  const { data: org, isLoading, isError, isFetching, error, refetch } = useVendorOrganization();
   const updateOrg = useUpdateVendorOrganization();
 
   if (isLoading && !org) {
@@ -196,7 +239,30 @@ export default function VendorOrganizationPage() {
     );
   }
 
+  if (isError) {
+    return (
+      <div className="mx-auto max-w-4xl space-y-4">
+        <PageHeader
+          eyebrow="Brand Identity"
+          title="Operator Organization"
+          subtitle="Manage parent hospitality brand details and public discovery portfolio."
+        />
+        <RetryErrorState
+          title="Could not load organization profile"
+          message={
+            error instanceof Error && error.message
+              ? error.message
+              : 'Unable to fetch your organization record. Editing is disabled until current data loads.'
+          }
+          isRetrying={isFetching}
+          onRetry={() => void refetch()}
+        />
+      </div>
+    );
+  }
+
   const orgModel = org as OrgModel | null | undefined;
+  const isNewProfile = orgModel === null;
   const verified =
     orgModel?.legalStatus === 'VERIFIED' || orgModel?.legalStatus === 'APPROVED';
 
@@ -208,8 +274,8 @@ export default function VendorOrganizationPage() {
         subtitle="Manage parent hospitality brand details and public discovery portfolio."
         actions={
           <div className="flex items-center gap-2">
-            <Badge variant={verified ? 'success' : 'warning'} size="sm">
-              {orgModel?.legalStatus || 'PENDING'}
+            <Badge variant={isNewProfile ? 'neutral' : verified ? 'success' : 'warning'} size="sm">
+              {isNewProfile ? 'NEW PROFILE' : orgModel?.legalStatus || 'PENDING'}
             </Badge>
             {orgModel?.slug ? (
               <Button
@@ -229,20 +295,20 @@ export default function VendorOrganizationPage() {
           key={orgModel?.slug || orgModel?.displayName || 'org'}
           org={orgModel}
           saving={updateOrg.isPending}
-          onSave={(payload) =>
-            updateOrg.mutate(payload, {
-              onSuccess: () => {
-                showToast.success('Saved', 'Organization profile synced.');
-                void refetch();
-              },
-              onError: (err: unknown) => {
-                showToast.error(
-                  'Update Failed',
-                  err instanceof Error ? err.message : 'Unable to save organization.',
-                );
-              },
-            })
-          }
+          onSave={async (payload) => {
+            try {
+              await updateOrg.mutateAsync(payload);
+              showToast.success('Saved', 'Organization profile synced.');
+              void refetch();
+              return true;
+            } catch (err: unknown) {
+              showToast.error(
+                'Update Failed',
+                err instanceof Error ? err.message : 'Unable to save organization.',
+              );
+              return false;
+            }
+          }}
         />
       </Card>
     </div>

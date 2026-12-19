@@ -216,7 +216,7 @@ function PlanEditorInner({
           />
           <Input
             label="Plan Name *"
-            placeholder="TripSplit Pro"
+            placeholder="Wakeru Pro"
             value={name}
             onChangeText={setName}
           />

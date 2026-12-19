@@ -4,15 +4,16 @@ export interface IAppReleaseData {
   _id?: string;
   id?: string;
   platform: 'android' | 'ios' | 'web';
-  version: string;
-  buildNumber?: number;
-  downloadUrl: string;
-  displayLabel?: string;
-  releaseNotes?: string;
+  available?: boolean;
+  version: string | null;
+  buildNumber?: number | null;
+  downloadUrl: string | null;
+  displayLabel?: string | null;
+  releaseNotes?: string | null;
   isActive: boolean;
   forceUpdate?: boolean;
-  minSupportedVersion?: string;
-  releasedAt: string;
+  minSupportedVersion?: string | null;
+  releasedAt: string | null;
 }
 
 export const appReleaseApi = {

@@ -158,7 +158,7 @@ export function WhatsAppSettlement() {
 • Rohan Sharma ➔ Alex Traveler: ₹14,250
 • Elena Rostova ➔ Vikram Joshi: ₹8,500
 
-✅ All group debts settled via TripSplit!`;
+✅ All group debts settled via Wakeru!`;
 
   return (
     <section id="whatsapp-settle" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">

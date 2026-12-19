@@ -173,7 +173,7 @@ function PublishBlueprintContent({
     if (!shareUrl || !publishedBlueprint) return;
     const res = await shareContent({
       title: publishedBlueprint.title,
-      text: `Check out "${publishedBlueprint.title}" on TripSplit:`,
+      text: `Check out "${publishedBlueprint.title}" on Wakeru:`,
       url: shareUrl,
     });
     if (res.copied) {

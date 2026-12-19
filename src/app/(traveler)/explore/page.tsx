@@ -6,7 +6,7 @@ import DiscoverClientPage from '../discover/client-page';
 export const metadata: Metadata = buildPageMetadata({
   title: 'Explore Wanderlust Stays, Hotels & Group Experiences',
   description:
-    'Browse verified local hotels, beachfront villas, guided adventures, and dining spots on Wakeru × TripSplit.',
+    'Browse verified local hotels, beachfront villas, guided adventures, and dining spots on Wakeru.',
   path: '/explore',
   keywords: [
     'explore wanderlust hotels',

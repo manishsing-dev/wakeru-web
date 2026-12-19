@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 export const runtime = 'nodejs';
 export const alt =
-  'TripSplit × Wakeru — Group Travel Splitting, Direct Hotel Bookings & Wanderlust Itineraries';
+  'Wakeru — Group Travel Splitting, Direct Hotel Bookings & Wanderlust Itineraries';
 export const size = {
   width: 1200,
   height: 630,
@@ -54,7 +54,7 @@ export default async function OpenGraphImage() {
               color: '#ffb350',
             }}
           >
-            TripSplit × Wakeru
+            Wakeru
           </div>
         </div>
 

@@ -10,7 +10,7 @@ import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
-import { parseCsvText } from '@/lib/exportUtils';
+import { escapeCsvCell, parseCsvText } from '@/lib/exportUtils';
 import { CATEGORY_METADATA_HINTS, masterItemFormSchema } from './masterEntities.config';
 
 const TOKEN_SELECT_STYLE: React.CSSProperties = {
@@ -44,6 +44,7 @@ export interface CsvPreviewRow {
   rowIndex: number;
   valid: boolean;
   error?: string;
+  rawRow?: Record<string, string>;
   payload?: {
     masterCategoryId: string;
     slug: string;
@@ -54,6 +55,30 @@ export interface CsvPreviewRow {
     isActive: boolean;
     metadata?: Record<string, unknown>;
   };
+}
+
+export interface CsvImportSummary {
+  created: number;
+  failed: number;
+  skipped: number;
+  invalid: number;
+  stoppedReason?: string;
+  failedDetails: Array<{ rowIndex: number; label: string; reason: string }>;
+}
+
+export function serializeRemainingCsv(
+  csvRawText: string,
+  rowsToKeep: CsvPreviewRow[],
+): string {
+  if (rowsToKeep.length === 0) return '';
+  const { headers } = parseCsvText(csvRawText);
+  if (headers.length === 0) return '';
+  const headerLine = headers.map((h) => escapeCsvCell(h)).join(',');
+  const dataLines = rowsToKeep
+    .filter((r): r is CsvPreviewRow & { rawRow: Record<string, string> } => Boolean(r.rawRow))
+    .map((r) => headers.map((h) => escapeCsvCell(r.rawRow[h] ?? '')).join(','));
+  if (dataLines.length === 0) return '';
+  return [headerLine, ...dataLines].join('\n');
 }
 
 export function MasterItemFormModal({
@@ -283,7 +308,12 @@ export function buildCsvPreviewRows(
           metadata = parsedMeta as Record<string, unknown>;
         }
       } catch {
-        return { rowIndex: idx + 1, valid: false, error: 'Invalid JSON in metadata column' };
+        return {
+          rowIndex: idx + 1,
+          valid: false,
+          error: 'Invalid JSON in metadata column',
+          rawRow: row,
+        };
       }
     }
 
@@ -303,11 +333,13 @@ export function buildCsvPreviewRows(
         rowIndex: idx + 1,
         valid: false,
         error: res.error.issues[0]?.message || 'Invalid row',
+        rawRow: row,
       };
     }
     return {
       rowIndex: idx + 1,
       valid: true,
+      rawRow: row,
       payload: { ...res.data, metadata },
     };
   });
@@ -323,6 +355,7 @@ export function MasterCsvImportModal({
   setCsvRawText,
   csvPreviewRows,
   csvImporting,
+  importSummary,
   onRunImport,
 }: {
   isOpen: boolean;
@@ -334,6 +367,7 @@ export function MasterCsvImportModal({
   setCsvRawText: (v: string) => void;
   csvPreviewRows: CsvPreviewRow[];
   csvImporting: boolean;
+  importSummary?: CsvImportSummary | null;
   onRunImport: () => void;
 }) {
   const validCount = csvPreviewRows.filter((r) => r.valid).length;
@@ -413,6 +447,53 @@ export function MasterCsvImportModal({
             style={TOKEN_TEXTAREA_STYLE}
           />
         </div>
+
+        {importSummary ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="space-y-2 border p-3 text-xs"
+            style={{
+              ...TOKEN_SUBTLE_PANEL_STYLE,
+              borderColor:
+                importSummary.failed > 0 || importSummary.skipped > 0
+                  ? 'var(--token-semantic-colors-feedback-error-border)'
+                  : 'var(--token-semantic-colors-border-subtle)',
+            }}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="success" size="sm">
+                Created: {importSummary.created}
+              </Badge>
+              <Badge variant={importSummary.failed > 0 ? 'danger' : 'neutral'} size="sm">
+                Failed: {importSummary.failed}
+              </Badge>
+              <Badge variant={importSummary.skipped > 0 ? 'warning' : 'neutral'} size="sm">
+                Skipped (unprocessed): {importSummary.skipped}
+              </Badge>
+              <Badge variant={importSummary.invalid > 0 ? 'warning' : 'neutral'} size="sm">
+                Invalid: {importSummary.invalid}
+              </Badge>
+            </div>
+            {importSummary.stoppedReason ? (
+              <p style={{ color: 'var(--token-semantic-colors-feedback-error-text)' }}>
+                Import stopped early: {importSummary.stoppedReason}. Created rows were removed from the editor below so you can safely retry the remaining rows.
+              </p>
+            ) : null}
+            {importSummary.failedDetails.length > 0 ? (
+              <ul className="space-y-1">
+                {importSummary.failedDetails.map((detail) => (
+                  <li
+                    key={`${detail.rowIndex}-${detail.label}`}
+                    style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+                  >
+                    Row {detail.rowIndex} ({detail.label}): {detail.reason}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
 
         {csvPreviewRows.length > 0 ? (
           <div

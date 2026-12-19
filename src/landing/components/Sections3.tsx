@@ -420,7 +420,7 @@ export function Receipts() {
                     <div className="text-center">
                       <span className="grid place-items-center mx-auto h-14 w-14 rounded-2xl bg-paper border border-ink/10 text-ink/65"><IconReceipt size={24} /></span>
                       <p className="mt-4 font-display font-bold text-ink text-[1.1rem]">Your expense appears here</p>
-                      <p className="mt-1.5 text-[0.85rem] text-ink/65 max-w-[260px] mx-auto">Scan or upload the receipt on the left to see TripSplit file it automatically.</p>
+                      <p className="mt-1.5 text-[0.85rem] text-ink/65 max-w-[260px] mx-auto">Scan or upload the receipt on the left to see Wakeru file it automatically.</p>
                     </div>
                   ) : (
                     <div className="w-full max-w-sm space-y-3.5">

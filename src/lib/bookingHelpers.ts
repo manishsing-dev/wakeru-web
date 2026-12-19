@@ -276,11 +276,12 @@ export function buildVendorStatusUpdatePayload(
             ? 'cancel'
             : 'decline';
 
+  const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+
   return {
     action,
     status: upper === 'REJECTED' ? 'DECLINED' : upper,
-    vendorNote: reason,
-    reason,
+    ...(trimmedReason ? { vendorNote: trimmedReason, reason: trimmedReason } : {}),
   };
 }
 

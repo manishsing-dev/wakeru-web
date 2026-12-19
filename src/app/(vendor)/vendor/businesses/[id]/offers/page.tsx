@@ -21,6 +21,28 @@ import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
 import { formatCurrency, formatDate } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 
+function validateOfferDiscount(
+  discountType: string,
+  rawValue: string,
+): { value?: number; error?: string } {
+  const normalizedType = discountType.trim().toUpperCase();
+  const isPercentage = normalizedType === 'PERCENTAGE';
+  const trimmed = rawValue.trim();
+  const parsed = Number(trimmed);
+
+  if (!trimmed || !Number.isFinite(parsed) || parsed <= 0) {
+    return {
+      error: isPercentage
+        ? 'Enter a discount percentage greater than 0 and up to 100.'
+        : 'Enter a fixed discount amount greater than 0.',
+    };
+  }
+  if (isPercentage && parsed > 100) {
+    return { error: 'Discount percentage cannot exceed 100%.' };
+  }
+  return { value: parsed };
+}
+
 function getDiscountLabel(offer: BusinessOffer) {
   const value = offer.discountValue;
   if (value === undefined) return 'Special deal';
@@ -52,6 +74,7 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
   const [editDescription, setEditDescription] = useState('');
   const [editDiscountType, setEditDiscountType] = useState('PERCENTAGE');
   const [editDiscountValue, setEditDiscountValue] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
 
   const { data: fetchedOfferDetail } = useVendorOfferDetail(selectedOfferId);
   const updateOfferMutation = useUpdateVendorOffer();
@@ -66,6 +89,7 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
       setOffers(res.data || []);
     } catch (err) {
       console.error(err);
+      setError('Could not load offers. Try refreshing the page.');
     } finally {
       setLoading(false);
     }
@@ -96,6 +120,12 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
     e.preventDefault();
     if (!title.trim()) return;
 
+    const discountCheck = validateOfferDiscount(discountType, discountValue);
+    if (discountCheck.error || discountCheck.value === undefined) {
+      setError(discountCheck.error || 'Enter a valid discount value.');
+      return;
+    }
+
     setIsCreating(true);
     setError(null);
     try {
@@ -103,7 +133,7 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
         title: title.trim(),
         description: description.trim(),
         discountType,
-        discountValue: Number(discountValue) || 10,
+        discountValue: discountCheck.value,
         status: 'active',
       });
       setTitle('');
@@ -187,7 +217,7 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
             <CardTitle className="text-lg">Create New Promotional Offer</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleCreateOffer} className="space-y-4">
+            <form onSubmit={handleCreateOffer} noValidate className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <Input
                   label="Offer Headline"
@@ -198,13 +228,20 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <div className="flex flex-col space-y-1.5">
-                    <label className="text-xs font-bold uppercase tracking-wider text-secondary">
+                    <label
+                      htmlFor="offer-discount-type"
+                      className="text-xs font-bold uppercase tracking-wider text-secondary"
+                    >
                       Discount Type
                     </label>
                     <select
+                      id="offer-discount-type"
                       className="h-10 rounded-control border border-default bg-surface px-3 text-xs font-medium text-primary focus:outline-none focus:ring-2"
                       value={discountType}
-                      onChange={e => setDiscountType(e.target.value)}
+                      onChange={e => {
+                        setDiscountType(e.target.value);
+                        if (error) setError(null);
+                      }}
                     >
                       <option value="PERCENTAGE">Percentage (%)</option>
                       <option value="FIXED_AMOUNT">Fixed Amount (₹)</option>
@@ -213,8 +250,14 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                   <Input
                     label="Value"
                     type="number"
+                    min="0.01"
+                    step="0.01"
+                    max={discountType === 'PERCENTAGE' ? '100' : undefined}
                     value={discountValue}
-                    onChange={e => setDiscountValue(e.target.value)}
+                    onChange={e => {
+                      setDiscountValue(e.target.value);
+                      if (error) setError(null);
+                    }}
                     required
                   />
                 </div>
@@ -309,7 +352,7 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                 </TableRow>
               ))}
 
-              {offers.length === 0 && (
+              {offers.length === 0 && !error && (
                 <TableRow>
                   <TableCell colSpan={4} className="!py-8 text-center text-xs text-secondary">
                     No offers yet. Add a promotion to show it to travelers.
@@ -356,6 +399,7 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                   setEditDescription(selectedOffer.description || '');
                   setEditDiscountType(selectedOffer.discountType || 'PERCENTAGE');
                   setEditDiscountValue(String(selectedOffer.discountValue ?? ''));
+                  setEditError(null);
                   setEditingOffer((v) => !v);
                 }}
               >
@@ -376,8 +420,19 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
         >
           {editingOffer ? (
             <form
+              noValidate
               onSubmit={(e) => {
                 e.preventDefault();
+                if (!editTitle.trim() || editTitle.trim().length < 2) {
+                  setEditError('Offer headline must be at least 2 characters.');
+                  return;
+                }
+                const discountCheck = validateOfferDiscount(editDiscountType, editDiscountValue);
+                if (discountCheck.error || discountCheck.value === undefined) {
+                  setEditError(discountCheck.error || 'Enter a valid discount value.');
+                  return;
+                }
+                setEditError(null);
                 updateOfferMutation.mutate(
                   {
                     offerId: selectedOffer.id,
@@ -386,39 +441,78 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                       title: editTitle.trim(),
                       description: editDescription.trim(),
                       discountType: editDiscountType,
-                      discountValue: Number(editDiscountValue) || 0,
+                      discountValue: discountCheck.value,
                     },
                   },
                   {
                     onSuccess: () => {
+                      setEditError(null);
                       setEditingOffer(false);
                       void reloadOffers();
                       showToast.success('Offer Updated', 'Changes saved to promotion.');
                     },
-                    onError: (err) => showToast.fromError(err, 'Offer Update Failed'),
+                    onError: (err) => {
+                      const msg = err instanceof Error ? err.message : 'Offer update failed.';
+                      setEditError(msg);
+                      showToast.fromError(err, 'Offer Update Failed');
+                    },
                   },
                 );
               }}
               className="space-y-3"
             >
-              <Input label="Offer Headline" value={editTitle} onChangeText={setEditTitle} required />
+              {editError ? (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-feedback-error bg-feedback-error px-3 py-2 text-xs text-error"
+                >
+                  {editError}
+                </p>
+              ) : null}
+              <Input
+                label="Offer Headline"
+                value={editTitle}
+                onChangeText={(v) => {
+                  setEditTitle(v);
+                  if (editError) setEditError(null);
+                }}
+                required
+              />
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-secondary mb-1">Type</label>
+                  <label
+                    htmlFor="edit-offer-discount-type"
+                    className="block text-xs font-semibold text-secondary mb-1"
+                  >
+                    Type
+                  </label>
                   <select
+                    id="edit-offer-discount-type"
                     value={editDiscountType}
-                    onChange={(e) => setEditDiscountType(e.target.value)}
+                    onChange={(e) => {
+                      setEditDiscountType(e.target.value);
+                      if (editError) setEditError(null);
+                    }}
                     className="w-full h-10 rounded-control border border-default bg-surface px-3 text-xs"
                   >
                     <option value="PERCENTAGE">Percentage (%)</option>
                     <option value="FIXED_AMOUNT">Fixed Amount (₹)</option>
+                    {editDiscountType === 'FIXED' ? (
+                      <option value="FIXED">Fixed Amount (₹)</option>
+                    ) : null}
                   </select>
                 </div>
                 <Input
                   label="Discount Value"
                   type="number"
+                  min="0.01"
+                  step="0.01"
+                  max={editDiscountType.toUpperCase() === 'PERCENTAGE' ? '100' : undefined}
                   value={editDiscountValue}
-                  onChangeText={setEditDiscountValue}
+                  onChangeText={(v) => {
+                    setEditDiscountValue(v);
+                    if (editError) setEditError(null);
+                  }}
                   required
                 />
               </div>

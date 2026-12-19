@@ -3,17 +3,15 @@
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  useAllVendorBookingRequests,
   useCompleteReservation,
   useUpdateBookingRequestStatus,
   useVendorBookingDetail,
+  useVendorBookingRequestsPaged,
 } from '@/hooks/useLocal';
+import { useDebouncedValue } from '@/hooks/useDebounce';
 import { BusinessDetailDrawer } from '@/features/vendor/BusinessDetailDrawer';
-import {
-  classifyVendorInboxBookings,
-  getVendorBookingDisplayStatus,
-} from '@/lib/bookingHelpers';
-import { formatCurrency, formatDate, formatDateRange, getInitials } from '@/lib/formatters';
+import { getVendorBookingDisplayStatus } from '@/lib/bookingHelpers';
+import { formatDate, formatDateRange, formatMinorCurrency, getInitials } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 import type { BookingRequest } from '@/types/local.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -25,7 +23,7 @@ import {
   ResponsiveDataView,
   type ResponsiveColumn,
 } from '@/design-system/components/CompactShellPrimitives';
-import { Skeleton } from '@/design-system/components/Feedback';
+import { RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
@@ -95,10 +93,28 @@ export default function VendorBookingsPage() {
   const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
   const [declineRequestId, setDeclineRequestId] = useState<string | null>(null);
   const [declineReason, setDeclineReason] = useState('');
+  const [declineError, setDeclineError] = useState<string | null>(null);
+  const debouncedSearch = useDebouncedValue(search.trim(), 250);
 
-  const { data: allBookings = [], isLoading, refetch } = useAllVendorBookingRequests({
+  const statusGroup =
+    tab === 'NEW' ? 'new' : tab === 'ACCEPTED' ? 'upcoming' : 'past';
+  const {
+    data: bookingsPage,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useVendorBookingRequestsPaged({
+    statusGroup,
+    search: debouncedSearch || undefined,
+    page,
+    limit: PAGE_SIZE,
     enabled: true,
   });
+  const bookings = bookingsPage?.items ?? [];
+  const pagination = bookingsPage?.pagination;
+  const serverCounts = bookingsPage?.counts;
+
   const detailQuery = useVendorBookingDetail(
     selectedBookingId || undefined,
     Boolean(selectedBookingId),
@@ -106,50 +122,18 @@ export default function VendorBookingsPage() {
   const updateStatus = useUpdateBookingRequestStatus();
   const completeReservation = useCompleteReservation();
 
-  const bookingGroups = useMemo(() => {
-    const now = new Date();
-    return {
-      new: classifyVendorInboxBookings(allBookings, 'new', now),
-      upcoming: classifyVendorInboxBookings(allBookings, 'upcoming', now),
-      past: classifyVendorInboxBookings(allBookings, 'past', now),
-    };
-  }, [allBookings]);
-
   const counts = {
-    new: bookingGroups.new.length,
-    upcoming: bookingGroups.upcoming.length,
-    past: bookingGroups.past.length,
+    new: serverCounts?.new ?? (tab === 'NEW' && !debouncedSearch ? pagination?.total ?? bookings.length : 0),
+    upcoming: serverCounts?.upcoming ?? (tab === 'ACCEPTED' && !debouncedSearch ? pagination?.total ?? bookings.length : 0),
+    past: serverCounts?.past ?? (tab === 'PAST' && !debouncedSearch ? pagination?.total ?? bookings.length : 0),
   };
 
-  const filtered = useMemo<BookingRequest[]>(() => {
-    const normalizedSearch = search.trim().toLowerCase();
-    const group =
-      tab === 'NEW'
-        ? bookingGroups.new
-        : tab === 'ACCEPTED'
-          ? bookingGroups.upcoming
-          : bookingGroups.past;
-    return group.filter((booking) => {
-      if (!normalizedSearch) return true;
-      return [
-        booking.travelerName,
-        booking.businessName,
-        booking.business?.name,
-        booking.business?.businessName,
-        booking.bookingReference,
-        booking.id,
-      ].some((value) => String(value || '').toLowerCase().includes(normalizedSearch));
-    });
-  }, [bookingGroups, search, tab]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const totalItems = pagination?.total ?? bookings.length;
+  const totalPages = Math.max(1, pagination?.totalPages ?? Math.ceil(totalItems / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
-  const pagedBookings = useMemo(
-    () => filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
-    [filtered, currentPage],
-  );
+  const pagedBookings = bookings;
 
-  const selectedSummary = filtered.find((booking) => booking.id === selectedBookingId);
+  const selectedSummary = bookings.find((booking) => booking.id === selectedBookingId);
   const selectedBooking = detailQuery.data ?? selectedSummary;
 
   const breakdown = selectedBooking?.priceBreakdown;
@@ -158,7 +142,7 @@ export default function VendorBookingsPage() {
     ? [
         {
           label: `Unit price · ${breakdown.unitLabel}`,
-          value: formatCurrency(breakdown.unitPriceMinor / 100, breakdownCurrency),
+          value: formatMinorCurrency(breakdown.unitPriceMinor, breakdownCurrency),
         },
         {
           label: 'Quantity',
@@ -168,29 +152,29 @@ export default function VendorBookingsPage() {
           label: 'Duration',
           value: `${breakdown.durationCount} ${breakdown.durationLabel}`,
         },
-        { label: 'Subtotal', value: formatCurrency(breakdown.subtotalMinor / 100, breakdownCurrency) },
-        { label: 'Tax', value: formatCurrency(breakdown.taxMinor / 100, breakdownCurrency) },
+        { label: 'Subtotal', value: formatMinorCurrency(breakdown.subtotalMinor, breakdownCurrency) },
+        { label: 'Tax', value: formatMinorCurrency(breakdown.taxMinor, breakdownCurrency) },
         {
           label: 'Discount',
-          value: formatCurrency(-breakdown.discountMinor / 100, breakdownCurrency),
+          value: formatMinorCurrency(-breakdown.discountMinor, breakdownCurrency),
         },
         ...(breakdown.platformFeeMinor !== undefined
-          ? [{ label: 'Platform fee', value: formatCurrency(breakdown.platformFeeMinor / 100, breakdownCurrency) }]
+          ? [{ label: 'Platform fee', value: formatMinorCurrency(breakdown.platformFeeMinor, breakdownCurrency) }]
           : []),
         ...(breakdown.commissionMinor !== undefined
-          ? [{ label: 'Commission', value: formatCurrency(breakdown.commissionMinor / 100, breakdownCurrency) }]
+          ? [{ label: 'Commission', value: formatMinorCurrency(breakdown.commissionMinor, breakdownCurrency) }]
           : []),
         ...(breakdown.convenienceFeeMinor !== undefined
-          ? [{ label: 'Convenience fee', value: formatCurrency(breakdown.convenienceFeeMinor / 100, breakdownCurrency) }]
+          ? [{ label: 'Convenience fee', value: formatMinorCurrency(breakdown.convenienceFeeMinor, breakdownCurrency) }]
           : []),
         ...(breakdown.gatewayFeeMinor !== undefined
-          ? [{ label: 'Gateway fee', value: formatCurrency(breakdown.gatewayFeeMinor / 100, breakdownCurrency) }]
+          ? [{ label: 'Gateway fee', value: formatMinorCurrency(breakdown.gatewayFeeMinor, breakdownCurrency) }]
           : []),
         ...(breakdown.travelerPaysMinor !== undefined
-          ? [{ label: 'Traveler pays', value: formatCurrency(breakdown.travelerPaysMinor / 100, breakdownCurrency) }]
+          ? [{ label: 'Traveler pays', value: formatMinorCurrency(breakdown.travelerPaysMinor, breakdownCurrency) }]
           : []),
         ...(breakdown.hostReceivesMinor !== undefined
-          ? [{ label: 'Host receives', value: formatCurrency(breakdown.hostReceivesMinor / 100, breakdownCurrency) }]
+          ? [{ label: 'Host receives', value: formatMinorCurrency(breakdown.hostReceivesMinor, breakdownCurrency) }]
           : []),
       ]
     : [];
@@ -223,6 +207,7 @@ export default function VendorBookingsPage() {
   const handleAction = (requestId: string, status: 'ACCEPTED' | 'DECLINED') => {
     if (status === 'DECLINED') {
       setDeclineReason('');
+      setDeclineError(null);
       setDeclineRequestId(requestId);
       return;
     }
@@ -235,6 +220,12 @@ export default function VendorBookingsPage() {
           setSelectedBookingId(null);
           void refetch();
         },
+        onError: (err: unknown) => {
+          showToast.error(
+            'Could not accept booking',
+            err instanceof Error ? err.message : 'Please try again.',
+          );
+        },
       },
     );
   };
@@ -242,19 +233,30 @@ export default function VendorBookingsPage() {
   const handleConfirmDecline = (e: React.FormEvent) => {
     e.preventDefault();
     if (!declineRequestId) return;
+    setDeclineError(null);
+    const trimmedReason = declineReason.trim();
     updateStatus.mutate(
       {
         requestId: declineRequestId,
         status: 'DECLINED',
-        rejectionReason: declineReason.trim() || 'Dates unavailable for this listing',
+        ...(trimmedReason ? { rejectionReason: trimmedReason } : {}),
       },
       {
         onSuccess: () => {
           showToast.info('Declined', 'Booking request declined.');
           setDeclineRequestId(null);
           setDeclineReason('');
+          setDeclineError(null);
           setSelectedBookingId(null);
           void refetch();
+        },
+        onError: (err: unknown) => {
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : 'Could not decline booking request. Please try again.';
+          setDeclineError(message);
+          showToast.error('Decline Failed', message);
         },
       },
     );
@@ -413,7 +415,7 @@ export default function VendorBookingsPage() {
         align: 'right',
         renderCell: (booking) => (
           <span className="whitespace-nowrap text-xs font-semibold tabular-nums">
-            {formatCurrency((booking.priceSnapshotMinor ?? 0) / 100, booking.currency || 'INR')}
+            {formatMinorCurrency(booking.priceSnapshotMinor ?? 0, booking.currency || 'INR')}
           </span>
         ),
       },
@@ -481,12 +483,20 @@ export default function VendorBookingsPage() {
         searchPlaceholder="Search guest, venue, or booking ref..."
       />
 
+      {isError ? (
+        <RetryErrorState
+          title="Could not load booking requests"
+          message="Your booking inbox is unavailable right now. Please retry."
+          isRetrying={isFetching}
+          onRetry={() => void refetch()}
+        />
+      ) : (
       <ResponsiveDataView<BookingRequest>
         items={pagedBookings}
         getRowKey={(b) => b.id}
         columns={columns}
         onRowClick={(booking) => setSelectedBookingId(booking.id)}
-        isLoading={isLoading && allBookings.length === 0}
+        isLoading={isLoading && bookings.length === 0}
         onRetry={() => void refetch()}
         tableAriaLabel="Vendor bookings list"
         emptyState={{
@@ -501,7 +511,7 @@ export default function VendorBookingsPage() {
             ? {
                 page: currentPage,
                 totalPages,
-                totalItems: filtered.length,
+                totalItems,
                 onPageChange: setPage,
               }
             : undefined
@@ -516,7 +526,7 @@ export default function VendorBookingsPage() {
           return {
             title: booking.travelerName || 'Traveler',
             subtitle: `${businessName} · #${booking.bookingReference || booking.id.slice(-6)}`,
-            meta: `${formatDateRange(booking.checkInDate || booking.bookingDate, booking.checkOutDate)} · ${formatCurrency((booking.priceSnapshotMinor ?? 0) / 100, booking.currency || 'INR')}`,
+            meta: `${formatDateRange(booking.checkInDate || booking.bookingDate, booking.checkOutDate)} · ${formatMinorCurrency(booking.priceSnapshotMinor ?? 0, booking.currency || 'INR')}`,
             status: (
               <Badge variant={getStatusVariant(st)} size="sm">
                 {getStatusLabel(st)}
@@ -525,6 +535,7 @@ export default function VendorBookingsPage() {
           };
         }}
       />
+      )}
 
       {selectedBooking ? (
         <BusinessDetailDrawer
@@ -615,8 +626,8 @@ export default function VendorBookingsPage() {
                     Total amount
                   </Typography>
                   <p className="text-lg font-bold tabular-nums text-primary">
-                    {formatCurrency(
-                      (selectedBooking.priceSnapshotMinor ?? 0) / 100,
+                    {formatMinorCurrency(
+                      selectedBooking.priceSnapshotMinor ?? 0,
                       selectedBooking.currency || 'INR',
                     )}
                   </p>
@@ -819,7 +830,7 @@ export default function VendorBookingsPage() {
                         >
                           <span>Total</span>
                           <span className="tabular-nums">
-                            {formatCurrency(breakdown.totalMinor / 100, breakdownCurrency)}
+                            {formatMinorCurrency(breakdown.totalMinor, breakdownCurrency)}
                           </span>
                         </div>
                       </div>
@@ -882,19 +893,45 @@ export default function VendorBookingsPage() {
 
       <Modal
         isOpen={Boolean(declineRequestId)}
-        onClose={() => setDeclineRequestId(null)}
+        onClose={() => {
+          setDeclineRequestId(null);
+          setDeclineError(null);
+        }}
         title="Decline Booking Request"
         description="Share an optional note explaining why this request cannot be accommodated."
       >
         <form onSubmit={handleConfirmDecline} className="space-y-4">
+          {declineError ? (
+            <div
+              role="alert"
+              className="rounded-lg border px-3 py-2 text-xs"
+              style={{
+                borderColor: 'var(--token-semantic-colors-feedback-error-border)',
+                backgroundColor: 'var(--token-semantic-colors-feedback-error-background)',
+                color: 'var(--token-semantic-colors-feedback-error-text)',
+              }}
+            >
+              {declineError} The request remains pending; update your note or retry.
+            </div>
+          ) : null}
           <Input
             label="Reason (Optional)"
             placeholder="e.g. Room maintenance on requested dates"
             value={declineReason}
-            onChangeText={setDeclineReason}
+            onChangeText={(value) => {
+              setDeclineReason(value);
+              if (declineError) setDeclineError(null);
+            }}
           />
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setDeclineRequestId(null)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setDeclineRequestId(null);
+                setDeclineError(null);
+              }}
+            >
               Cancel
             </Button>
             <Button type="submit" variant="danger" isLoading={updateStatus.isPending}>

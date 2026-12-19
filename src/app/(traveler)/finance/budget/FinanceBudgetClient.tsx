@@ -11,6 +11,7 @@ import {
   useUpdateBudgetEntry,
 } from '@/hooks/useFinance';
 import { formatCurrency } from '@/lib/formatters';
+import { useRegionStore } from '@/stores/region.store';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -43,6 +44,7 @@ interface DashboardCategoryBreakdown {
 
 interface BudgetFormInnerProps {
   budgetId?: string;
+  currency: string;
   currentMonth: string;
   formattedMonth: string;
   initialTotalBudget: string;
@@ -55,6 +57,7 @@ interface BudgetFormInnerProps {
 
 function FinanceBudgetInner({
   budgetId,
+  currency,
   currentMonth,
   formattedMonth,
   initialTotalBudget,
@@ -121,7 +124,7 @@ function FinanceBudgetInner({
     if (sumOfCategories > parsedTotal) {
       showToast.warning(
         'Budget Exceeded',
-        `Category budgets total ${formatCurrency(sumOfCategories, 'INR')}, exceeding your overall budget of ${formatCurrency(parsedTotal, 'INR')}.`,
+        `Category budgets total ${formatCurrency(sumOfCategories, currency)}, exceeding your overall budget of ${formatCurrency(parsedTotal, currency)}.`,
       );
       return;
     }
@@ -241,7 +244,7 @@ function FinanceBudgetInner({
                     SPENT
                   </Typography>
                   <Typography variant="h3" weight="bold" color="textPrimary">
-                    {formatCurrency(currentSpent, 'INR')}
+                    {formatCurrency(currentSpent, currency)}
                   </Typography>
                 </div>
                 <div>
@@ -257,7 +260,7 @@ function FinanceBudgetInner({
                           : 'var(--token-semantic-colors-positive)',
                     }}
                   >
-                    {formatCurrency(Math.abs(remaining), 'INR')}
+                    {formatCurrency(Math.abs(remaining), currency)}
                   </p>
                 </div>
               </div>
@@ -315,7 +318,7 @@ function FinanceBudgetInner({
                   </Typography>
                 </div>
                 <Typography variant="body" weight="bold" color="textPrimary" className="tabular-nums">
-                  {formatCurrency(cat.spent, 'INR')}
+                  {formatCurrency(cat.spent, currency)}
                 </Typography>
               </div>
             ))}
@@ -348,13 +351,13 @@ function FinanceBudgetInner({
                     </Typography>
                     {cat.count && cat.count > 0 ? (
                       <Typography variant="caption" color="textTertiary">
-                        {cat.count} tx · {formatCurrency(cat.allTimeSpent || 0, 'INR')} total
+                        {cat.count} tx · {formatCurrency(cat.allTimeSpent || 0, currency)} total
                       </Typography>
                     ) : null}
                   </div>
                   {spent > 0 && (
                     <Typography variant="caption" color="textSecondary" className="tabular-nums">
-                      Spent {formatCurrency(spent, 'INR')}
+                      Spent {formatCurrency(spent, currency)}
                     </Typography>
                   )}
                 </div>
@@ -380,8 +383,8 @@ function FinanceBudgetInner({
                     }}
                   >
                     {isOver
-                      ? `${formatCurrency(spent - limitVal, 'INR')} over limit`
-                      : `${formatCurrency(limitVal - spent, 'INR')} remaining`}
+                      ? `${formatCurrency(spent - limitVal, currency)} over limit`
+                      : `${formatCurrency(limitVal - spent, currency)} remaining`}
                   </p>
                 )}
               </div>
@@ -423,6 +426,7 @@ function FinanceBudgetInner({
 }
 
 export function FinanceBudgetClient() {
+  const regionCurrency = useRegionStore((s) => s.currency);
   const [monthKey] = useState(() => new Date().toISOString().slice(0, 7));
   const [formattedMonth] = useState(() =>
     new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
@@ -436,10 +440,10 @@ export function FinanceBudgetClient() {
 
   const dashboard = (dashboardData as {
     data?: {
-      monthlyOverview?: { budget?: number; totalExpense?: number };
+      monthlyOverview?: { budget?: number; totalExpense?: number; currency?: string };
       categoryBreakdown?: DashboardCategoryBreakdown[];
     };
-    monthlyOverview?: { budget?: number; totalExpense?: number };
+    monthlyOverview?: { budget?: number; totalExpense?: number; currency?: string };
     categoryBreakdown?: DashboardCategoryBreakdown[];
   } | undefined);
 
@@ -528,10 +532,17 @@ export function FinanceBudgetClient() {
   const initialTotalBudget =
     resolvedBudgetCap > 0 ? String(resolvedBudgetCap) : '';
 
+  const budgetCurrency =
+    (currentBudget as { currency?: string } | undefined)?.currency ||
+    monthlyOverview?.currency ||
+    regionCurrency ||
+    'INR';
+
   return (
     <FinanceBudgetInner
       key={`${monthKey}_${currentBudget?._id || 'new'}_${initialTotalBudget}_${Object.keys(initialCategoryBudgets).length}`}
       budgetId={currentBudget?._id}
+      currency={budgetCurrency}
       currentMonth={monthKey}
       formattedMonth={formattedMonth}
       initialTotalBudget={initialTotalBudget}

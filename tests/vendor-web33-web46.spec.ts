@@ -1,0 +1,486 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+async function authenticateAsVendor(page: Page, baseURL: string) {
+  await page.context().addCookies([
+    { name: 'wakeru_access_token', value: 'qa_vendor_token', url: baseURL },
+  ]);
+  await page.context().addInitScript(() => {
+    localStorage.setItem(
+      'wakeru_consent_preferences_v1',
+      JSON.stringify({
+        hasRecordedDecision: true,
+        source: 'banner',
+        updatedAt: new Date().toISOString(),
+        location: false,
+        camera: false,
+        contacts: false,
+        marketing: false,
+        analytics: false,
+      }),
+    );
+  });
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          user: {
+            id: 'usr_vendor_qa',
+            _id: 'usr_vendor_qa',
+            role: 'vendor',
+            roles: ['vendor'],
+            name: 'Vendor QA',
+            email: 'vendor@wakeru.test',
+            photoURL: 'https://cdn.wakeru.test/original-avatar.png',
+          },
+        },
+      }),
+    }),
+  );
+  await page.route('**/api/v1/vendor/session**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          vendor: {
+            id: 'ven_qa',
+            businessName: 'Coastal Retreats',
+            email: 'vendor@wakeru.test',
+            kycStatus: 'VERIFIED',
+          },
+          role: 'vendor',
+          authenticated: true,
+        },
+      }),
+    }),
+  );
+  await page.route('**/api/v1/platform/flags**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: { adsEnabled: true, marketplaceEnabled: true, vendorRegistrationEnabled: true },
+      }),
+    }),
+  );
+  await page.route('**/api/v1/vendor/businesses/summary**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: [],
+        pagination: { page: 1, limit: 50, total: 0, totalPages: 1 },
+      }),
+    }),
+  );
+}
+
+test('WEB-33 & WEB-38: vendor payouts renders currency-aware scales and explicit error states instead of zero balances', async ({
+  page,
+  baseURL,
+}) => {
+  await authenticateAsVendor(page, baseURL!);
+  let failAll = true;
+
+  await page.route('**/api/v1/vendor/payouts**', (route) =>
+    route.fulfill(
+      failAll
+        ? { status: 422, contentType: 'application/json', body: JSON.stringify({ success: false, message: 'Payouts unavailable' }) }
+        : {
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              success: true,
+              data: {
+                payoutAccount: { payoutCurrency: 'JPY', payoutSchedule: 'weekly' },
+                summary: { completedEarningsMinor: 1500 },
+              },
+            }),
+          },
+    ),
+  );
+  await page.route('**/api/v1/vendor/wallet**', (route) =>
+    route.fulfill(
+      failAll
+        ? { status: 422, contentType: 'application/json', body: JSON.stringify({ success: false, message: 'Wallet unavailable' }) }
+        : {
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              success: true,
+              data: { currency: 'JPY', walletBalanceMinor: '1500', pendingEscrowMinor: '2500' },
+            }),
+          },
+    ),
+  );
+  await page.route('**/api/v1/vendor/ledger**', (route) =>
+    route.fulfill(
+      failAll
+        ? { status: 422, contentType: 'application/json', body: JSON.stringify({ success: false, message: 'Ledger unavailable' }) }
+        : {
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              success: true,
+              data: {
+                items: [
+                  { id: 'ldg_kwd', entryType: 'ESCROW_CREDIT', amountMinor: '1234', currency: 'KWD', createdAt: '2026-12-19T10:00:00Z' },
+                  { id: 'ldg_inr', entryType: 'ESCROW_CREDIT', amountMinor: '1234', currency: 'INR', createdAt: '2026-12-19T09:00:00Z' },
+                ],
+                pagination: { page: 1, limit: 20, total: 2, totalPages: 1 },
+              },
+            }),
+          },
+    ),
+  );
+  await page.route('**/api/v1/vendor/gst-statements**', (route) =>
+    route.fulfill(
+      failAll
+        ? { status: 422, contentType: 'application/json', body: JSON.stringify({ success: false, message: 'GST unavailable' }) }
+        : {
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              success: true,
+              data: { currency: 'INR', totals: { grossVolumeMinor: '1234', taxTotalMinor: '222' }, sacSummary: [] },
+            }),
+          },
+    ),
+  );
+  await page.route('**/api/v1/vendor/invoices**', (route) =>
+    route.fulfill(
+      failAll
+        ? { status: 422, contentType: 'application/json', body: JSON.stringify({ success: false, message: 'Invoices unavailable' }) }
+        : {
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              success: true,
+              data: [
+                { id: 'inv_1', invoiceNumber: 'INV-KWD-1', currency: 'KWD', status: 'paid', issuedAt: '2026-12-19T10:00:00Z', grossAmountMinor: '1234', platformFeeMinor: '0', taxMinor: '0', netPayoutMinor: '1234', sacHsnCode: '998559' },
+              ],
+            }),
+          },
+    ),
+  );
+
+  await page.goto('/vendor/payouts');
+  await expect(page.getByText('Could not load wallet ledger')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Could not load current wallet or payout totals')).toBeVisible();
+  await expect(page.getByText('No Ledger Activity Yet')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Withdraw Balance/i })).toBeDisabled();
+  expect(await page.locator('main').innerText()).not.toContain('₹0.00');
+
+  failAll = false;
+  const retries = page.getByRole('button', { name: /Try Again/i });
+  const count = await retries.count();
+  for (let i = 0; i < count; i += 1) {
+    await retries.first().click();
+  }
+  await expect(page.getByText('INV-KWD-1')).toBeVisible({ timeout: 20_000 });
+  const text = await page.locator('main').innerText();
+  expect(text).toContain('1,500');
+  expect(text).toContain('1.234');
+  expect(text).toContain('12.34');
+  expect(text).not.toMatch(/[¥￥]\s*15(\.00)?\b/);
+});
+
+test('WEB-37, WEB-39, WEB-45, WEB-46: booking inbox server pagination, error state, blank decline omission, and decline failure feedback', async ({
+  page,
+  baseURL,
+}) => {
+  await authenticateAsVendor(page, baseURL!);
+  const rows = Array.from({ length: 31 }, (_, idx) => ({
+    id: `bk_${idx}`,
+    bookingReference: `WK-${String(idx).padStart(2, '0')}`,
+    travelerName: `QA Guest ${idx}`,
+    businessName: 'Coastal Villa',
+    status: 'REQUESTED',
+    guestCount: 2,
+    currency: 'JPY',
+    priceSnapshotMinor: 1500,
+    checkInDate: '2026-12-25',
+    checkOutDate: '2026-12-26',
+    createdAt: '2026-12-19T10:00:00Z',
+  }));
+  let failList = true;
+  let failPatch = true;
+  const patchPayloads: Array<Record<string, unknown>> = [];
+
+  await page.route('**/api/v1/vendor/booking-requests/bk_0', (route) => {
+    if (route.request().method() === 'PATCH') {
+      patchPayloads.push(route.request().postDataJSON() as Record<string, unknown>);
+      if (failPatch) {
+        return route.fulfill({
+          status: 422,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: false, message: 'Transition rejected by policy' }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, data: { ...rows[0], status: 'DECLINED' } }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: rows[0] }),
+    });
+  });
+
+  await page.route('**/api/v1/vendor/booking-requests?**', (route) => {
+    if (failList) {
+      return route.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: false, message: 'Bookings service error' }),
+      });
+    }
+    const url = new URL(route.request().url());
+    const p = Number(url.searchParams.get('page') || '1');
+    const limit = Number(url.searchParams.get('limit') || '20');
+    const q = (url.searchParams.get('search') || '').trim().toLowerCase();
+    const filtered = q
+      ? rows.filter(
+          (r) =>
+            r.travelerName.toLowerCase().includes(q) ||
+            r.bookingReference.toLowerCase().includes(q),
+        )
+      : rows;
+    const start = (p - 1) * limit;
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: filtered.slice(start, start + limit),
+        requests: filtered.slice(start, start + limit),
+        pagination: {
+          page: p,
+          limit,
+          total: filtered.length,
+          totalPages: Math.max(1, Math.ceil(filtered.length / limit)),
+        },
+        counts: { new: 31, upcoming: 0, past: 0 },
+      }),
+    });
+  });
+
+  await page.goto('/vendor/bookings');
+  await expect(page.getByText('Could not load booking requests')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('No bookings in this view')).toHaveCount(0);
+
+  failList = false;
+  await page.getByRole('button', { name: /Try Again/i }).click();
+  await expect(page.getByRole('tab', { name: /New · 31/i })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('table').getByText('QA Guest 0')).toBeVisible();
+  expect(await page.getByRole('table').innerText()).toContain('1,500');
+  expect(await page.getByRole('table').innerText()).not.toMatch(/[¥￥]\s*15(\.00)?\b/);
+
+  // Page 2 reaches row 31 (QA Guest 30)
+  await page.getByRole('button', { name: /^Next$/i }).click();
+  await expect(page.getByRole('table').getByText('QA Guest 30')).toBeVisible();
+
+  // Search hits server directly and finds QA Guest 0
+  await page.getByPlaceholder(/Search guest, venue, or booking ref/i).fill('WK-00');
+  await expect(page.getByRole('table').getByText('QA Guest 0')).toBeVisible();
+
+  // WEB-45 & WEB-46: blank optional decline omits reason/vendorNote; 422 shows inline error; retry succeeds
+  await page.getByRole('table').getByText('QA Guest 0').click();
+  await page.getByRole('button', { name: /^Decline$/i }).click();
+  await page.getByRole('button', { name: /Confirm Decline/i }).click();
+
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText(/Transition rejected by policy/i);
+  expect(patchPayloads).toHaveLength(1);
+  expect(patchPayloads[0]).not.toHaveProperty('reason');
+  expect(patchPayloads[0]).not.toHaveProperty('vendorNote');
+
+  failPatch = false;
+  await page.getByRole('button', { name: /Confirm Decline/i }).click();
+  await expect(page.getByRole('button', { name: /Confirm Decline/i })).toHaveCount(0);
+  expect(patchPayloads).toHaveLength(2);
+});
+
+test('WEB-35, WEB-36, WEB-39: vendor support paginates 21 tickets, resets draft per thread, and shows errors', async ({
+  page,
+  baseURL,
+}) => {
+  await authenticateAsVendor(page, baseURL!);
+  const tickets = Array.from({ length: 21 }, (_, idx) => ({
+    id: `tkt_${idx}`,
+    ticketNumber: `TKT-${String(idx).padStart(3, '0')}`,
+    subject: `Support Case ${idx}`,
+    description: `Description ${idx}`,
+    category: 'payout',
+    priority: 'normal',
+    status: 'open',
+    createdAt: '2026-12-19T10:00:00Z',
+    updatedAt: '2026-12-19T10:00:00Z',
+  }));
+  let failTickets = true;
+
+  await page.route('**/api/v1/vendor/support/tickets?**', (route) => {
+    if (failTickets) {
+      return route.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: false, message: 'Support queue unavailable' }),
+      });
+    }
+    const url = new URL(route.request().url());
+    const p = Number(url.searchParams.get('page') || '1');
+    const limit = Number(url.searchParams.get('limit') || '20');
+    const start = (p - 1) * limit;
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: tickets.slice(start, start + limit),
+        pagination: {
+          page: p,
+          limit,
+          total: tickets.length,
+          totalPages: Math.max(1, Math.ceil(tickets.length / limit)),
+        },
+      }),
+    });
+  });
+
+  await page.route('**/api/v1/vendor/support/tickets/tkt_*', (route) => {
+    const id = route.request().url().split('/').pop()!;
+    const idx = Number(id.replace('tkt_', ''));
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: { ...tickets[idx], messages: [] },
+      }),
+    });
+  });
+
+  await page.goto('/vendor/support');
+  await expect(page.getByText('Could not load support tickets')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('No Support Tickets')).toHaveCount(0);
+
+  failTickets = false;
+  await page.getByRole('button', { name: /Try Again/i }).click();
+  await expect(page.getByText('Support Case 0')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Page 1 of 2 · 21 total')).toBeVisible();
+
+  // WEB-36: draft on case 0 does NOT follow into case 1 after Escape
+  await page.getByRole('button', { name: /Open Thread/i }).first().click();
+  const composer = page.getByPlaceholder(/Write a reply to Wakeru Support/i);
+  await expect(composer).toBeVisible();
+  await composer.fill('Draft for first case');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /Open Thread/i }).nth(1).click();
+  await expect(composer).toHaveValue('');
+  await page.keyboard.press('Escape');
+
+  // WEB-35: reach ticket 21 on page 2, then filter change resets page to 1
+  await page.getByRole('button', { name: /^Next$/i }).click();
+  await expect(page.getByText('Support Case 20')).toBeVisible();
+  await expect(page.getByText('Page 2 of 2 · 21 total')).toBeVisible();
+  await page.getByRole('tab', { name: /^Open$/i }).click();
+  await expect(page.getByText('Page 1 of 2 · 21 total')).toBeVisible();
+});
+
+test('WEB-42 & WEB-43: org load failure blocks editing; brand logo never posts to /users/profile-picture', async ({
+  page,
+  baseURL,
+}) => {
+  await authenticateAsVendor(page, baseURL!);
+  let failOrg = true;
+  let profilePicturePosts = 0;
+  let orgLogoPosts = 0;
+  let orgPatches = 0;
+
+  await page.route('**/api/v1/users/profile-picture**', (route) => {
+    profilePicturePosts += 1;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true }) });
+  });
+  await page.route('**/api/v1/vendor/organization/logo/upload', (route) => {
+    orgLogoPosts += 1;
+    return route.fulfill({
+      status: 201,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: { logoUrl: 'https://cdn.wakeru.test/org-brand.png' } }),
+    });
+  });
+  await page.route('**/api/v1/vendor/organization', (route) => {
+    if (route.request().method() === 'PATCH') {
+      orgPatches += 1;
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          data: {
+            displayName: 'Coastal Retreats',
+            legalName: 'Coastal Pvt Ltd',
+            slug: 'coastal-retreats',
+            logoUrl: 'https://cdn.wakeru.test/org-brand.png',
+            legalStatus: 'VERIFIED',
+          },
+        }),
+      });
+    }
+    if (failOrg) {
+      return route.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: false, message: 'Org read failed' }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          displayName: 'Coastal Retreats',
+          legalName: 'Coastal Pvt Ltd',
+          slug: 'coastal-retreats',
+          legalStatus: 'VERIFIED',
+        },
+      }),
+    });
+  });
+
+  await page.goto('/vendor/organization');
+  await expect(page.getByText('Could not load organization profile')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: /Save Organization Profile/i })).toHaveCount(0);
+
+  failOrg = false;
+  await page.getByRole('button', { name: /Try Again/i }).click();
+  await expect(page.locator('input[value="Coastal Retreats"]')).toBeVisible({ timeout: 15_000 });
+
+  // Selecting logo previews locally without posting to /users/profile-picture or uploading early
+  const fileInput = page.locator('input[type="file"]');
+  await fileInput.setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: TINY_PNG });
+  await expect(page.getByText(/Preview only/i)).toBeVisible();
+  expect(profilePicturePosts).toBe(0);
+  expect(orgLogoPosts).toBe(0);
+  expect(orgPatches).toBe(0);
+
+  // Saving uploads to dedicated org endpoint and then PATCHes organization
+  await page.getByRole('button', { name: 'Save Organization Profile', exact: true }).click();
+  await expect.poll(() => orgLogoPosts).toBe(1);
+  await expect.poll(() => orgPatches).toBe(1);
+  expect(profilePicturePosts).toBe(0);
+});

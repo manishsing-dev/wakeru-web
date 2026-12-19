@@ -159,9 +159,9 @@ export function TwoFactorSettingsClient() {
   const handleShareBackupCodes = async () => {
     if (!backupCodes.length) return;
     const result = await shareContent({
-      title: 'TripSplit Two-Factor Recovery Codes',
+      title: 'Wakeru Two-Factor Recovery Codes',
       text: [
-        'TripSplit Two-Factor Authentication Recovery Codes',
+        'Wakeru Two-Factor Authentication Recovery Codes',
         `Account: ${user?.email || ''}`,
         'Each code can only be used once:',
         '',
@@ -339,7 +339,7 @@ export function TwoFactorSettingsClient() {
               <Typography variant="bodySm" color="textSecondary">
                 {isEnabled
                   ? 'A 6-digit verification code from your authenticator app is required each time you sign in with your password or Google account.'
-                  : 'Protect your TripSplit account by requiring a 6-digit code from an authenticator app like Google Authenticator, Authy, or 1Password when signing in.'}
+                  : 'Protect your Wakeru account by requiring a 6-digit code from an authenticator app like Google Authenticator, Authy, or 1Password when signing in.'}
               </Typography>
 
               {isEnabled ? (

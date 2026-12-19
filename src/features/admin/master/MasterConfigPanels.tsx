@@ -329,10 +329,16 @@ export function MasterCategoriesPanel({
 export function MasterMappingsPanel({
   businessCategories,
   allItems,
+  itemsLoading = false,
+  itemsError = null,
+  onRetryItems,
   onPermissionError,
 }: PanelCommonProps & {
   businessCategories: MasterItem[];
   allItems: MasterItem[];
+  itemsLoading?: boolean;
+  itemsError?: string | null;
+  onRetryItems?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [selectedSlug, setSelectedSlug] = useState(
@@ -449,10 +455,17 @@ export function MasterMappingsPanel({
             <select
               value={newItemId}
               onChange={(e) => setNewItemId(e.target.value)}
+              disabled={itemsLoading || Boolean(itemsError)}
               className="w-full border px-3 py-2"
               style={TOKEN_SELECT_STYLE}
             >
-              <option value="">Select item to map...</option>
+              <option value="">
+                {itemsLoading
+                  ? 'Loading master items...'
+                  : itemsError
+                    ? 'Unable to load items'
+                    : 'Select item to map...'}
+              </option>
               {allItems.map((it) => (
                 <option key={it.id} value={it.id}>
                   {it.name} ({it.categorySlug || it.slug})
@@ -463,12 +476,26 @@ export function MasterMappingsPanel({
               variant="primary"
               size="sm"
               isLoading={addMutation.isPending}
-              disabled={!newItemId || !selectedCategory?.id}
+              disabled={!newItemId || !selectedCategory?.id || itemsLoading || Boolean(itemsError)}
               onClick={() => addMutation.mutate()}
             >
               Link
             </Button>
           </div>
+          {itemsError ? (
+            <div className="flex items-center justify-between gap-2 pt-1 text-xs" style={{ color: 'var(--token-semantic-colors-feedback-error-text)' }}>
+              <span>{itemsError}</span>
+              {onRetryItems ? (
+                <Button size="sm" variant="outline" onClick={onRetryItems}>
+                  Retry
+                </Button>
+              ) : null}
+            </div>
+          ) : !itemsLoading ? (
+            <p className="text-xs text-text-secondary">
+              Showing all {allItems.length} master item{allItems.length === 1 ? '' : 's'} across pages.
+            </p>
+          ) : null}
           <div className="flex gap-4 pt-1">
             <label className="flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer">
               <input

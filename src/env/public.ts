@@ -40,7 +40,7 @@ export const publicEnv = publicEnvSchema.parse({
 });
 
 export const runtimeConfig = {
-  APP_NAME: 'TripSplit',
+  APP_NAME: 'Wakeru',
   ENVIRONMENT: publicEnv.NEXT_PUBLIC_APP_ENV,
   IS_DEV: publicEnv.NEXT_PUBLIC_APP_ENV === 'development',
   API_URL: publicEnv.NEXT_PUBLIC_API_BASE_URL,

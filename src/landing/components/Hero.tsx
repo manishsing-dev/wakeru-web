@@ -186,13 +186,13 @@ export default function Hero() {
 
             <Reveal immediate delay={0}>
               <p className="mt-4 max-w-lg text-[0.98rem] leading-relaxed text-ink/70">
-                Plan the days, track shared costs, and settle up without the spreadsheet shuffle. TripSplit keeps your
+                Plan the days, track shared costs, and settle up without the spreadsheet shuffle. Wakeru keeps your
                 whole crew on the same page — from the first idea to the final receipt.
               </p>
             </Reveal>
 
             <Reveal immediate delay={0}>
-              <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-2" aria-label="TripSplit benefits">
+              <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-2" aria-label="Wakeru benefits">
                 {BENEFITS.map(({ label, icon: Icon }) => (
                   <li key={label} className="inline-flex items-center gap-2 text-[0.8rem] font-medium text-ink/70">
                     <span className="grid h-5 w-5 place-items-center rounded-full bg-sea/15 text-ink">
@@ -560,7 +560,7 @@ function ExpenseChip({ e }: { e: { icon: string; title: string; amt: number; by:
 //             />
 //             <Reveal delay={320}>
 //               <p className="mt-6 max-w-xl text-[1.06rem] leading-relaxed text-cream/75">
-//                 Plan the days, track shared costs, and settle up without the spreadsheet shuffle. TripSplit keeps your
+//                 Plan the days, track shared costs, and settle up without the spreadsheet shuffle. Wakeru keeps your
 //                 whole crew on the same page — from the first idea to the final receipt.
 //               </p>
 //             </Reveal>

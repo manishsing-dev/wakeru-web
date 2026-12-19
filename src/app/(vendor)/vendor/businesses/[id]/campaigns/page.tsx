@@ -3,15 +3,17 @@
 import React, { useCallback, useEffect, useState, use } from 'react';
 import { useRouter } from 'next/navigation';
 import { vendorApi } from '@/api/vendor';
-import { formatCurrency } from '@/lib/formatters';
+import { formatMinorCurrency } from '@/lib/formatters';
+import { toMinorUnits } from '@/lib/money';
 import { useRegionStore } from '@/stores/region.store';
 import { showToast } from '@/stores/toast.store';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/design-system/components/Table';
 import { Button } from '@/design-system/components/Button';
-import { Badge } from '@/design-system/components/Badge';
+import { Badge, type BadgeVariant } from '@/design-system/components/Badge';
 import { Input } from '@/design-system/components/Input';
 import { Card, CardHeader, CardTitle, CardContent } from '@/design-system/components/Card';
 import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
+import { RetryErrorState } from '@/design-system/components/Feedback';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
 
 interface CampaignItem {
@@ -20,11 +22,60 @@ interface CampaignItem {
   title?: string;
   status: string;
   dailyBudgetMinor?: number;
+  totalBudgetMinor?: number;
   budgetMinor?: number;
   currency?: string;
+  startAt?: string;
+  endAt?: string;
   impressions?: number;
   clicks?: number;
   conversions?: number;
+}
+
+type CampaignActionTarget = 'paused' | 'active' | 'pending_review';
+
+function formatDateInput(offsetDays = 0): string {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function parseDateInputUtc(dateStr: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const parsed = new Date(`${dateStr}T00:00:00.000Z`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function getCampaignBadgeVariant(status: string): BadgeVariant {
+  switch (status.toLowerCase()) {
+    case 'active':
+      return 'success';
+    case 'paused':
+    case 'pending_review':
+    case 'pending_approval':
+      return 'warning';
+    case 'rejected':
+    case 'budget_exhausted':
+      return 'danger';
+    default:
+      return 'neutral';
+  }
+}
+
+function getCampaignAction(status: string): { target: CampaignActionTarget; label: string } | null {
+  switch (status.toLowerCase()) {
+    case 'active':
+      return { target: 'paused', label: 'Pause' };
+    case 'paused':
+      return { target: 'active', label: 'Resume' };
+    case 'draft':
+      return { target: 'pending_review', label: 'Submit for Review' };
+    default:
+      return null;
+  }
 }
 
 export default function VendorCampaignsPage({
@@ -36,16 +87,25 @@ export default function VendorCampaignsPage({
   const id = resolvedParams.id;
   const router = useRouter();
   const regionCurrency = useRegionStore((s) => s.currency);
+  const currency = regionCurrency || 'INR';
 
   const [campaigns, setCampaigns] = useState<CampaignItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [dailyBudget, setDailyBudget] = useState('500');
+  const [totalBudget, setTotalBudget] = useState('3500');
+  const [startDate, setStartDate] = useState(() => formatDateInput(0));
+  const [endDate, setEndDate] = useState(() => formatDateInput(7));
   const [isCreating, setIsCreating] = useState(false);
+  const [updatingCampaignId, setUpdatingCampaignId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
 
   const reloadCampaigns = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await vendorApi.getCampaigns(id);
       const list =
@@ -54,10 +114,9 @@ export default function VendorCampaignsPage({
           : undefined;
       setCampaigns(Array.isArray(list) ? list : []);
     } catch (err: unknown) {
-      showToast.error(
-        'Load Failed',
-        err instanceof Error ? err.message : 'Could not fetch campaigns.',
-      );
+      const message = err instanceof Error ? err.message : 'Could not fetch campaigns.';
+      setLoadError(message);
+      showToast.error('Load Failed', message);
     } finally {
       setLoading(false);
     }
@@ -70,6 +129,7 @@ export default function VendorCampaignsPage({
       .getCampaigns(id)
       .then((res) => {
         if (!active) return;
+        setLoadError(null);
         const list =
           res && typeof res === 'object' && 'data' in res
             ? (res as { data?: CampaignItem[] }).data
@@ -78,10 +138,9 @@ export default function VendorCampaignsPage({
       })
       .catch((err: unknown) => {
         if (!active) return;
-        showToast.error(
-          'Load Failed',
-          err instanceof Error ? err.message : 'Could not fetch campaigns.',
-        );
+        const message = err instanceof Error ? err.message : 'Could not fetch campaigns.';
+        setLoadError(message);
+        showToast.error('Load Failed', message);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -93,49 +152,109 @@ export default function VendorCampaignsPage({
 
   const handleCreateCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    setFormError(null);
 
-    const budgetVal = Number(dailyBudget);
-    if (!Number.isFinite(budgetVal) || budgetVal <= 0) {
-      showToast.warning('Invalid Budget', 'Enter a positive daily budget amount.');
+    const trimmedName = name.trim();
+    if (trimmedName.length < 2) {
+      setFormError('Campaign name must be at least 2 characters.');
+      return;
+    }
+
+    const dailyVal = Number(dailyBudget);
+    const totalVal = Number(totalBudget);
+    if (!dailyBudget.trim() || !Number.isFinite(dailyVal) || dailyVal <= 0) {
+      setFormError('Enter a positive daily budget amount.');
+      return;
+    }
+    if (!totalBudget.trim() || !Number.isFinite(totalVal) || totalVal <= 0) {
+      setFormError('Enter a positive total budget cap.');
+      return;
+    }
+
+    const dailyBudgetMinor = toMinorUnits(dailyVal, currency);
+    const totalBudgetMinor = toMinorUnits(totalVal, currency);
+    if (dailyBudgetMinor < 100) {
+      setFormError('Daily budget must be at least 100 minor units.');
+      return;
+    }
+    if (totalBudgetMinor < 100) {
+      setFormError('Total budget cap must be at least 100 minor units.');
+      return;
+    }
+    if (totalBudgetMinor < dailyBudgetMinor) {
+      setFormError('Total budget cap cannot be less than the daily budget.');
+      return;
+    }
+
+    const startAt = parseDateInputUtc(startDate);
+    const endAt = parseDateInputUtc(endDate);
+    if (!startAt || !endAt) {
+      setFormError('Select valid start and end dates.');
+      return;
+    }
+    if (endAt <= startAt) {
+      setFormError('Campaign end date must be after the start date.');
       return;
     }
 
     setIsCreating(true);
     try {
-      await vendorApi.createCampaign(id, {
-        title: name.trim(),
-        budgetMinor: Math.round(budgetVal * 100),
-        status: 'active',
+      const res = await vendorApi.createCampaign(id, {
+        name: trimmedName,
+        startAt: startAt.toISOString(),
+        endAt: endAt.toISOString(),
+        dailyBudgetMinor,
+        totalBudgetMinor,
       });
+      const created =
+        res && typeof res === 'object' && 'data' in res
+          ? (res as { data?: CampaignItem }).data
+          : undefined;
+      const returnedStatus = String(created?.status || 'draft').toLowerCase();
+
       setName('');
       setShowForm(false);
-      showToast.success('Campaign Launched', 'Promoted placement is now active.');
+      setFormError(null);
+      if (returnedStatus === 'active') {
+        showToast.success('Campaign Active', 'Promoted placement is now active.');
+      } else if (returnedStatus === 'draft') {
+        showToast.success(
+          'Campaign Draft Saved',
+          'Campaign created as draft and is not live until approved.',
+        );
+      } else {
+        showToast.success(
+          'Campaign Created',
+          `Campaign saved with status: ${returnedStatus.replace(/_/g, ' ')}.`,
+        );
+      }
       await reloadCampaigns();
     } catch (err: unknown) {
-      showToast.error(
-        'Create Failed',
-        err instanceof Error ? err.message : 'Unable to launch campaign.',
-      );
+      const message = err instanceof Error ? err.message : 'Unable to create campaign.';
+      setFormError(message);
+      showToast.error('Create Failed', message);
     } finally {
       setIsCreating(false);
     }
   };
 
-  const handleToggleStatus = async (campaignId: string, currentStatus: string) => {
-    const newStatus =
-      currentStatus === 'ACTIVE' || currentStatus === 'active'
-        ? 'PAUSED'
-        : 'ACTIVE';
+  const handleToggleStatus = async (campaignId: string, nextStatus: CampaignActionTarget) => {
+    setActionError(null);
+    setUpdatingCampaignId(campaignId);
     try {
-      await vendorApi.updateCampaignStatus(campaignId, newStatus);
-      showToast.success('Updated', `Campaign ${newStatus.toLowerCase()}.`);
+      await vendorApi.updateCampaignStatus(campaignId, nextStatus);
+      showToast.success(
+        'Updated',
+        `Campaign status updated to ${nextStatus.replace(/_/g, ' ')}.`,
+      );
       await reloadCampaigns();
     } catch (err: unknown) {
-      showToast.error(
-        'Update Failed',
-        err instanceof Error ? err.message : 'Could not update campaign status.',
-      );
+      const message =
+        err instanceof Error ? err.message : 'Could not update campaign status.';
+      setActionError(message);
+      showToast.error('Update Failed', message);
+    } finally {
+      setUpdatingCampaignId(null);
     }
   };
 
@@ -152,7 +271,10 @@ export default function VendorCampaignsPage({
           <Button
             size="sm"
             variant="primary"
-            onClick={() => setShowForm(!showForm)}
+            onClick={() => {
+              setFormError(null);
+              setShowForm(!showForm);
+            }}
             className="gap-1.5 text-xs font-semibold"
           >
             <span>{showForm ? 'Close Form' : '+ New Ad Campaign'}</span>
@@ -162,37 +284,111 @@ export default function VendorCampaignsPage({
 
       <BusinessNavTabs businessId={id} activeTab="campaigns" />
 
+      {actionError ? (
+        <p
+          role="alert"
+          className="rounded-lg border border-feedback-error bg-feedback-error px-3 py-2 text-xs text-error"
+        >
+          {actionError}
+        </p>
+      ) : null}
+
       {showForm && (
         <Card className="border-default shadow-md">
           <CardHeader>
-            <CardTitle className="text-lg">Launch Targeted Discovery Campaign</CardTitle>
+            <CardTitle className="text-lg">Create Discovery Campaign Draft</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleCreateCampaign} className="space-y-4">
+            <form onSubmit={handleCreateCampaign} noValidate className="space-y-4">
+              {formError ? (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-feedback-error bg-feedback-error px-3 py-2 text-xs text-error"
+                >
+                  {formError}
+                </p>
+              ) : null}
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <Input
+                  id="campaign-name"
                   label="Campaign Name"
                   placeholder="e.g. Peak Weekend Reach"
                   value={name}
-                  onChangeText={setName}
+                  onChangeText={(value) => {
+                    setName(value);
+                    if (formError) setFormError(null);
+                  }}
                   required
                 />
                 <Input
-                  label={`Daily Budget (${regionCurrency || 'INR'})`}
+                  id="campaign-daily-budget"
+                  label={`Daily Budget (${currency})`}
                   type="number"
                   min="1"
+                  step="0.01"
                   value={dailyBudget}
-                  onChangeText={setDailyBudget}
+                  onChangeText={(value) => {
+                    setDailyBudget(value);
+                    if (formError) setFormError(null);
+                  }}
                   required
                 />
+                <Input
+                  id="campaign-total-budget"
+                  label={`Total Budget Cap (${currency})`}
+                  type="number"
+                  min="1"
+                  step="0.01"
+                  value={totalBudget}
+                  onChangeText={(value) => {
+                    setTotalBudget(value);
+                    if (formError) setFormError(null);
+                  }}
+                  required
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    id="campaign-start-date"
+                    label="Start Date"
+                    type="date"
+                    value={startDate}
+                    onChangeText={(value) => {
+                      setStartDate(value);
+                      if (formError) setFormError(null);
+                    }}
+                    required
+                  />
+                  <Input
+                    id="campaign-end-date"
+                    label="End Date"
+                    type="date"
+                    value={endDate}
+                    onChangeText={(value) => {
+                      setEndDate(value);
+                      if (formError) setFormError(null);
+                    }}
+                    required
+                  />
+                </div>
               </div>
 
+              <p className="text-xs text-secondary">
+                New campaigns are created as drafts and do not go live until reviewed and approved.
+              </p>
+
               <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => setShowForm(false)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setFormError(null);
+                    setShowForm(false);
+                  }}
+                >
                   Cancel
                 </Button>
                 <Button type="submit" variant="primary" disabled={isCreating}>
-                  {isCreating ? 'Launching...' : 'Activate Campaign'}
+                  {isCreating ? 'Creating...' : 'Create Draft Campaign'}
                 </Button>
               </div>
             </form>
@@ -202,6 +398,12 @@ export default function VendorCampaignsPage({
 
       {loading ? (
         <Card className="h-48 animate-pulse bg-surface-muted" />
+      ) : loadError ? (
+        <RetryErrorState
+          title="Could not load campaigns"
+          message={loadError}
+          onRetry={() => void reloadCampaigns()}
+        />
       ) : (
         <Card className="overflow-hidden">
           <Table>
@@ -221,7 +423,12 @@ export default function VendorCampaignsPage({
                 const budgetMinor = Number(
                   camp.dailyBudgetMinor ?? camp.budgetMinor ?? 0,
                 );
-                const curr = camp.currency || regionCurrency || 'INR';
+                const totalCapMinor =
+                  camp.totalBudgetMinor !== undefined
+                    ? Number(camp.totalBudgetMinor)
+                    : null;
+                const curr = camp.currency || currency;
+                const action = getCampaignAction(camp.status);
                 return (
                   <TableRow key={camp.id}>
                     <TableCell>
@@ -232,7 +439,12 @@ export default function VendorCampaignsPage({
                     </TableCell>
 
                     <TableCell className="text-xs font-bold tabular-nums">
-                      {formatCurrency(budgetMinor / 100, curr)} / day
+                      <div>{formatMinorCurrency(budgetMinor, curr)} / day</div>
+                      {totalCapMinor !== null && Number.isFinite(totalCapMinor) ? (
+                        <div className="font-normal text-muted">
+                          Cap: {formatMinorCurrency(totalCapMinor, curr)}
+                        </div>
+                      ) : null}
                     </TableCell>
 
                     <TableCell className="font-mono text-xs tabular-nums">
@@ -249,11 +461,7 @@ export default function VendorCampaignsPage({
 
                     <TableCell>
                       <Badge
-                        variant={
-                          camp.status === 'ACTIVE' || camp.status === 'active'
-                            ? 'success'
-                            : 'default'
-                        }
+                        variant={getCampaignBadgeVariant(camp.status)}
                         className="text-xs"
                       >
                         {camp.status}
@@ -261,16 +469,19 @@ export default function VendorCampaignsPage({
                     </TableCell>
 
                     <TableCell className="text-right">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleToggleStatus(camp.id, camp.status)}
-                        className="text-xs"
-                      >
-                        {camp.status === 'ACTIVE' || camp.status === 'active'
-                          ? 'Pause'
-                          : 'Resume'}
-                      </Button>
+                      {action ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={updatingCampaignId === camp.id}
+                          onClick={() => handleToggleStatus(camp.id, action.target)}
+                          className="text-xs"
+                        >
+                          {action.label}
+                        </Button>
+                      ) : (
+                        <span className="text-xs text-muted">—</span>
+                      )}
                     </TableCell>
                   </TableRow>
                 );

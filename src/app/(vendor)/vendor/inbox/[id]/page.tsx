@@ -10,7 +10,7 @@ import type { BusinessMessage } from '@/types/local.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
-import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -24,7 +24,14 @@ export default function BusinessConversationThreadPage() {
   const isTraveler = asTravelerParam === '1' || asTravelerParam === 'true';
 
   const [draft, setDraft] = useState('');
-  const { data, isLoading, refetch } = useConversationMessages(conversationId, isTraveler);
+  const {
+    data,
+    isLoading,
+    isError,
+    isFetching,
+    error,
+    refetch,
+  } = useConversationMessages(conversationId, isTraveler);
   const sendMutation = useSendConversationMessage(isTraveler);
 
   const messages: BusinessMessage[] = Array.isArray(data?.messages) ? data.messages : [];
@@ -74,62 +81,75 @@ export default function BusinessConversationThreadPage() {
         </Typography>
       </div>
 
-      <Card variant="outlined" padding="md" className="space-y-4">
-        {messages.length === 0 ? (
-          <EmptyState
-            icon="message-circle"
-            title="Start Conversation"
-            description="Send a message to begin coordinating reservation details."
-          />
-        ) : (
-          <div className="space-y-3">
-            {messages.map((msg) => {
-              const isMine = isTraveler
-                ? msg.senderType === 'customer'
-                : msg.senderType === 'vendor';
-              return (
-                <div
-                  key={msg.id}
-                  className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
-                >
-                  <div
-                    className="max-w-md rounded-2xl px-4 py-2.5 text-sm"
-                    style={{
-                      backgroundColor: isMine
-                        ? 'var(--token-semantic-colors-accent)'
-                        : 'var(--token-semantic-colors-surface-muted)',
-                      color: isMine
-                        ? 'var(--token-semantic-colors-accent-on)'
-                        : 'var(--token-semantic-colors-text-primary)',
-                    }}
-                  >
-                    <p>{msg.body}</p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <form onSubmit={handleSend} className="flex items-center gap-2 pt-2">
-          <div className="flex-1">
-            <Input
-              placeholder="Write a message..."
-              value={draft}
-              onChangeText={setDraft}
+      {isError ? (
+        <RetryErrorState
+          title="Could not load conversation history"
+          message={
+            error instanceof Error && error.message
+              ? error.message
+              : 'Conversation messages are unavailable right now. Retry before sending a reply.'
+          }
+          isRetrying={isFetching}
+          onRetry={() => void refetch()}
+        />
+      ) : (
+        <Card variant="outlined" padding="md" className="space-y-4">
+          {messages.length === 0 ? (
+            <EmptyState
+              icon="message-circle"
+              title="Start Conversation"
+              description="Send a message to begin coordinating reservation details."
             />
-          </div>
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            isLoading={sendMutation.isPending}
-            leftIcon={<AppIcon name="send" size={14} />}
-          >
-            Send
-          </Button>
-        </form>
-      </Card>
+          ) : (
+            <div className="space-y-3">
+              {messages.map((msg) => {
+                const isMine = isTraveler
+                  ? msg.senderType === 'customer'
+                  : msg.senderType === 'vendor';
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
+                  >
+                    <div
+                      className="max-w-md rounded-2xl px-4 py-2.5 text-sm"
+                      style={{
+                        backgroundColor: isMine
+                          ? 'var(--token-semantic-colors-accent)'
+                          : 'var(--token-semantic-colors-surface-muted)',
+                        color: isMine
+                          ? 'var(--token-semantic-colors-accent-on)'
+                          : 'var(--token-semantic-colors-text-primary)',
+                      }}
+                    >
+                      <p>{msg.body}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <form onSubmit={handleSend} className="flex items-center gap-2 pt-2">
+            <div className="flex-1">
+              <Input
+                placeholder="Write a message..."
+                value={draft}
+                onChangeText={setDraft}
+              />
+            </div>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              isLoading={sendMutation.isPending}
+              leftIcon={<AppIcon name="send" size={14} />}
+            >
+              Send
+            </Button>
+          </form>
+        </Card>
+      )}
     </div>
   );
 }

@@ -6,7 +6,7 @@ export function generateMetadata(): Metadata {
   return {
     title: 'Join Trip | Wakeru',
     description:
-      'Enter an 8-character TripSplit invite code to preview trip details and join your crew.',
+      'Enter an 8-character Wakeru invite code to preview trip details and join your crew.',
   };
 }
 

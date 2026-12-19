@@ -16,7 +16,7 @@ import {
   ChipFilterStrip,
   PageHeader,
 } from '@/design-system/components/CompactShellPrimitives';
-import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -28,16 +28,25 @@ export default function VendorInboxPage() {
   const [selectedBusinessId, setSelectedBusinessId] = useState<string>('ALL');
 
   const { data: businesses = [] } = useVendorBusinesses(true);
-  const { data: conversations = [], isLoading } = useVendorInboxConversations(
+  const {
+    data: conversations = [],
+    isLoading,
+    isError: conversationsError,
+    isFetching: conversationsFetching,
+    refetch: refetchConversations,
+  } = useVendorInboxConversations(
     selectedBusinessId === 'ALL' ? undefined : selectedBusinessId,
     viewTab === 'messages',
   );
   const activeLeadBizId =
     selectedBusinessId !== 'ALL' ? selectedBusinessId : businesses[0]?.id;
-  const { data: leads = [], isLoading: leadsLoading } = useVendorLeads(
-    activeLeadBizId,
-    viewTab === 'leads',
-  );
+  const {
+    data: leads = [],
+    isLoading: leadsLoading,
+    isError: leadsError,
+    isFetching: leadsFetching,
+    refetch: refetchLeads,
+  } = useVendorLeads(activeLeadBizId, viewTab === 'leads');
 
   const unreadTotal = useMemo(
     () => conversations.reduce((sum, c) => sum + (c.unreadByVendor || 0), 0),
@@ -79,6 +88,13 @@ export default function VendorInboxPage() {
       {viewTab === 'messages' ? (
         isLoading && conversations.length === 0 ? (
           <Skeleton height={180} />
+        ) : conversationsError ? (
+          <RetryErrorState
+            title="Could not load messages"
+            message="Traveler conversations are unavailable right now. Please retry."
+            isRetrying={conversationsFetching}
+            onRetry={() => void refetchConversations()}
+          />
         ) : conversations.length === 0 ? (
           <Card variant="outlined" padding="md">
             <EmptyState
@@ -128,6 +144,13 @@ export default function VendorInboxPage() {
         )
       ) : leadsLoading && leads.length === 0 ? (
         <Skeleton height={180} />
+      ) : leadsError ? (
+        <RetryErrorState
+          title="Could not load lead activity"
+          message="Direct inquiry leads are unavailable right now. Please retry."
+          isRetrying={leadsFetching}
+          onRetry={() => void refetchLeads()}
+        />
       ) : leads.length === 0 ? (
         <Card variant="outlined" padding="md">
           <EmptyState

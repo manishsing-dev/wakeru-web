@@ -12,7 +12,7 @@ import {
   useVendorPayouts,
   useVendorWallet,
 } from '@/hooks/useLocal';
-import { formatCurrency, formatDate } from '@/lib/formatters';
+import { formatCurrency, formatDate, minorToMajor } from '@/lib/formatters';
 import { getRegionMeta, useRegionStore } from '@/stores/region.store';
 import { showToast } from '@/stores/toast.store';
 import type { VendorGstStatement, VendorInvoice } from '@/types/local.types';
@@ -25,7 +25,7 @@ import {
   ResponsiveDataView,
   type ResponsiveColumn,
 } from '@/design-system/components/CompactShellPrimitives';
-import { Skeleton } from '@/design-system/components/Feedback';
+import { RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { KpiStrip, type KpiStripItem } from '@/design-system/components/StatCard';
@@ -59,16 +59,11 @@ interface LedgerRowShape {
 
 type PayoutAccountUpdatePayload = Parameters<typeof vendorApi.updatePayoutSettings>[0];
 
-function minorToMajorSafe(val?: string | number | bigint | null): number {
-  if (val === undefined || val === null || val === '') return 0;
-  try {
-    if (typeof val === 'bigint') return Number(val) / 100;
-    const clean = String(val).trim().split('.')[0] || '0';
-    return Number(BigInt(clean)) / 100;
-  } catch {
-    const n = Number(val);
-    return Number.isFinite(n) ? n / 100 : 0;
-  }
+function minorToMajorSafe(
+  val: string | number | bigint | null | undefined,
+  currency: string,
+): number {
+  return minorToMajor(val, currency);
 }
 
 function PayoutSettingsForm({
@@ -248,11 +243,39 @@ export default function VendorPayoutsPage() {
 
   const [ledgerPage, setLedgerPage] = useState(1);
 
-  const { data: payoutsData, isLoading, refetch } = useVendorPayouts();
-  const { data: walletData } = useVendorWallet();
-  const { data: ledgerData } = useVendorLedger(ledgerPage, 20);
-  const { data: gstData } = useVendorGstStatements();
-  const { data: invoices = [] } = useVendorInvoices();
+  const {
+    data: payoutsData,
+    isLoading,
+    isError: payoutsError,
+    isFetching: payoutsFetching,
+    refetch,
+  } = useVendorPayouts();
+  const {
+    data: walletData,
+    isLoading: walletLoading,
+    isError: walletError,
+    isFetching: walletFetching,
+    refetch: refetchWallet,
+  } = useVendorWallet();
+  const {
+    data: ledgerData,
+    isLoading: ledgerLoading,
+    isError: ledgerError,
+    isFetching: ledgerFetching,
+    refetch: refetchLedger,
+  } = useVendorLedger(ledgerPage, 20);
+  const {
+    data: gstData,
+    isError: gstError,
+    isFetching: gstFetching,
+    refetch: refetchGst,
+  } = useVendorGstStatements();
+  const {
+    data: invoices = [],
+    isError: invoicesError,
+    isFetching: invoicesFetching,
+    refetch: refetchInvoices,
+  } = useVendorInvoices();
   const [selectedInvoice, setSelectedInvoice] = useState<VendorInvoice | null>(null);
 
   const updatePayouts = useUpdateVendorPayouts();
@@ -268,13 +291,15 @@ export default function VendorPayoutsPage() {
   const existing = (payoutsData as { payoutAccount?: PayoutAccountShape } | undefined)
     ?.payoutAccount;
   const displayCurrency = walletData?.currency || existing?.payoutCurrency || regionMeta.currency;
-  const walletAvailable = minorToMajorSafe(walletData?.walletBalanceMinor);
-  const escrowPending = minorToMajorSafe(walletData?.pendingEscrowMinor);
-  const completedPayoutsTotal =
-    Number(
-      (payoutsData as { summary?: { completedEarningsMinor?: number } } | undefined)
-        ?.summary?.completedEarningsMinor ?? 0,
-    ) / 100;
+  const walletAvailable = minorToMajorSafe(walletData?.walletBalanceMinor, displayCurrency);
+  const escrowPending = minorToMajorSafe(walletData?.pendingEscrowMinor, displayCurrency);
+  const completedPayoutsTotal = minorToMajorSafe(
+    (payoutsData as { summary?: { completedEarningsMinor?: string | number | bigint } } | undefined)
+      ?.summary?.completedEarningsMinor,
+    displayCurrency,
+  );
+  const hasBalanceError = walletError;
+  const hasCompletedError = payoutsError;
 
   const ledgerItems = (ledgerData?.items || []) as LedgerRowShape[];
   const ledgerTotal = ledgerData?.pagination?.total ?? ledgerItems.length;
@@ -286,21 +311,28 @@ export default function VendorPayoutsPage() {
     () => [
       {
         label: 'Available Payout',
-        value: formatCurrency(walletAvailable, displayCurrency),
-        tone: 'success',
+        value: hasBalanceError ? 'Unavailable' : formatCurrency(walletAvailable, displayCurrency),
+        tone: hasBalanceError ? 'warning' : 'success',
       },
       {
         label: 'Held in Escrow',
-        value: formatCurrency(escrowPending, displayCurrency),
-        tone: escrowPending > 0 ? 'warning' : 'neutral',
+        value: hasBalanceError ? 'Unavailable' : formatCurrency(escrowPending, displayCurrency),
+        tone: hasBalanceError || escrowPending > 0 ? 'warning' : 'neutral',
       },
       {
         label: 'Completed',
-        value: formatCurrency(completedPayoutsTotal, displayCurrency),
-        tone: 'accent',
+        value: hasCompletedError ? 'Unavailable' : formatCurrency(completedPayoutsTotal, displayCurrency),
+        tone: hasCompletedError ? 'warning' : 'accent',
       },
     ],
-    [walletAvailable, escrowPending, completedPayoutsTotal, displayCurrency],
+    [
+      hasBalanceError,
+      hasCompletedError,
+      walletAvailable,
+      escrowPending,
+      completedPayoutsTotal,
+      displayCurrency,
+    ],
   );
 
   const ledgerColumns = useMemo<ResponsiveColumn<LedgerRowShape>[]>(
@@ -327,11 +359,14 @@ export default function VendorPayoutsPage() {
         key: 'amount',
         header: 'Amount',
         align: 'right',
-        renderCell: (entry) => (
-          <span className="font-semibold tabular-nums">
-            {formatCurrency(minorToMajorSafe(entry.amountMinor), entry.currency || displayCurrency)}
-          </span>
-        ),
+        renderCell: (entry) => {
+          const entryCurrency = entry.currency || displayCurrency;
+          return (
+            <span className="font-semibold tabular-nums">
+              {formatCurrency(minorToMajorSafe(entry.amountMinor, entryCurrency), entryCurrency)}
+            </span>
+          );
+        },
       },
     ],
     [displayCurrency],
@@ -404,7 +439,7 @@ export default function VendorPayoutsPage() {
           <Button
             variant="primary"
             size="sm"
-            disabled={walletAvailable <= 0}
+            disabled={walletAvailable <= 0 || walletError || walletLoading || walletFetching}
             isLoading={createPayoutBatch.isPending}
             onClick={() =>
               createPayoutBatch.mutate(undefined, {
@@ -428,6 +463,18 @@ export default function VendorPayoutsPage() {
       />
 
       <KpiStrip items={kpis} columnsClass="grid-cols-1 sm:grid-cols-3" ariaLabel="Wallet balances" />
+
+      {walletError || payoutsError ? (
+        <RetryErrorState
+          title="Could not load current wallet or payout totals"
+          message="Balances are shown as Unavailable until a fresh server read succeeds. Withdrawals are disabled."
+          isRetrying={walletFetching || payoutsFetching}
+          onRetry={() => {
+            if (walletError) void refetchWallet();
+            if (payoutsError) void refetch();
+          }}
+        />
+      ) : null}
 
       <Card variant="outlined" padding="md" className="space-y-3">
         <Typography variant="h3" weight="bold" color="textPrimary">
@@ -455,49 +502,64 @@ export default function VendorPayoutsPage() {
             SAC {gstReport?.sacSummary?.[0]?.sacHsnCode || '998552'}
           </Badge>
         </div>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 tabular-nums">
-          <div
-            className="rounded-lg border p-3"
-            style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
-          >
-            <Typography variant="caption" color="textSecondary">
-              Gross Booking Volume
-            </Typography>
-            <Typography variant="h3" weight="bold" color="textPrimary" className="mt-1">
-              {formatCurrency(
-                minorToMajorSafe(gstReport?.totals?.grossVolumeMinor),
-                gstReport?.currency || displayCurrency,
-              )}
-            </Typography>
+        {gstError ? (
+          <RetryErrorState
+            title="Could not load tax statement"
+            message="Tax totals are unavailable right now. Retry to fetch current GST & SAC filings."
+            isRetrying={gstFetching}
+            onRetry={() => void refetchGst()}
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 tabular-nums">
+            <div
+              className="rounded-lg border p-3"
+              style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
+            >
+              <Typography variant="caption" color="textSecondary">
+                Gross Booking Volume
+              </Typography>
+              <Typography variant="h3" weight="bold" color="textPrimary" className="mt-1">
+                {formatCurrency(
+                  minorToMajorSafe(
+                    gstReport?.totals?.grossVolumeMinor,
+                    gstReport?.currency || displayCurrency,
+                  ),
+                  gstReport?.currency || displayCurrency,
+                )}
+              </Typography>
+            </div>
+            <div
+              className="rounded-lg border p-3"
+              style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
+            >
+              <Typography variant="caption" color="textSecondary">
+                Total Tax Collected
+              </Typography>
+              <Typography variant="h3" weight="bold" color="textPrimary" className="mt-1">
+                {formatCurrency(
+                  minorToMajorSafe(
+                    gstReport?.totals?.taxTotalMinor,
+                    gstReport?.currency || displayCurrency,
+                  ),
+                  gstReport?.currency || displayCurrency,
+                )}
+              </Typography>
+            </div>
+            <div
+              className="rounded-lg border p-3"
+              style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
+            >
+              <Typography variant="caption" color="textSecondary">
+                Tax Categories ({gstReport?.sacSummary?.length ?? 0})
+              </Typography>
+              <Typography variant="caption" color="textPrimary" className="mt-1 block">
+                {(gstReport?.sacSummary || []).length > 0
+                  ? gstReport!.sacSummary.map((s) => `${s.sacHsnCode}: ${s.count} tx`).join(' · ')
+                  : 'No tax filings for active period yet'}
+              </Typography>
+            </div>
           </div>
-          <div
-            className="rounded-lg border p-3"
-            style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
-          >
-            <Typography variant="caption" color="textSecondary">
-              Total Tax Collected
-            </Typography>
-            <Typography variant="h3" weight="bold" color="textPrimary" className="mt-1">
-              {formatCurrency(
-                minorToMajorSafe(gstReport?.totals?.taxTotalMinor),
-                gstReport?.currency || displayCurrency,
-              )}
-            </Typography>
-          </div>
-          <div
-            className="rounded-lg border p-3"
-            style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
-          >
-            <Typography variant="caption" color="textSecondary">
-              Tax Categories ({gstReport?.sacSummary?.length ?? 0})
-            </Typography>
-            <Typography variant="caption" color="textPrimary" className="mt-1 block">
-              {(gstReport?.sacSummary || []).length > 0
-                ? gstReport!.sacSummary.map((s) => `${s.sacHsnCode}: ${s.count} tx`).join(' · ')
-                : 'No tax filings for active period yet'}
-            </Typography>
-          </div>
-        </div>
+        )}
       </Card>
 
       <Card variant="outlined" padding="md" className="space-y-3">
@@ -509,7 +571,14 @@ export default function VendorPayoutsPage() {
             SAC 998559
           </Badge>
         </div>
-        {invoices.length === 0 ? (
+        {invoicesError ? (
+          <RetryErrorState
+            title="Could not load GST invoices"
+            message="Settlement invoices are unavailable right now. Retry to refresh."
+            isRetrying={invoicesFetching}
+            onRetry={() => void refetchInvoices()}
+          />
+        ) : invoices.length === 0 ? (
           <Typography variant="caption" color="textSecondary">
             Settlement GST invoices are generated once payout batches are processed.
           </Typography>
@@ -533,9 +602,17 @@ export default function VendorPayoutsPage() {
                   <p className="text-xs text-secondary tabular-nums">
                     Issued {formatDate(inv.issuedAt)} · Net Payout:{' '}
                     <strong className="text-primary">
-                      {formatCurrency(minorToMajorSafe(inv.netPayoutMinor), inv.currency || displayCurrency)}
+                      {formatCurrency(
+                        minorToMajorSafe(inv.netPayoutMinor, inv.currency || displayCurrency),
+                        inv.currency || displayCurrency,
+                      )}
                     </strong>{' '}
-                    (Tax: {formatCurrency(minorToMajorSafe(inv.taxMinor), inv.currency || displayCurrency)})
+                    (Tax:{' '}
+                    {formatCurrency(
+                      minorToMajorSafe(inv.taxMinor, inv.currency || displayCurrency),
+                      inv.currency || displayCurrency,
+                    )}
+                    )
                   </p>
                 </div>
                 <Button size="sm" variant="outline" onClick={() => setSelectedInvoice(inv)}>
@@ -551,10 +628,19 @@ export default function VendorPayoutsPage() {
         <Typography variant="h3" weight="bold" color="textPrimary">
           Wallet Ledger
         </Typography>
+        {ledgerError ? (
+          <RetryErrorState
+            title="Could not load wallet ledger"
+            message="Ledger activity is unavailable right now. Retry to fetch current entries."
+            isRetrying={ledgerFetching}
+            onRetry={() => void refetchLedger()}
+          />
+        ) : (
         <ResponsiveDataView<LedgerRowShape>
           items={ledgerItems}
           getRowKey={(entry) => entry.id || `${entry.entryType}-${entry.createdAt}`}
           columns={ledgerColumns}
+          isLoading={ledgerLoading && ledgerItems.length === 0}
           tableAriaLabel="Wallet ledger history"
           emptyState={{
             icon: 'credit-card',
@@ -571,19 +657,23 @@ export default function VendorPayoutsPage() {
                 }
               : undefined
           }
-          renderMobileRow={(entry) => ({
-            title: entry.entryType || 'Ledger Entry',
-            subtitle: entry.createdAt ? formatDate(entry.createdAt) : 'Recorded',
-            status: (
-              <span className="text-xs font-bold tabular-nums text-primary">
-                {formatCurrency(
-                  minorToMajorSafe(entry.amountMinor),
-                  entry.currency || displayCurrency,
-                )}
-              </span>
-            ),
-          })}
+          renderMobileRow={(entry) => {
+            const entryCurrency = entry.currency || displayCurrency;
+            return {
+              title: entry.entryType || 'Ledger Entry',
+              subtitle: entry.createdAt ? formatDate(entry.createdAt) : 'Recorded',
+              status: (
+                <span className="text-xs font-bold tabular-nums text-primary">
+                  {formatCurrency(
+                    minorToMajorSafe(entry.amountMinor, entryCurrency),
+                    entryCurrency,
+                  )}
+                </span>
+              ),
+            };
+          }}
         />
+        )}
       </div>
 
       <Modal
@@ -664,25 +754,37 @@ export default function VendorPayoutsPage() {
               <div className="rounded-lg border p-2.5 border-default">
                 <p className="text-secondary">Gross Volume</p>
                 <p className="font-bold text-primary mt-0.5">
-                  {formatCurrency(minorToMajorSafe(selectedInvoice.grossAmountMinor), selectedInvoice.currency)}
+                  {formatCurrency(
+                    minorToMajorSafe(selectedInvoice.grossAmountMinor, selectedInvoice.currency),
+                    selectedInvoice.currency,
+                  )}
                 </p>
               </div>
               <div className="rounded-lg border p-2.5 border-default">
                 <p className="text-secondary">Platform Fee</p>
                 <p className="font-bold text-primary mt-0.5">
-                  {formatCurrency(minorToMajorSafe(selectedInvoice.platformFeeMinor), selectedInvoice.currency)}
+                  {formatCurrency(
+                    minorToMajorSafe(selectedInvoice.platformFeeMinor, selectedInvoice.currency),
+                    selectedInvoice.currency,
+                  )}
                 </p>
               </div>
               <div className="rounded-lg border p-2.5 border-default">
                 <p className="text-secondary">GST (18%)</p>
                 <p className="font-bold text-primary mt-0.5">
-                  {formatCurrency(minorToMajorSafe(selectedInvoice.taxMinor), selectedInvoice.currency)}
+                  {formatCurrency(
+                    minorToMajorSafe(selectedInvoice.taxMinor, selectedInvoice.currency),
+                    selectedInvoice.currency,
+                  )}
                 </p>
               </div>
               <div className="rounded-lg border p-2.5 border-default">
                 <p className="text-secondary">Net Payout</p>
                 <p className="font-bold text-success mt-0.5">
-                  {formatCurrency(minorToMajorSafe(selectedInvoice.netPayoutMinor), selectedInvoice.currency)}
+                  {formatCurrency(
+                    minorToMajorSafe(selectedInvoice.netPayoutMinor, selectedInvoice.currency),
+                    selectedInvoice.currency,
+                  )}
                 </p>
               </div>
             </div>

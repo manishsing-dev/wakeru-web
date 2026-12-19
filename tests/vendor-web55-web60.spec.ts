@@ -1,0 +1,387 @@
+import { expect, test, type Page } from '@playwright/test';
+
+async function authenticateAsVendor(page: Page, baseURL: string) {
+  await page.context().addCookies([
+    { name: 'wakeru_access_token', value: 'qa_vendor_token', url: baseURL },
+  ]);
+  await page.context().addInitScript(() => {
+    localStorage.setItem(
+      'wakeru_consent_preferences_v1',
+      JSON.stringify({
+        hasRecordedDecision: true,
+        source: 'banner',
+        updatedAt: new Date().toISOString(),
+        location: false,
+        camera: false,
+        contacts: false,
+        marketing: false,
+        analytics: false,
+      }),
+    );
+  });
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          user: {
+            id: 'usr_vendor_qa',
+            _id: 'usr_vendor_qa',
+            role: 'vendor',
+            roles: ['vendor'],
+            name: 'Vendor QA',
+            email: 'vendor@wakeru.test',
+          },
+        },
+      }),
+    }),
+  );
+  await page.route('**/api/v1/vendor/session**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          hasVendorAccount: true,
+          vendor: { id: 'ven_qa', businessName: 'Coastal Retreats', email: 'vendor@wakeru.test' },
+          role: 'vendor',
+          authenticated: true,
+        },
+      }),
+    }),
+  );
+  await page.route('**/api/v1/platform/flags**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: { adsEnabled: true, marketplaceEnabled: true } }),
+    }),
+  );
+  await page.route(/\/api\/v1\/vendor\/businesses\/biz_qa(\?.*)?$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          id: 'biz_qa',
+          businessName: 'Coastal QA Villa',
+          category: 'stays',
+          city: 'Goa',
+          status: 'active',
+          verificationStatus: 'verified',
+          kycState: 'APPROVED_LIVE',
+        },
+      }),
+    }),
+  );
+}
+
+test('WEB-55: vendor lead counters and actions normalize both casings and send lowercase status updates', async ({
+  page,
+  baseURL,
+}) => {
+  await authenticateAsVendor(page, baseURL!);
+  const patches: Array<{ id: string; body: Record<string, unknown> }> = [];
+  let failNext = false;
+  const leads = [
+    { id: 'l1', businessId: 'biz_qa', travelerName: 'Lower New', interactionType: 'enquiry', status: 'new', createdAt: '2026-12-19T08:00:00Z' },
+    { id: 'l2', businessId: 'biz_qa', travelerName: 'Upper New', interactionType: 'enquiry', status: 'NEW', createdAt: '2026-12-19T08:05:00Z' },
+    { id: 'l3', businessId: 'biz_qa', travelerName: 'Lower Contacted', interactionType: 'call', status: 'contacted', createdAt: '2026-12-19T08:10:00Z' },
+    { id: 'l4', businessId: 'biz_qa', travelerName: 'Upper Contacted', interactionType: 'whatsapp', status: 'CONTACTED', createdAt: '2026-12-19T08:15:00Z' },
+    { id: 'l5', businessId: 'biz_qa', travelerName: 'Lower Interested', interactionType: 'enquiry', status: 'interested', createdAt: '2026-12-19T08:20:00Z' },
+    { id: 'l6', businessId: 'biz_qa', travelerName: 'Upper Converted', interactionType: 'enquiry', status: 'CONVERTED', createdAt: '2026-12-19T08:25:00Z' },
+    { id: 'l7', businessId: 'biz_qa', travelerName: 'Lower Closed', interactionType: 'directions', status: 'closed', createdAt: '2026-12-19T08:30:00Z' },
+  ];
+
+  await page.route('**/api/v1/vendor/businesses/biz_qa/leads**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: leads,
+        leads,
+        pagination: { page: 1, limit: 50, total: leads.length, totalPages: 1 },
+      }),
+    }),
+  );
+
+  await page.route('**/api/v1/vendor/leads/*/status', (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    const match = route.request().url().match(/\/leads\/([^/]+)\/status/);
+    const leadId = match?.[1] || '';
+    patches.push({ id: leadId, body });
+    if (failNext) {
+      failNext = false;
+      return route.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: false, message: 'Lead update rejected' }),
+      });
+    }
+    const target = leads.find((l) => l.id === leadId);
+    if (target) target.status = String(body.status);
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: target }),
+    });
+  });
+
+  await page.goto('/vendor/businesses/biz_qa/leads');
+  await expect(page.getByText('2 new to review')).toBeVisible();
+  await expect(page.getByRole('button', { name: /new 2/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: /contacted 2/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: /interested 1/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: /converted 1/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: /closed 1/i })).toBeVisible();
+
+  // Lowercase 'new' exposes Mark contacted, sends lowercase 'contacted', handles failure then retry
+  await page.getByRole('table').getByText('Lower New').click();
+  const dialog = page.getByRole('dialog');
+  failNext = true;
+  await dialog.getByRole('button', { name: 'Mark contacted', exact: true }).click();
+  await expect.poll(() => patches.length).toBe(1);
+  expect(patches[0]).toEqual({ id: 'l1', body: { status: 'contacted' } });
+  await expect(dialog.getByRole('alert')).toContainText(/Lead update rejected/i);
+
+  // Retry succeeds and updates counts
+  await dialog.getByRole('button', { name: 'Mark contacted', exact: true }).click();
+  await expect.poll(() => patches.length).toBe(2);
+  expect(patches[1]).toEqual({ id: 'l1', body: { status: 'contacted' } });
+  await expect(page.getByRole('button', { name: /new 1/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: /contacted 3/i })).toBeVisible();
+
+  // Now 'Lower New' is contacted and can be converted with lowercase 'converted'
+  await dialog.getByRole('button', { name: 'Mark converted', exact: true }).click();
+  await expect.poll(() => patches.length).toBe(3);
+  expect(patches[2]).toEqual({ id: 'l1', body: { status: 'converted' } });
+  await expect(page.getByRole('button', { name: /converted 2/i })).toBeVisible();
+});
+
+test('WEB-56: property lead search and totals load all 21 leads across pages and find GuestQA20', async ({
+  page,
+  baseURL,
+}) => {
+  await authenticateAsVendor(page, baseURL!);
+  const allLeads = Array.from({ length: 21 }, (_, idx) => ({
+    id: `lead_${idx}`,
+    businessId: 'biz_qa',
+    travelerName: `GuestQA${idx}`,
+    interactionType: 'enquiry',
+    status: idx === 20 ? 'new' : 'contacted',
+    createdAt: `2026-12-19T08:${String(idx).padStart(2, '0')}:00Z`,
+  }));
+
+  await page.route('**/api/v1/vendor/businesses/biz_qa/leads**', (route) => {
+    const url = new URL(route.request().url());
+    const p = Number(url.searchParams.get('page') || 1);
+    const slice = p === 1 ? allLeads.slice(0, 20) : allLeads.slice(20);
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: slice,
+        leads: slice,
+        pagination: { page: p, limit: 20, total: 21, totalPages: 2 },
+      }),
+    });
+  });
+
+  await page.goto('/vendor/businesses/biz_qa/leads');
+  await expect(page.getByText(/1–20 of 21 matching inquiries \(21 total\)/i)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
+
+  // Navigate to page 2 reaches GuestQA20
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByRole('table').getByText('GuestQA20')).toBeVisible();
+
+  // Searching from page 2 resets back to page 1 and matches across all 21
+  await page.getByLabel('Search customer inquiries').fill('GuestQA20');
+  await expect(page.getByRole('table').getByText('GuestQA20')).toBeVisible();
+  await expect(page.getByText(/1–1 of 1 matching inquiries \(21 total\)/i)).toBeVisible();
+});
+
+test('WEB-57: review inbox pages through all 11 reviews, finds unanswered review 11, and updates counts on reply', async ({
+  page,
+  baseURL,
+}) => {
+  await authenticateAsVendor(page, baseURL!);
+  const allReviews = Array.from({ length: 11 }, (_, idx) => ({
+    id: `rev_${idx + 1}`,
+    businessId: 'biz_qa',
+    rating: idx === 10 ? 1 : 5,
+    title: idx === 10 ? 'Needs attention' : `Great stay ${idx + 1}`,
+    comment: idx === 10 ? 'Cold water in shower' : 'Loved the stay',
+    travelerHash: `hash_guest_${idx + 1}`,
+    vendorReply: idx === 10 ? null : 'Thank you!',
+    createdAt: `2026-12-19T07:${String(idx).padStart(2, '0')}:00Z`,
+  }));
+
+  await page.route('**/api/v1/vendor/businesses/biz_qa/reviews**', (route) => {
+    const url = new URL(route.request().url());
+    const p = Number(url.searchParams.get('page') || 1);
+    const slice = p === 1 ? allReviews.slice(0, 10) : allReviews.slice(10);
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: slice,
+        reviews: slice,
+        pagination: { page: p, limit: 10, total: 11, totalPages: 2 },
+      }),
+    });
+  });
+
+  await page.route('**/api/v1/vendor/reviews/rev_11/reply', (route) => {
+    const body = route.request().postDataJSON() as { replyText?: string; reply?: string };
+    allReviews[10].vendorReply = body.replyText || body.reply || 'Resolved';
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: allReviews[10] }),
+    });
+  });
+
+  await page.goto('/vendor/businesses/biz_qa/reviews');
+  await expect(page.getByRole('button', { name: /All reviews 11/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Needs reply 1/i })).toBeVisible();
+  await expect(page.getByText(/4\.6 \/ 5/)).toBeVisible();
+
+  await page.getByRole('button', { name: /Needs reply 1/i }).click();
+  await expect(page.getByRole('table').getByText('Needs attention')).toBeVisible();
+  await page.getByRole('table').getByText('Needs attention').click();
+  await page.getByLabel(/Respond to this review/i).fill('Sorry about that, plumber fixed it!');
+  await page.getByRole('button', { name: 'Post reply', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Needs reply 0/i })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Replied 11/i })).toBeVisible();
+});
+
+test('WEB-58, WEB-59, WEB-60: reservations paginate all 21 stays, restrict completion to eligible statuses, and surface rejection with retry', async ({
+  page,
+  baseURL,
+}) => {
+  await authenticateAsVendor(page, baseURL!);
+  const reservations: Array<Record<string, unknown>> = [
+    ...Array.from({ length: 18 }, (_, idx) => ({
+      id: `res_done_${idx + 1}`,
+      businessId: 'biz_qa',
+      serviceName: `Past Stay ${idx + 1}`,
+      status: idx === 0 ? 'COMPLETED' : 'completed',
+      priceMinor: 250000,
+      currency: 'INR',
+    })),
+    {
+      id: 'res_cancelled',
+      businessId: 'biz_qa',
+      serviceName: 'Cancelled Stay',
+      status: 'cancelled',
+      priceMinor: 250000,
+      currency: 'INR',
+    },
+    {
+      id: 'res_confirmed_upper',
+      businessId: 'biz_qa',
+      serviceName: 'Upper Confirmed Stay',
+      status: 'CONFIRMED',
+      priceMinor: 350000,
+      currency: 'INR',
+    },
+    {
+      id: 'res_arrival_21',
+      businessId: 'biz_qa',
+      serviceName: 'Current Arrival 21',
+      status: 'confirmed',
+      priceMinor: 450000,
+      currency: 'INR',
+    },
+  ];
+
+  await page.route('**/api/v1/vendor/businesses/biz_qa/reservations**', (route) => {
+    const url = new URL(route.request().url());
+    const p = Number(url.searchParams.get('page') || 1);
+    const slice = p === 1 ? reservations.slice(0, 20) : reservations.slice(20);
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          reservations: slice,
+          pagination: { page: p, limit: 20, total: 21, totalPages: 2 },
+        },
+      }),
+    });
+  });
+
+  await page.route(/\/api\/v1\/vendor\/reservations\/([^/]+)$/, (route) => {
+    const idMatch = route.request().url().match(/\/reservations\/([^/?]+)/);
+    const row = reservations.find((r) => r.id === idMatch?.[1]);
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: row }),
+    });
+  });
+
+  let rejectComplete = true;
+  let completeCalls = 0;
+  await page.route(/\/api\/v1\/vendor\/reservations\/([^/]+)\/complete$/, (route) => {
+    completeCalls += 1;
+    const idMatch = route.request().url().match(/\/reservations\/([^/]+)\/complete/);
+    const row = reservations.find((r) => r.id === idMatch?.[1]);
+    if (rejectComplete) {
+      rejectComplete = false;
+      return route.fulfill({
+        status: 422,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: false, message: 'Cannot complete right now' }),
+      });
+    }
+    if (row) row.status = 'completed';
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: row }),
+    });
+  });
+
+  await page.goto('/vendor/businesses/biz_qa/reservations');
+  await expect(page.getByText('Showing 1–20 of 21 reservations')).toBeVisible();
+
+  // WEB-59: completed, COMPLETED, and cancelled rows must NOT expose Check-In Complete
+  await expect(page.getByRole('row', { name: /res_done_1\b/ }).getByRole('button', { name: 'Check-In Complete' })).toHaveCount(0);
+  await expect(page.getByRole('row', { name: /res_done_2\b/ }).getByRole('button', { name: 'Check-In Complete' })).toHaveCount(0);
+  await expect(page.getByRole('row', { name: /res_cancelled\b/ }).getByRole('button', { name: 'Check-In Complete' })).toHaveCount(0);
+  await expect(page.getByRole('row', { name: /res_confirmed_upper\b/ }).getByRole('button', { name: 'Check-In Complete' })).toBeVisible();
+
+  // Cancelled detail drawer also hides Check-In Complete
+  await page.getByRole('row', { name: /res_cancelled\b/ }).getByRole('button', { name: 'Details' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Check-In Complete' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Close' }).first().click();
+
+  // WEB-58: Page 2 reaches reservation 21
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByText('Showing 21–21 of 21 reservations')).toBeVisible();
+  const arrivalRow = page.getByRole('row', { name: /res_arrival_21\b/ });
+  await expect(arrivalRow).toBeVisible();
+
+  // WEB-60: rejected completion shows alert, preserves 'confirmed', and succeeds on retry via detail drawer
+  await arrivalRow.getByRole('button', { name: 'Check-In Complete' }).click();
+  await expect.poll(() => completeCalls).toBe(1);
+  await expect(page.getByRole('main').getByRole('alert')).toContainText(/Cannot complete right now/i);
+  await expect(arrivalRow.getByText('confirmed', { exact: true })).toBeVisible();
+
+  await arrivalRow.getByRole('button', { name: 'Details' }).click();
+  await dialog.getByRole('button', { name: 'Check-In Complete' }).click();
+  await expect.poll(() => completeCalls).toBe(2);
+  await expect(arrivalRow.getByText('completed', { exact: true })).toBeVisible();
+  await expect(arrivalRow.getByRole('button', { name: 'Check-In Complete' })).toHaveCount(0);
+});

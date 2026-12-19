@@ -6,7 +6,7 @@ export function generateMetadata(): Metadata {
   return {
     title: 'Set Password | Wakeru',
     description:
-      'Add a password to your TripSplit account so you can also sign in with your email.',
+      'Add a password to your Wakeru account so you can also sign in with your email.',
   };
 }
 

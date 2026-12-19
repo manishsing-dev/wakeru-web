@@ -151,7 +151,7 @@ export function ServiceWorkerRegister() {
 export function PwaInstallButton({
   compact = false,
   className = '',
-  appName = 'TripSplit',
+  appName = 'Wakeru',
 }: {
   compact?: boolean;
   className?: string;

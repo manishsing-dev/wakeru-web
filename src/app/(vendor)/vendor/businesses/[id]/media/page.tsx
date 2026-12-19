@@ -326,6 +326,10 @@ export default function BusinessMediaPage() {
         <CardContent>
           {loading ? (
             <p className="text-secondary">Loading media gallery...</p>
+          ) : error && media.length === 0 ? (
+            <div className="text-center py-8 text-sm text-secondary">
+              Media could not be loaded. Refresh or retry after resolving the error above.
+            </div>
           ) : media.length === 0 ? (
             <div className="text-center py-12 border-2 border-dashed border-default rounded-lg">
               <p className="font-medium text-primary">No photos uploaded yet</p>

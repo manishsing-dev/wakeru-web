@@ -21,7 +21,7 @@ import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
-import { EmptyState } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
@@ -79,8 +79,8 @@ export function MasterGeoPanel({
   const { regionCode } = useMasterBootstrap();
   const countriesQuery = useMasterCountries(true);
   const countries: MasterCountry[] = useMemo(
-    () => countriesQuery.data || [],
-    [countriesQuery.data],
+    () => (countriesQuery.isError ? [] : countriesQuery.data || []),
+    [countriesQuery.data, countriesQuery.isError],
   );
 
   const [selectedIso2, setSelectedIso2] = useState<string>('IN');
@@ -91,8 +91,8 @@ export function MasterGeoPanel({
 
   const statesQuery = useMasterStates(effectiveIso2, true);
   const states: MasterState[] = useMemo(
-    () => statesQuery.data || [],
-    [statesQuery.data],
+    () => (statesQuery.isError ? [] : statesQuery.data || []),
+    [statesQuery.data, statesQuery.isError],
   );
 
   const [selectedStateCode, setSelectedStateCode] = useState<string>('');
@@ -109,7 +109,7 @@ export function MasterGeoPanel({
   );
 
   const citiesQuery = useMasterCities(effectiveIso2, effectiveStateCode, true);
-  const cities: MasterCity[] = citiesQuery.data || [];
+  const cities: MasterCity[] = citiesQuery.isError ? [] : citiesQuery.data || [];
 
   const [countrySearch, setCountrySearch] = useState('');
   const [stateSearch, setStateSearch] = useState('');
@@ -440,6 +440,7 @@ export function MasterGeoPanel({
             <Button
               size="sm"
               variant="outline"
+              disabled={countriesQuery.isError || countriesQuery.isLoading}
               onClick={() => openCreateModal('country')}
               leftIcon={<AppIcon name="plus" size={14} />}
             >
@@ -456,7 +457,17 @@ export function MasterGeoPanel({
           </div>
 
           <div className="max-h-96 flex-1 min-h-0 space-y-1.5 overflow-y-auto pr-1 lg:max-h-none app-scroll-region">
-            {filteredCountries.length === 0 ? (
+            {countriesQuery.isError ? (
+              <RetryErrorState
+                title="Could not load countries"
+                message={extractErrorMessage(
+                  countriesQuery.error,
+                  'Failed to load countries. Offline defaults are hidden in admin mode.',
+                ).message}
+                isRetrying={countriesQuery.isFetching}
+                onRetry={() => void countriesQuery.refetch()}
+              />
+            ) : filteredCountries.length === 0 ? (
               <EmptyState
                 compact
                 contained={false}
@@ -572,7 +583,7 @@ export function MasterGeoPanel({
             <Button
               size="sm"
               variant="outline"
-              disabled={!effectiveIso2}
+              disabled={!effectiveIso2 || countriesQuery.isError || statesQuery.isError || statesQuery.isLoading}
               onClick={() => openCreateModal('state')}
               leftIcon={<AppIcon name="plus" size={14} />}
             >
@@ -589,7 +600,17 @@ export function MasterGeoPanel({
           </div>
 
           <div className="max-h-96 flex-1 min-h-0 space-y-1.5 overflow-y-auto pr-1 lg:max-h-none app-scroll-region">
-            {filteredStates.length === 0 ? (
+            {statesQuery.isError ? (
+              <RetryErrorState
+                title="Could not load states"
+                message={extractErrorMessage(
+                  statesQuery.error,
+                  'Failed to load states. Offline defaults are hidden in admin mode.',
+                ).message}
+                isRetrying={statesQuery.isFetching}
+                onRetry={() => void statesQuery.refetch()}
+              />
+            ) : filteredStates.length === 0 ? (
               <EmptyState
                 compact
                 contained={false}
@@ -686,7 +707,14 @@ export function MasterGeoPanel({
             <Button
               size="sm"
               variant="outline"
-              disabled={!effectiveIso2 || !effectiveStateCode}
+              disabled={
+                !effectiveIso2 ||
+                !effectiveStateCode ||
+                countriesQuery.isError ||
+                statesQuery.isError ||
+                citiesQuery.isError ||
+                citiesQuery.isLoading
+              }
               onClick={() => openCreateModal('city')}
               leftIcon={<AppIcon name="plus" size={14} />}
             >
@@ -703,7 +731,17 @@ export function MasterGeoPanel({
           </div>
 
           <div className="max-h-96 flex-1 min-h-0 space-y-1.5 overflow-y-auto pr-1 lg:max-h-none app-scroll-region">
-            {filteredCities.length === 0 ? (
+            {citiesQuery.isError ? (
+              <RetryErrorState
+                title="Could not load cities"
+                message={extractErrorMessage(
+                  citiesQuery.error,
+                  'Failed to load cities. Offline defaults are hidden in admin mode.',
+                ).message}
+                isRetrying={citiesQuery.isFetching}
+                onRetry={() => void citiesQuery.refetch()}
+              />
+            ) : filteredCities.length === 0 ? (
               <EmptyState
                 compact
                 contained={false}

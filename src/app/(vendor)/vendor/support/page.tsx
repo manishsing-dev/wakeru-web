@@ -7,7 +7,7 @@ import {
   useReplyVendorSupportTicket,
   useVendorBusinessesSummary,
   useVendorSupportTicketDetail,
-  useVendorSupportTickets,
+  useVendorSupportTicketsPaged,
 } from '@/hooks/useLocal';
 import { formatDate } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
@@ -19,7 +19,7 @@ import {
   ChipFilterStrip,
   PageHeader,
 } from '@/design-system/components/CompactShellPrimitives';
-import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
@@ -36,6 +36,7 @@ function ticketBadgeVariant(status?: string) {
 
 export default function VendorSupportPage() {
   const [statusFilter, setStatusFilter] = useState<TicketFilter>('ALL');
+  const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
 
@@ -45,19 +46,49 @@ export default function VendorSupportPage() {
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [replyBody, setReplyBody] = useState('');
+  const [replyClientId, setReplyClientId] = useState<string | null>(null);
 
-  const { data: tickets = [], isLoading } = useVendorSupportTickets({
+  const {
+    data: ticketsPage,
+    isLoading,
+    isError: ticketsError,
+    isFetching: ticketsFetching,
+    refetch: refetchTickets,
+  } = useVendorSupportTicketsPaged({
     status: statusFilter,
+    page,
+    limit: 20,
   });
+  const tickets = ticketsPage?.items ?? [];
+  const pagination = ticketsPage?.pagination;
+  const totalPages = Math.max(1, pagination?.totalPages ?? 1);
+  const totalTickets = pagination?.total ?? tickets.length;
+
   const { data: bizSummary } = useVendorBusinessesSummary({ page: 1, limit: 50 });
   const businesses = bizSummary?.items ?? [];
-  const { data: activeTicket, isLoading: loadingDetail } = useVendorSupportTicketDetail(
-    selectedTicketId || undefined,
-  );
+  const {
+    data: activeTicket,
+    isLoading: loadingDetail,
+    isError: detailError,
+    isFetching: detailFetching,
+    refetch: refetchDetail,
+  } = useVendorSupportTicketDetail(selectedTicketId || undefined);
 
   const createTicket = useCreateVendorSupportTicket();
   const replyTicket = useReplyVendorSupportTicket();
   const closeTicket = useCloseVendorSupportTicket();
+
+  const closeThreadModal = () => {
+    setSelectedTicketId(null);
+    setReplyBody('');
+    setReplyClientId(null);
+  };
+
+  const openThreadModal = (ticketId: string) => {
+    setReplyBody('');
+    setReplyClientId(null);
+    setSelectedTicketId(ticketId);
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,10 +115,24 @@ export default function VendorSupportPage() {
 
   const handleReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTicketId || replyBody.trim().length < 2) return;
+    const trimmed = replyBody.trim();
+    if (!selectedTicketId || trimmed.length < 2) return;
+    const idempotencyKey =
+      replyClientId ||
+      (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `rep_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
+    if (!replyClientId) {
+      setReplyClientId(idempotencyKey);
+    }
     try {
-      await replyTicket.mutateAsync({ ticketId: selectedTicketId, body: replyBody.trim() });
+      await replyTicket.mutateAsync({
+        ticketId: selectedTicketId,
+        body: trimmed,
+        clientMessageId: idempotencyKey,
+      });
       setReplyBody('');
+      setReplyClientId(null);
       showToast.success('Reply Sent', 'Support team notified.');
     } catch (err) {
       showToast.fromError(err, 'Reply Failed');
@@ -118,11 +163,21 @@ export default function VendorSupportPage() {
           { key: 'closed', label: 'Closed' },
         ]}
         activeKey={statusFilter}
-        onChange={setStatusFilter}
+        onChange={(nextStatus) => {
+          setStatusFilter(nextStatus);
+          setPage(1);
+        }}
       />
 
       {isLoading ? (
         <Skeleton height={180} />
+      ) : ticketsError ? (
+        <RetryErrorState
+          title="Could not load support tickets"
+          message="Your support ticket list could not be loaded. Please retry."
+          isRetrying={ticketsFetching}
+          onRetry={() => void refetchTickets()}
+        />
       ) : tickets.length === 0 ? (
         <Card variant="outlined" padding="md">
           <EmptyState
@@ -167,7 +222,7 @@ export default function VendorSupportPage() {
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => setSelectedTicketId(t.id)}
+                    onClick={() => openThreadModal(t.id)}
                   >
                     Open Thread
                   </Button>
@@ -175,6 +230,31 @@ export default function VendorSupportPage() {
               </div>
             </Card>
           ))}
+          {totalPages > 1 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <span className="text-xs text-secondary tabular-nums">
+                Page {page} of {totalPages} · {totalTickets} total
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={page <= 1 || ticketsFetching}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  Previous
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={page >= totalPages || ticketsFetching}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </div>
       )}
 
@@ -280,11 +360,18 @@ export default function VendorSupportPage() {
       {/* Ticket Thread Modal */}
       <Modal
         isOpen={Boolean(selectedTicketId)}
-        onClose={() => setSelectedTicketId(null)}
+        onClose={closeThreadModal}
         title={activeTicket ? `${activeTicket.ticketNumber} · ${activeTicket.subject}` : 'Support Thread'}
         size="lg"
       >
-        {loadingDetail || !activeTicket ? (
+        {detailError ? (
+          <RetryErrorState
+            title="Could not load support thread"
+            message="Failed to fetch messages for this ticket. Please retry."
+            isRetrying={detailFetching}
+            onRetry={() => void refetchDetail()}
+          />
+        ) : loadingDetail || !activeTicket ? (
           <Skeleton height={160} />
         ) : (
           <div className="space-y-4">
@@ -348,7 +435,10 @@ export default function VendorSupportPage() {
                 <textarea
                   rows={3}
                   value={replyBody}
-                  onChange={(e) => setReplyBody(e.target.value)}
+                  onChange={(e) => {
+                    setReplyBody(e.target.value);
+                    if (replyClientId) setReplyClientId(null);
+                  }}
                   placeholder="Write a reply to Wakeru Support..."
                   className="w-full rounded-md border border-default bg-surface px-3 py-2 text-sm text-primary"
                 />

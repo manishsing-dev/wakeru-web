@@ -46,9 +46,23 @@ export type BookingStatus =
   | 'CANCELLED'
   | 'EXPIRED';
 
-export type ReservationStatus = 'CONFIRMED' | 'COMPLETED' | 'CANCELLED';
+export type ReservationStatus =
+  | 'confirmed'
+  | 'accepted'
+  | 'completed'
+  | 'cancelled'
+  | 'canceled'
+  | 'CONFIRMED'
+  | 'ACCEPTED'
+  | 'COMPLETED'
+  | 'CANCELLED';
 
 export type LeadStatus =
+  | 'new'
+  | 'contacted'
+  | 'interested'
+  | 'converted'
+  | 'closed'
   | 'NEW'
   | 'CONTACTED'
   | 'INTERESTED'
@@ -952,7 +966,16 @@ export interface Campaign {
   businessName?: string;
   title: string;
   name?: string;
-  status: 'active' | 'paused' | 'completed' | 'pending_approval' | 'rejected';
+  status:
+    | 'draft'
+    | 'pending_review'
+    | 'active'
+    | 'paused'
+    | 'completed'
+    | 'pending_approval'
+    | 'rejected'
+    | 'budget_exhausted'
+    | 'expired';
   moderationStatus?: string;
   budgetMinor: number;
   dailyBudgetMinor?: number;

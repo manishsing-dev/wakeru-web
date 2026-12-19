@@ -6,7 +6,7 @@ export function generateMetadata(): Metadata {
   return {
     title: 'Verify Your Email | Wakeru',
     description:
-      'Confirm your email address to activate your TripSplit account and unlock group expense tracking.',
+      'Confirm your email address to activate your Wakeru account and unlock group expense tracking.',
   };
 }
 

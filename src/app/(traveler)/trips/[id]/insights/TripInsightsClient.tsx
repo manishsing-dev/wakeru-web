@@ -35,9 +35,22 @@ interface NativeTripInsightsRaw {
     mostExpensiveDay?: { amount?: number; date?: string };
   };
   categoryInsights?: {
-    categoryRanking?: Array<{ category: string; amount: number; percentage?: number }>;
+    topCategory?: string;
+    categoryRanking?: Array<{
+      category: string;
+      amount: number;
+      percent?: number;
+      percentage?: number;
+      count?: number;
+    }>;
   };
   memberInsights?: {
+    payerFrequency?: Array<{
+      userId?: string;
+      displayName?: string;
+      count?: number;
+      totalAmount?: number;
+    }>;
     memberRanking?: Array<{
       userId?: string;
       displayName?: string;
@@ -81,24 +94,38 @@ export function TripInsightsClient({ tripId }: { tripId: string }) {
   const normalized = useMemo(() => {
     if (!raw) return null;
     const rawCats = raw.categoryInsights?.categoryRanking || raw.categories || [];
-    const totalCatAmount =
-      rawCats.reduce((sum, c) => sum + Number(c.amount || 0), 0) || 1;
-    const categories = rawCats.map((c) => ({
-      category: c.category,
-      amount: Number(c.amount || 0),
-      percentage:
-        typeof c.percentage === 'number'
-          ? c.percentage
-          : (Number(c.amount || 0) / totalCatAmount) * 100,
-    }));
+    const sumCatAmount = rawCats.reduce((sum, c) => sum + Number(c.amount || 0), 0);
+    const totalCatAmount = sumCatAmount || 1;
+    const categories = rawCats.map((c) => {
+      const pct =
+        'percent' in c && typeof c.percent === 'number'
+          ? c.percent
+          : typeof c.percentage === 'number'
+            ? c.percentage
+            : sumCatAmount > 0
+              ? (Number(c.amount || 0) / totalCatAmount) * 100
+              : 0;
+      return {
+        category: c.category,
+        amount: Number(c.amount || 0),
+        percentage: pct,
+      };
+    });
 
-    const members = (raw.memberInsights?.memberRanking || []).slice(0, 6);
+    const members =
+      raw.memberInsights?.payerFrequency && raw.memberInsights.payerFrequency.length > 0
+        ? raw.memberInsights.payerFrequency.slice(0, 6).map((m) => ({
+            userId: m.userId,
+            displayName: m.displayName,
+            totalPaid: Number(m.totalAmount || 0),
+            totalSpend: Number(m.totalAmount || 0),
+          }))
+        : (raw.memberInsights?.memberRanking || []).slice(0, 6);
     const averageDailySpend =
       raw.spendingPatterns?.averageDailySpend ?? raw.dailyAverage ?? 0;
-    const totalSpent = raw.totalSpent ?? trip?.totalSpentBase ?? totalCatAmount;
+    const totalSpent = raw.totalSpent ?? trip?.totalSpentBase ?? sumCatAmount;
     const estimatedFinalCost = raw.predictions?.estimatedFinalCost ?? totalSpent;
-    const isOverBudget =
-      raw.predictions?.budgetStatus && raw.predictions.budgetStatus !== 'on_track';
+    const isOverBudget = raw.predictions?.budgetStatus === 'over';
     const recs = raw.recommendations || [];
 
     const totalBudget = Number(trip?.budget || 0);
@@ -144,7 +171,7 @@ export function TripInsightsClient({ tripId }: { tripId: string }) {
       isOverBudget: Boolean(isOverBudget),
       healthScore: score,
       healthLabel: score >= 80 ? 'Excellent' : score >= 50 ? 'Fair' : 'Needs Attention',
-      topCategory: raw.topCategory || categories[0]?.category || 'Mixed',
+      topCategory: raw.categoryInsights?.topCategory || raw.topCategory || categories[0]?.category || 'Mixed',
       categories,
       members,
       recommendations: recs,

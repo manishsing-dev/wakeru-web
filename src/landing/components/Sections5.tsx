@@ -35,7 +35,7 @@ export function Insights() {
                 <p className="relative z-10 mt-3 font-display font-bold text-[clamp(1.4rem,2.6vw,1.9rem)] leading-snug text-ink">
                   Track category shifts across <span className="text-coral">stays, dining &amp; transport.</span>
                 </p>
-                <p className="relative z-10 mt-2 text-[0.9rem] text-ink/65">TripSplit turns raw trip receipts into clear category comparisons and daily burn trends.</p>
+                <p className="relative z-10 mt-2 text-[0.9rem] text-ink/65">Wakeru turns raw trip receipts into clear category comparisons and daily burn trends.</p>
               </div>
             </Reveal>
             <div className="grid sm:grid-cols-2 gap-4">

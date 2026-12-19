@@ -6,7 +6,7 @@ import DiscoverClientPage from './client-page';
 export const metadata: Metadata = buildPageMetadata({
   title: 'Book Boutique Hotels, Villas & Local Experiences Direct | Wakeru Local',
   description:
-    'Discover verified hotels, boutique villas, dining clubs, dive schools, and wanderlust local stays near you. Book direct with verified hosts and split stays effortlessly with TripSplit.',
+    'Discover verified hotels, boutique villas, dining clubs, dive schools, and wanderlust local stays near you. Book direct with verified hosts and split stays effortlessly with Wakeru.',
   path: '/discover',
   keywords: [
     'hotel booking',

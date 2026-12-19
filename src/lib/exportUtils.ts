@@ -206,7 +206,7 @@ export function generateWhatsAppSettlementSummary(
 
   lines.push('');
   lines.push(
-    `Shared via TripSplit 🌴 View live hub at: https://tripsplit.app/trips/${trip._id || trip.id}`,
+    `Shared via Wakeru 🌴 View live hub at: https://wakeru.net/trips/${trip._id || trip.id}`,
   );
 
   return lines.join('\n');

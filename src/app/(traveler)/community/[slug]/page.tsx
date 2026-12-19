@@ -19,9 +19,9 @@ export async function generateMetadata({
   const label = humanizeSlug(slug);
   return buildPageMetadata({
     title: `${label} — Wanderlust Itinerary Blueprint`,
-    description: `Inspect the ${label} day-by-day travel itinerary, stops, and estimated group budget on TripSplit, and clone it to your trip in one click.`,
+    description: `Inspect the ${label} day-by-day travel itinerary, stops, and estimated group budget on Wakeru, and clone it to your trip in one click.`,
     path: `/community/${encodeURIComponent(slug)}`,
-    keywords: [label, 'wanderlust itinerary', 'group trip blueprint', 'TripSplit itinerary'],
+    keywords: [label, 'wanderlust itinerary', 'group trip blueprint', 'Wakeru itinerary'],
   });
 }
 

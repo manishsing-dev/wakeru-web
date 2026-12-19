@@ -3,41 +3,49 @@ import { appReleaseApi, type IAppReleaseData } from '@/api/appRelease';
 
 export const LATEST_RELEASE_QUERY_KEY = ['appRelease', 'latest'];
 
-const FALLBACK_RELEASE: IAppReleaseData = {
-  platform: 'web',
-  version: '2.1.0',
-  buildNumber: 21,
-  downloadUrl: 'https://github.com/wakeru-app/releases/latest',
-  displayLabel: 'Wakeru Web (v2.1.0)',
-  releaseNotes:
-    'Multi-currency live FX engine, instant settlement, and trip planning.',
-  isActive: true,
-  releasedAt: new Date(0).toISOString(),
-};
+function buildUnavailableRelease(platform: string): IAppReleaseData {
+  const normalized: 'android' | 'ios' | 'web' =
+    platform === 'android' || platform === 'ios' ? platform : 'web';
+  return {
+    platform: normalized,
+    available: false,
+    version: null,
+    buildNumber: null,
+    downloadUrl: null,
+    displayLabel: null,
+    releaseNotes: null,
+    isActive: false,
+    releasedAt: null,
+  };
+}
 
 export function useAppRelease(platform = 'web') {
   const query = useQuery({
     queryKey: [...LATEST_RELEASE_QUERY_KEY, platform],
     queryFn: async () => {
-      try {
-        const res = await appReleaseApi.getLatestRelease(platform);
-        return res?.data || FALLBACK_RELEASE;
-      } catch {
-        return FALLBACK_RELEASE;
-      }
+      const res = await appReleaseApi.getLatestRelease(platform);
+      return res?.data || buildUnavailableRelease(platform);
     },
     staleTime: 10 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
+    retry: false,
   });
 
-  const release = query.data || FALLBACK_RELEASE;
+  const release = query.data || buildUnavailableRelease(platform);
+  const isAvailable = Boolean(
+    release.isActive && release.available !== false && release.version,
+  );
 
   return {
     release,
-    downloadUrl: release.downloadUrl,
-    version: release.version,
-    displayLabel: release.displayLabel || `Wakeru (${release.version})`,
-    releaseNotes: release.releaseNotes,
+    isAvailable,
+    downloadUrl: isAvailable ? release.downloadUrl : null,
+    version: isAvailable ? release.version : null,
+    displayLabel:
+      isAvailable
+        ? release.displayLabel || `Wakeru (${release.version})`
+        : 'Release unavailable',
+    releaseNotes: release.releaseNotes ?? undefined,
     isLoading: query.isLoading,
     isError: query.isError,
     refetch: query.refetch,

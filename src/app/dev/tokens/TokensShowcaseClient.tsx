@@ -33,7 +33,7 @@ export function TokensShowcaseClient() {
     <GlobalBackground>
       <Container wide className="py-8 space-y-8">
         <Section
-          title="TripSplit Design System & Token Catalog"
+          title="Wakeru Design System & Token Catalog"
           subtitle="Live interactive audit across all 14 WCAG AA presets, components, and domain tokens (Dev Only)."
         >
           <GlassCard variant="prominent" padding="lg">

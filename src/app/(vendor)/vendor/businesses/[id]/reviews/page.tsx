@@ -11,12 +11,46 @@ import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card, CardContent } from '@/design-system/components/Card';
 import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
-import { Skeleton } from '@/design-system/components/Feedback';
+import { RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/design-system/components/Table';
 import { formatDate } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 
 type ReviewFilter = 'ALL' | 'UNREPLIED' | 'REPLIED';
+
+const REVIEWS_FETCH_LIMIT = 50;
+const REVIEWS_MAX_PAGES = 50;
+const REVIEWS_PAGE_SIZE = 20;
+
+async function fetchAllBusinessReviews(
+  businessId: string,
+): Promise<{ items: BusinessReview[]; total: number }> {
+  const seen = new Map<string, BusinessReview>();
+  let page = 1;
+  let total = 0;
+  let totalPages = 1;
+
+  while (page <= totalPages && page <= REVIEWS_MAX_PAGES) {
+    const res = await vendorApi.getReviews(businessId, {
+      page,
+      limit: REVIEWS_FETCH_LIMIT,
+    });
+    const batch = res.data || [];
+    for (const review of batch) {
+      seen.set(review.id, review);
+    }
+    const meta = res.pagination;
+    total = Math.max(total, Number(meta?.total ?? seen.size), seen.size);
+    const metaPages = Number(meta?.totalPages ?? 1);
+    totalPages = Number.isFinite(metaPages) && metaPages >= 1 ? metaPages : 1;
+    if (batch.length === 0) break;
+    if (page >= totalPages && seen.size >= total) break;
+    if (page >= totalPages && batch.length < REVIEWS_FETCH_LIMIT) break;
+    page += 1;
+  }
+
+  return { items: Array.from(seen.values()), total };
+}
 
 function getReplyText(reply: BusinessReview['vendorReply']) {
   return typeof reply === 'string' ? reply : reply?.replyText;
@@ -34,23 +68,48 @@ export default function VendorReviewsPage({ params }: { params: Promise<{ id: st
   const { id } = use(params);
   const router = useRouter();
   const [reviews, setReviews] = useState<BusinessReview[]>([]);
+  const [serverTotal, setServerTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReviewFilter>('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
   const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
+  const [replyError, setReplyError] = useState<string | null>(null);
   const [replying, setReplying] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    vendorApi
-      .getReviews(id)
-      .then((res) => {
-        if (active) setReviews(res.data || []);
+  const reloadReviews = () => {
+    setLoading(true);
+    setLoadError(null);
+    fetchAllBusinessReviews(id)
+      .then((result) => {
+        setReviews(result.items);
+        setServerTotal(result.total);
       })
       .catch((error: unknown) => {
         console.error('Error fetching reviews:', error);
-        if (active) setLoadError('Could not load reviews. Try refreshing the page.');
+        setReviews([]);
+        setServerTotal(0);
+        setLoadError('Could not load reviews. Try refreshing the page.');
+      })
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    let active = true;
+    fetchAllBusinessReviews(id)
+      .then((result) => {
+        if (!active) return;
+        setReviews(result.items);
+        setServerTotal(result.total);
+      })
+      .catch((error: unknown) => {
+        console.error('Error fetching reviews:', error);
+        if (active) {
+          setReviews([]);
+          setServerTotal(0);
+          setLoadError('Could not load reviews. Try refreshing the page.');
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -65,7 +124,12 @@ export default function VendorReviewsPage({ params }: { params: Promise<{ id: st
     if (filter === 'REPLIED') return reviews.filter(isReplied);
     return reviews;
   }, [filter, reviews]);
+  const totalPages = Math.max(1, Math.ceil(filteredReviews.length / REVIEWS_PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStart = (safePage - 1) * REVIEWS_PAGE_SIZE;
+  const pagedReviews = filteredReviews.slice(pageStart, pageStart + REVIEWS_PAGE_SIZE);
   const selectedReview = filteredReviews.find((review) => review.id === selectedReviewId);
+  const totalCount = Math.max(serverTotal, reviews.length);
   const averageRating = reviews.length
     ? (reviews.reduce((total, review) => total + (review.rating || 0), 0) / reviews.length).toFixed(1)
     : '—';
@@ -73,6 +137,7 @@ export default function VendorReviewsPage({ params }: { params: Promise<{ id: st
 
   const openReview = (reviewId: string) => {
     setReplyText('');
+    setReplyError(null);
     setSelectedReviewId(reviewId);
   };
 
@@ -81,13 +146,18 @@ export default function VendorReviewsPage({ params }: { params: Promise<{ id: st
     if (!selectedReview || !text || replying) return;
 
     setReplying(true);
+    setReplyError(null);
     try {
       const res = await vendorApi.replyToReview(selectedReview.id, text);
-      const updatedReview = res.data;
+      const updatedReview = res?.data;
       setReviews((previous) =>
         previous.map((review) =>
           review.id === selectedReview.id
-            ? { ...review, ...updatedReview, vendorReply: updatedReview.vendorReply || text }
+            ? {
+                ...review,
+                ...(updatedReview || {}),
+                vendorReply: updatedReview?.vendorReply || text,
+              }
             : review,
         ),
       );
@@ -95,10 +165,9 @@ export default function VendorReviewsPage({ params }: { params: Promise<{ id: st
       showToast.success('Reply posted', 'Your response is now visible with the review.');
     } catch (error) {
       console.error('Error replying to review:', error);
-      showToast.error(
-        'Could not post reply',
-        error instanceof Error ? error.message : 'Please try again.',
-      );
+      const message = error instanceof Error ? error.message : 'Please try again.';
+      setReplyError(message);
+      showToast.error('Could not post reply', message);
     } finally {
       setReplying(false);
     }
@@ -129,7 +198,7 @@ export default function VendorReviewsPage({ params }: { params: Promise<{ id: st
             </div>
             <div className="border-l pl-3" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
               <p className="text-[10px] uppercase tracking-wide text-tertiary">Reviews</p>
-              <p className="text-sm font-bold tabular-nums text-primary">{reviews.length}</p>
+              <p className="text-sm font-bold tabular-nums text-primary">{totalCount}</p>
             </div>
           </div>
         }
@@ -139,7 +208,7 @@ export default function VendorReviewsPage({ params }: { params: Promise<{ id: st
 
       <div className="flex flex-wrap items-center gap-2">
         {([
-          ['ALL', 'All reviews', reviews.length],
+          ['ALL', 'All reviews', totalCount],
           ['UNREPLIED', 'Needs reply', reviews.length - repliedCount],
           ['REPLIED', 'Replied', repliedCount],
         ] as const).map(([key, label, count]) => (
@@ -148,7 +217,9 @@ export default function VendorReviewsPage({ params }: { params: Promise<{ id: st
             type="button"
             onClick={() => {
               setFilter(key);
+              setCurrentPage(1);
               setReplyText('');
+              setReplyError(null);
               setSelectedReviewId(null);
             }}
             aria-pressed={filter === key}
@@ -170,19 +241,14 @@ export default function VendorReviewsPage({ params }: { params: Promise<{ id: st
         ))}
       </div>
 
-      {loadError ? (
-        <p role="alert" className="rounded-lg border px-3 py-2 text-xs"
-          style={{
-            borderColor: 'var(--token-semantic-colors-feedback-error-border)',
-            backgroundColor: 'var(--token-semantic-colors-feedback-error-background)',
-            color: 'var(--token-semantic-colors-feedback-error-text)',
-          }}>
-          {loadError}
-        </p>
-      ) : null}
-
       {loading ? (
         <Skeleton height={280} />
+      ) : loadError ? (
+        <RetryErrorState
+          title="Could not load guest reviews"
+          message={loadError}
+          onRetry={reloadReviews}
+        />
       ) : filteredReviews.length === 0 ? (
         <Card variant="outlined">
           <CardContent className="py-10 text-center">
@@ -210,7 +276,7 @@ export default function VendorReviewsPage({ params }: { params: Promise<{ id: st
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredReviews.map((review) => (
+              {pagedReviews.map((review) => (
                 <TableRow
                   key={review.id}
                   tabIndex={0}
@@ -262,9 +328,34 @@ export default function VendorReviewsPage({ params }: { params: Promise<{ id: st
               ))}
             </TableBody>
           </Table>
-          <p className="px-3 pt-2 text-xs text-tertiary">
-            Showing {filteredReviews.length} of {reviews.length} reviews
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2">
+            <p className="text-xs text-tertiary">
+              Showing {pageStart + 1}–{Math.min(pageStart + pagedReviews.length, filteredReviews.length)} of {filteredReviews.length} reviews ({totalCount} total)
+            </p>
+            {totalPages > 1 ? (
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                >
+                  Previous
+                </Button>
+                <span className="text-xs text-secondary tabular-nums">
+                  Page {safePage} of {totalPages}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  Next
+                </Button>
+              </div>
+            ) : null}
+          </div>
         </div>
       )}
 
@@ -340,6 +431,14 @@ export default function VendorReviewsPage({ params }: { params: Promise<{ id: st
                 <label htmlFor="review-reply" className="mb-2 block text-[10px] font-bold uppercase tracking-wider text-tertiary">
                   Respond to this review
                 </label>
+                {replyError ? (
+                  <p
+                    role="alert"
+                    className="mb-2 rounded-lg border border-feedback-error bg-feedback-error px-3 py-2 text-xs text-error"
+                  >
+                    {replyError}
+                  </p>
+                ) : null}
                 <textarea
                   id="review-reply"
                   rows={5}

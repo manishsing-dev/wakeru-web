@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/design-system/compon
 import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
 import { Button } from '@/design-system/components/Button';
 import { Badge } from '@/design-system/components/Badge';
+import { RetryErrorState } from '@/design-system/components/Feedback';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
 
 interface InboxConversation {
@@ -35,7 +36,26 @@ export default function BusinessInboxPage({
   const [messages, setMessages] = useState<InboxMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+
+  const loadConversations = () => {
+    setLoading(true);
+    setLoadError(null);
+    vendorApi
+      .getInboxConversations(id)
+      .then((res) => {
+        const list = res?.data || [];
+        const arr = Array.isArray(list) ? list : [];
+        setConversations(arr);
+        if (arr[0]?.id) setActiveId(arr[0].id);
+      })
+      .catch((err: unknown) => {
+        setConversations([]);
+        setLoadError(err instanceof Error ? err.message : 'Could not load conversations.');
+      })
+      .finally(() => setLoading(false));
+  };
 
   useEffect(() => {
     let active = true;
@@ -45,8 +65,14 @@ export default function BusinessInboxPage({
         if (!active) return;
         const list = res?.data || [];
         const arr = Array.isArray(list) ? list : [];
+        setLoadError(null);
         setConversations(arr);
         if (arr[0]?.id) setActiveId(arr[0].id);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setConversations([]);
+        setLoadError(err instanceof Error ? err.message : 'Could not load conversations.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -103,6 +129,12 @@ export default function BusinessInboxPage({
 
       {loading ? (
         <Card className="p-8 text-sm">Loading conversations...</Card>
+      ) : loadError ? (
+        <RetryErrorState
+          title="Could not load conversations"
+          message={loadError}
+          onRetry={loadConversations}
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <Card>

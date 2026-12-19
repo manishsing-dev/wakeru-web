@@ -247,7 +247,7 @@ export default function AdminDashboardPage() {
               App Releases
             </Typography>
             <Typography variant="caption" color="textSecondary">
-              {latestWebRelease
+              {latestWebRelease?.version && latestWebRelease.isActive
                 ? `Current Web Build: v${latestWebRelease.version}`
                 : 'Publish & inspect client builds across Android, iOS, and Web.'}
             </Typography>

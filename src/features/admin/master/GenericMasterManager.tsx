@@ -39,6 +39,8 @@ import {
   MasterAuditModal,
   MasterCsvImportModal,
   MasterItemFormModal,
+  serializeRemainingCsv,
+  type CsvImportSummary,
 } from './MasterModals';
 import {
   extractErrorMessage,
@@ -141,6 +143,7 @@ export function GenericMasterManager() {
   const [csvRawText, setCsvRawText] = useState('');
   const [csvDefaultCategoryId, setCsvDefaultCategoryId] = useState('');
   const [csvImporting, setCsvImporting] = useState(false);
+  const [csvImportSummary, setCsvImportSummary] = useState<CsvImportSummary | null>(null);
   const [auditModalOpen, setAuditModalOpen] = useState(false);
 
   const statsQuery = useQuery<MasterAdminStats>({
@@ -178,7 +181,7 @@ export function GenericMasterManager() {
     pagination: { page: number; limit: number; total: number; totalPages: number; hasMore: boolean };
   }>({
     queryKey: itemsQueryKey,
-    enabled: activeTab === 'items' || activeTab === 'mappings',
+    enabled: activeTab === 'items',
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) => {
       try {
@@ -195,6 +198,44 @@ export function GenericMasterManager() {
         throw err;
       }
     },
+    retry: false,
+  });
+
+  const mappingItemsQuery = useQuery<MasterItem[]>({
+    queryKey: queryKeys.masterAdmin.items({ scope: 'mapping-picker', view: 'summary' }),
+    enabled: activeTab === 'mappings',
+    queryFn: async ({ signal }) => {
+      try {
+        const all: MasterItem[] = [];
+        const limit = 50;
+        const maxPages = 50;
+        for (let currentPage = 1; currentPage <= maxPages; currentPage += 1) {
+          const res = await masterAdminApi.listItemsPaged({
+            page: currentPage,
+            limit,
+            sort: 'name',
+            order: 'asc',
+            view: 'summary',
+            signal,
+          });
+          all.push(...res.items);
+          if (
+            !res.pagination.hasMore ||
+            currentPage >= res.pagination.totalPages ||
+            res.items.length === 0
+          ) {
+            break;
+          }
+        }
+        setPermissionWarning(null);
+        return all;
+      } catch (err: unknown) {
+        const parsed = extractErrorMessage(err, 'Unable to load master items for mapping.');
+        if (parsed.isForbidden) setPermissionWarning(parsed.message);
+        throw err;
+      }
+    },
+    staleTime: 20 * 1000,
     retry: false,
   });
 
@@ -451,7 +492,11 @@ export function GenericMasterManager() {
       headers,
       rows,
     );
-    showToast.success('Export Ready', `Downloaded ${rows.length} rows as CSV.`);
+    const totalMatching = pagination?.total ?? rows.length;
+    showToast.success(
+      'Export Ready',
+      `Exported current page (${rows.length}${totalMatching > rows.length ? ` of ${totalMatching}` : ''} matching row${totalMatching === 1 && rows.length === 1 ? '' : 's'}) as CSV.`,
+    );
   };
 
   const csvPreviewRows = useMemo(
@@ -464,33 +509,74 @@ export function GenericMasterManager() {
       (r): r is (typeof csvPreviewRows)[number] & { payload: NonNullable<(typeof csvPreviewRows)[number]['payload']> } =>
         r.valid && Boolean(r.payload),
     );
+    const invalidCount = csvPreviewRows.length - validRows.length;
     if (validRows.length === 0) {
       showToast.warning('Nothing to Import', 'No valid CSV rows detected.');
       return;
     }
     setCsvImporting(true);
+    setCsvImportSummary(null);
     let created = 0;
     let failed = 0;
-    for (const row of validRows) {
+    let skipped = 0;
+    let stoppedReason: string | undefined;
+    const createdRowIndices = new Set<number>();
+    const failedDetails: CsvImportSummary['failedDetails'] = [];
+
+    for (let i = 0; i < validRows.length; i += 1) {
+      const row = validRows[i];
       try {
         await masterAdminApi.createItem(row.payload);
         created += 1;
+        createdRowIndices.add(row.rowIndex);
       } catch (err: unknown) {
         failed += 1;
-        const parsed = extractErrorMessage(err, '');
+        const parsed = extractErrorMessage(err, 'Request failed');
+        failedDetails.push({
+          rowIndex: row.rowIndex,
+          label: `${row.payload.name} (${row.payload.slug})`,
+          reason: parsed.message,
+        });
         if (parsed.isForbidden) {
           setPermissionWarning(parsed.message);
+          stoppedReason = parsed.message;
+          skipped = validRows.length - (i + 1);
           break;
         }
       }
     }
+
+    const summary: CsvImportSummary = {
+      created,
+      failed,
+      skipped,
+      invalid: invalidCount,
+      stoppedReason,
+      failedDetails,
+    };
     setCsvImporting(false);
     syncAfterMutation();
+
+    const hasRemaining = failed > 0 || skipped > 0 || invalidCount > 0;
+    if (hasRemaining) {
+      const remainingRows = csvPreviewRows.filter(
+        (r) => !createdRowIndices.has(r.rowIndex),
+      );
+      setCsvRawText(serializeRemainingCsv(csvRawText, remainingRows));
+      setCsvImportSummary(summary);
+      showToast.warning(
+        stoppedReason ? 'CSV Import Interrupted' : 'CSV Import Partially Completed',
+        `Created ${created}, failed ${failed}, skipped ${skipped} unprocessed, invalid ${invalidCount}. Remaining rows kept in the import modal.`,
+      );
+      return;
+    }
+
     setCsvModalOpen(false);
     setCsvRawText('');
-    showToast.info(
+    setCsvImportSummary(null);
+    showToast.success(
       'CSV Import Finished',
-      `Created ${created} item(s)${failed > 0 ? `, ${failed} failed or duplicate` : ''}.`,
+      `Created ${created} item(s).`,
     );
   };
 
@@ -751,10 +837,18 @@ export function GenericMasterManager() {
                   <Button
                     size="sm"
                     variant="outline"
+                    disabled={pagedItems.length === 0}
+                    aria-label={
+                      pagination && pagination.total > pagedItems.length
+                        ? `Export current page (${pagedItems.length} of ${pagination.total} matching rows) as CSV`
+                        : `Export current page (${pagedItems.length} row${pagedItems.length === 1 ? '' : 's'}) as CSV`
+                    }
                     onClick={handleExportCsv}
                     leftIcon={<AppIcon name="download" size={14} />}
                   >
-                    Export
+                    {pagination && pagination.total > pagedItems.length
+                      ? `Export current page (${pagedItems.length} of ${pagination.total})`
+                      : `Export current page (${pagedItems.length})`}
                   </Button>
                   <Button
                     size="sm"
@@ -1042,7 +1136,14 @@ export function GenericMasterManager() {
         {activeTab === 'mappings' ? (
           <MasterMappingsPanel
             businessCategories={businessCategoryItems}
-            allItems={pagedItems}
+            allItems={mappingItemsQuery.data ?? []}
+            itemsLoading={mappingItemsQuery.isLoading}
+            itemsError={
+              mappingItemsQuery.isError
+                ? extractErrorMessage(mappingItemsQuery.error, 'Unable to load master items.').message
+                : null
+            }
+            onRetryItems={() => void mappingItemsQuery.refetch()}
             onPermissionError={setPermissionWarning}
           />
         ) : null}
@@ -1095,7 +1196,10 @@ export function GenericMasterManager() {
 
       <MasterCsvImportModal
         isOpen={csvModalOpen}
-        onClose={() => setCsvModalOpen(false)}
+        onClose={() => {
+          setCsvModalOpen(false);
+          setCsvImportSummary(null);
+        }}
         categories={categories}
         csvDefaultCategoryId={csvDefaultCategoryId}
         setCsvDefaultCategoryId={setCsvDefaultCategoryId}
@@ -1103,6 +1207,7 @@ export function GenericMasterManager() {
         setCsvRawText={setCsvRawText}
         csvPreviewRows={csvPreviewRows}
         csvImporting={csvImporting}
+        importSummary={csvImportSummary}
         onRunImport={() => void handleRunCsvImport()}
       />
 

@@ -686,21 +686,27 @@ export function useMasterCountries(includeInactive = false) {
   return useQuery<MasterCountry[]>({
     queryKey: [...queryKeys.local.geoCountries, includeInactive ? 'all' : 'active'],
     queryFn: async () => {
+      if (includeInactive) {
+        const res = await localMasterApi.getGeoCountries(true);
+        if (!Array.isArray(res?.data)) {
+          throw new Error('Unable to load countries from server.');
+        }
+        return res.data;
+      }
       try {
-        const res = await localMasterApi.getGeoCountries(includeInactive);
+        const res = await localMasterApi.getGeoCountries(false);
         if (Array.isArray(res?.data) && res.data.length > 0) {
-          if (!includeInactive) {
-            writeStorageJson(cacheKey, res.data);
-          }
+          writeStorageJson(cacheKey, res.data);
           return res.data;
         }
       } catch {
-        // Fallback below
+        // Fallback below for non-admin traveler views
       }
       return placeholder || getOfflineGeoCountries();
     },
     placeholderData: placeholder,
     staleTime: includeInactive ? 10_000 : GEO_STALE_TIME_MS,
+    ...(includeInactive ? { retry: false } : {}),
   });
 }
 
@@ -724,22 +730,28 @@ export function useMasterStates(countryIso2?: string, includeInactive = false) {
     ],
     queryFn: async () => {
       if (!iso2) return [];
+      if (includeInactive) {
+        const res = await localMasterApi.getGeoStates(iso2, true);
+        if (!Array.isArray(res?.data)) {
+          throw new Error('Unable to load states from server.');
+        }
+        return res.data;
+      }
       try {
-        const res = await localMasterApi.getGeoStates(iso2, includeInactive);
+        const res = await localMasterApi.getGeoStates(iso2, false);
         if (Array.isArray(res?.data) && res.data.length > 0) {
-          if (!includeInactive) {
-            writeStorageJson(cacheKey, res.data);
-          }
+          writeStorageJson(cacheKey, res.data);
           return res.data;
         }
       } catch {
-        // Fallback below
+        // Fallback below for non-admin traveler views
       }
       return placeholder || getOfflineGeoStates(iso2);
     },
     enabled: Boolean(iso2),
     placeholderData: placeholder,
     staleTime: includeInactive ? 10_000 : GEO_STALE_TIME_MS,
+    ...(includeInactive ? { retry: false } : {}),
   });
 }
 
@@ -771,26 +783,28 @@ export function useMasterCities(
     ],
     queryFn: async () => {
       if (!iso2 || !sCode) return [];
+      if (includeInactive) {
+        const res = await localMasterApi.getGeoCities(iso2, sCode, true);
+        if (!Array.isArray(res?.data)) {
+          throw new Error('Unable to load cities from server.');
+        }
+        return res.data;
+      }
       try {
-        const res = await localMasterApi.getGeoCities(
-          iso2,
-          sCode,
-          includeInactive,
-        );
+        const res = await localMasterApi.getGeoCities(iso2, sCode, false);
         if (Array.isArray(res?.data) && res.data.length > 0) {
-          if (!includeInactive) {
-            writeStorageJson(cacheKey, res.data);
-          }
+          writeStorageJson(cacheKey, res.data);
           return res.data;
         }
       } catch {
-        // Fallback below
+        // Fallback below for non-admin traveler views
       }
       return placeholder || getOfflineGeoCities(iso2, sCode);
     },
     enabled: Boolean(iso2 && sCode),
     placeholderData: placeholder,
     staleTime: includeInactive ? 10_000 : GEO_STALE_TIME_MS,
+    ...(includeInactive ? { retry: false } : {}),
   });
 }
 
@@ -1188,26 +1202,84 @@ export function useUpdateVendorBusiness() {
 
 export function useAllVendorBookingRequests(options?: {
   statusGroup?: 'new' | 'accepted' | 'upcoming' | 'past' | 'all';
+  search?: string;
   page?: number;
   limit?: number;
   enabled?: boolean;
 }) {
+  const statusGroup = options?.statusGroup || 'all';
+  const page = options?.page || 1;
+  const limit = options?.limit || 30;
+  const search = options?.search?.trim() || '';
   return useQuery({
     queryKey: [
       'vendor',
       'all-inbound-bookings',
-      options?.statusGroup || 'all',
-      options?.page || 1,
+      statusGroup,
+      page,
+      limit,
+      search,
     ],
     queryFn: async () => {
       const res = await localVendorApi.getAllBookingRequests({
-        statusGroup: options?.statusGroup || 'all',
-        page: options?.page || 1,
-        limit: options?.limit || 30,
+        statusGroup,
+        page,
+        limit,
+        ...(search ? { search } : {}),
       });
       return extractArray<BookingRequest>(res, ['requests', 'bookings']);
     },
     enabled: options?.enabled !== false,
+    staleTime: 15 * 1000,
+  });
+}
+
+export function useVendorBookingRequestsPaged(options?: {
+  statusGroup?: 'new' | 'accepted' | 'upcoming' | 'past' | 'all';
+  search?: string;
+  page?: number;
+  limit?: number;
+  enabled?: boolean;
+}) {
+  const statusGroup = options?.statusGroup || 'all';
+  const page = options?.page || 1;
+  const limit = options?.limit || 20;
+  const search = options?.search?.trim() || '';
+  return useQuery({
+    queryKey: [
+      'vendor',
+      'all-inbound-bookings',
+      'paged',
+      statusGroup,
+      page,
+      limit,
+      search,
+    ],
+    queryFn: async () => {
+      const res = await localVendorApi.getAllBookingRequests({
+        statusGroup,
+        page,
+        limit,
+        ...(search ? { search } : {}),
+      });
+      const items = extractArray<BookingRequest>(res, ['requests', 'bookings']);
+      const pagination = res?.pagination ?? {
+        page,
+        limit,
+        total: items.length,
+        totalPages: Math.max(1, Math.ceil(items.length / limit)),
+      };
+      return {
+        items,
+        pagination: {
+          ...pagination,
+          totalPages: Math.max(1, pagination.totalPages || Math.ceil((pagination.total ?? items.length) / limit)),
+        },
+        counts: res?.counts,
+      };
+    },
+    enabled: options?.enabled !== false,
+    placeholderData: keepPreviousData,
     staleTime: 15 * 1000,
   });
 }
@@ -1244,13 +1316,31 @@ export function useUpdateBookingRequestStatus() {
 
       queryClient.setQueriesData(
         { queryKey: ['vendor', 'all-inbound-bookings'] },
-        (old) =>
-          applyOptimisticBookingStatusUpdate(
+        (old) => {
+          if (
+            old &&
+            typeof old === 'object' &&
+            'items' in old &&
+            Array.isArray((old as { items?: unknown }).items)
+          ) {
+            const paged = old as { items: BookingRequest[] };
+            return {
+              ...old,
+              items: applyOptimisticBookingStatusUpdate(
+                paged.items,
+                requestId,
+                status,
+                rejectionReason,
+              ),
+            };
+          }
+          return applyOptimisticBookingStatusUpdate(
             old,
             requestId,
             status,
             rejectionReason,
-          ),
+          );
+        },
       );
       queryClient.setQueriesData({ queryKey: ['local', 'vendor'] }, (old) => {
         if (!Array.isArray(old)) return old;
@@ -2877,6 +2967,39 @@ export function useVendorSupportTickets(filters?: { status?: string; page?: numb
   });
 }
 
+export function useVendorSupportTicketsPaged(filters?: {
+  status?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const page = filters?.page || 1;
+  const limit = filters?.limit || 20;
+  return useQuery({
+    queryKey: queryKeys.local.vendorSupportTickets({
+      status: filters?.status || 'ALL',
+      page,
+      limit,
+    }),
+    queryFn: async () => {
+      const res = await localVendorApi.listSupportTickets({
+        status: filters?.status,
+        page,
+        limit,
+      });
+      const items = res.data ?? [];
+      const pagination = res.pagination ?? {
+        page,
+        limit,
+        total: items.length,
+        totalPages: Math.max(1, Math.ceil(items.length / limit)),
+        hasMore: false,
+      };
+      return { items, pagination };
+    },
+    placeholderData: keepPreviousData,
+  });
+}
+
 export function useVendorSupportTicketDetail(ticketId?: string) {
   return useQuery({
     queryKey: queryKeys.local.vendorSupportTicketDetail(ticketId || ''),
@@ -2909,8 +3032,15 @@ export function useCreateVendorSupportTicket() {
 export function useReplyVendorSupportTicket() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ ticketId, body }: { ticketId: string; body: string }) =>
-      localVendorApi.replySupportTicket(ticketId, body),
+    mutationFn: ({
+      ticketId,
+      body,
+      clientMessageId,
+    }: {
+      ticketId: string;
+      body: string;
+      clientMessageId?: string;
+    }) => localVendorApi.replySupportTicket(ticketId, body, clientMessageId),
     onSuccess: (_res, { ticketId }) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.local.vendorSupportTicketDetail(ticketId) });
       void queryClient.invalidateQueries({ queryKey: ['local', 'vendor', 'support-tickets'] });
