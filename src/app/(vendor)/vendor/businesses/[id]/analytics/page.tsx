@@ -4,6 +4,7 @@ import React, { use, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useVendorAnalytics } from '@/hooks/useLocal';
 import { formatCurrency, minorToMajor } from '@/lib/formatters';
+import { getCurrencyConfig } from '@/lib/money';
 import { useRegionStore } from '@/stores/region.store';
 import { Card, CardContent, CardHeader, CardTitle } from '@/design-system/components/Card';
 import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
@@ -62,6 +63,10 @@ export default function BusinessAnalyticsPage({
   const {
     data: rawData,
     isLoading: loading,
+    isSuccess,
+    isFetching,
+    isPlaceholderData,
+    refetch,
     error,
   } = useVendorAnalytics(id, timeframe);
   const data = (rawData || {}) as AnalyticsPayload;
@@ -91,8 +96,13 @@ export default function BusinessAnalyticsPage({
   const maxTrendImpressions = Math.max(1, ...dailyTrend.map((d) => d.impressions || 0));
   const ctrPct = Number(data?.ctr ?? 0);
   const adSpendMajor = minorToMajor(data?.totalSpentMinor ?? 0, currency);
+  const hasMetrics = data.views != null && (data.revenueMinor != null || data.revenue != null) &&
+    data.totalSpentMinor != null;
+  const canExport = isSuccess && !isFetching && !isPlaceholderData && hasMetrics;
 
   const handleExportCsv = () => {
+    if (!canExport) return;
+    const { decimals } = getCurrencyConfig(currency);
     const rows = [
       ['Metric', 'Value'],
       ['Timeframe', timeframe],
@@ -102,8 +112,8 @@ export default function BusinessAnalyticsPage({
       ['Confirmed Bookings', String(bookings)],
       ['Conversion Rate (%)', conversionRate],
       ['CTR (%)', ctrPct.toFixed(2)],
-      [`Revenue (${currency})`, revenueMajor.toFixed(2)],
-      [`Ad Spend (${currency})`, adSpendMajor.toFixed(2)],
+      [`Revenue (${currency})`, revenueMajor.toFixed(decimals)],
+      [`Ad Spend (${currency})`, adSpendMajor.toFixed(decimals)],
     ];
     const csv = rows.map((r) => r.map((v) => `"${v.replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -126,7 +136,7 @@ export default function BusinessAnalyticsPage({
         onBack={() => router.push('/vendor')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onClick={handleExportCsv}>
+            <Button size="sm" variant="outline" disabled={!canExport} onClick={handleExportCsv}>
               Export CSV
             </Button>
             <div className="flex items-center gap-1.5 rounded-control border border-default bg-surface-muted p-1">
@@ -157,15 +167,16 @@ export default function BusinessAnalyticsPage({
 
       <BusinessNavTabs businessId={id} activeTab="analytics" />
 
-      {errorMsg ? (
+      {errorMsg || (!loading && !isPlaceholderData && !hasMetrics) ? (
         <Card className="p-6">
           <EmptyState
             icon="bar-chart"
             title="Analytics Unavailable"
-            description={errorMsg}
+            description={errorMsg || 'The report is incomplete. Please retry.'}
           />
+          <Button onClick={() => void refetch()} disabled={isFetching}>Retry analytics</Button>
         </Card>
-      ) : loading ? (
+      ) : loading || isPlaceholderData ? (
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
           <Skeleton height={110} />
           <Skeleton height={110} />

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { use, useCallback, useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { vendorApi, formatMinorBigIntToMajor } from '@/api/vendor';
 import type {
@@ -24,7 +25,6 @@ export default function BusinessAvailabilityPage({
   const { id } = use(params);
   const [services, setServices] = useState<BusinessService[]>([]);
   const [overrides, setOverrides] = useState<ServiceAvailabilityOverride[]>([]);
-  const [slots, setSlots] = useState<ServiceTimeSlot[]>([]);
   const [selectedServiceId, setSelectedServiceId] = useState<string>('');
 
   const [startDate, setStartDate] = useState('');
@@ -55,11 +55,7 @@ export default function BusinessAvailabilityPage({
       setOverrides(ovRes.data || []);
 
       const targetSvcId = preferredServiceId || svcList[0]?.id || '';
-      if (targetSvcId) {
-        setSelectedServiceId(targetSvcId);
-        const slotRes = await vendorApi.getTimeSlots(targetSvcId).catch(() => ({ data: [] }));
-        setSlots(slotRes.data || []);
-      }
+      setSelectedServiceId(targetSvcId);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load availability.');
     } finally {
@@ -73,18 +69,14 @@ export default function BusinessAvailabilityPage({
       vendorApi.getServices(id),
       vendorApi.getAvailabilityOverrides(id),
     ])
-      .then(async ([svcRes, ovRes]) => {
+      .then(([svcRes, ovRes]) => {
         if (!active) return;
         const svcList = svcRes.data || [];
         setServices(svcList);
         setOverrides(ovRes.data || []);
 
         const targetSvcId = svcList[0]?.id || '';
-        if (targetSvcId) {
-          setSelectedServiceId(targetSvcId);
-          const slotRes = await vendorApi.getTimeSlots(targetSvcId).catch(() => ({ data: [] }));
-          if (active) setSlots(slotRes.data || []);
-        }
+        setSelectedServiceId(targetSvcId);
       })
       .catch((err: unknown) => {
         if (active) setError(err instanceof Error ? err.message : 'Failed to load availability.');
@@ -97,13 +89,18 @@ export default function BusinessAvailabilityPage({
     };
   }, [id]);
 
-  useEffect(() => {
-    if (!selectedServiceId) return;
-    vendorApi
-      .getTimeSlots(selectedServiceId)
-      .then(res => setSlots(res.data || []))
-      .catch(() => setSlots([]));
-  }, [selectedServiceId]);
+  const slotQuery = useQuery({
+    queryKey: ['vendor', id, 'time-slots', selectedServiceId],
+    enabled: Boolean(selectedServiceId),
+    retry: false,
+    queryFn: async (): Promise<ServiceTimeSlot[]> => {
+      const result = await vendorApi.getTimeSlots(selectedServiceId);
+      if (!Array.isArray(result.data)) throw new Error('Invalid time-slot response');
+      return result.data;
+    },
+  });
+  const slots = slotQuery.data ?? [];
+  const canPublish = Boolean(selectedServiceId) && slotQuery.isSuccess && !slotQuery.isFetching && !submitting;
 
   const handleSaveOverride = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -146,7 +143,7 @@ export default function BusinessAvailabilityPage({
 
   const handleAddTimeSlot = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedServiceId) return;
+    if (!canPublish) return;
     setSubmitting(true);
     setError(null);
     setFeedback(null);
@@ -161,8 +158,7 @@ export default function BusinessAvailabilityPage({
         },
       ]);
       setFeedback('Time slot published.');
-      const slotRes = await vendorApi.getTimeSlots(selectedServiceId);
-      setSlots(slotRes.data || []);
+      await slotQuery.refetch();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to upsert time slot.');
     } finally {
@@ -209,6 +205,7 @@ export default function BusinessAvailabilityPage({
                   <select
                     id="ov-svc"
                     value={selectedServiceId}
+                    disabled={submitting}
                     onChange={e => setSelectedServiceId(e.target.value)}
                     className={fieldCls}
                   >
@@ -390,11 +387,23 @@ export default function BusinessAvailabilityPage({
                   </div>
                 </div>
 
-                <Button type="submit" variant="primary" disabled={!selectedServiceId} isLoading={submitting}>
+                <Button type="submit" variant="primary" disabled={!canPublish} isLoading={submitting}>
                   Publish Time Slot
                 </Button>
               </form>
 
+              {selectedServiceId && (
+                <div role="status" className="text-sm text-secondary">
+                  {slotQuery.isError ? (
+                    <>
+                      <p>Could not load time slots.{slotQuery.data ? ' Saved results may be outdated.' : ''}</p>
+                      <Button type="button" disabled={slotQuery.isFetching} onClick={() => void slotQuery.refetch()}>
+                        Retry time slots
+                      </Button>
+                    </>
+                  ) : slotQuery.isFetching ? 'Loading time slots…' : slots.length === 0 ? 'No time slots scheduled.' : null}
+                </div>
+              )}
               <Table>
                 <TableHeader>
                   <TableRow>

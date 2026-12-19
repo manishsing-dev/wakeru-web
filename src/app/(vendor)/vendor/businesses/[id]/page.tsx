@@ -133,7 +133,7 @@ export default function VendorBusinessManagePage() {
         id: business.id,
         data: {
           businessName: editName.trim(),
-          description: editDesc.trim() || undefined,
+          description: editDesc.trim() || (business.description ? '' : undefined),
           address: editAddress.trim(),
           city: editGeo.city.trim(),
           state: editGeo.stateName.trim() || undefined,

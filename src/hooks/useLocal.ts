@@ -2848,12 +2848,13 @@ export function useBusinessMasterItems(businessId?: string) {
     queryFn: async () => {
       if (!businessId) return [];
       const res = (await localMasterApi.getBusinessMasterItems(businessId)) as unknown;
-      if (Array.isArray(res)) return res as MasterItem[];
-      if (res && typeof res === 'object' && 'data' in res) {
-        const inner = (res as { data?: unknown }).data;
-        return Array.isArray(inner) ? (inner as MasterItem[]) : [];
+      const items = res && typeof res === 'object' && 'data' in res ? res.data : res;
+      // An empty list is a valid selection. Never infer one from a broken read.
+      if ((res && typeof res === 'object' && 'success' in res && res.success === false) ||
+          !Array.isArray(items) || items.some(item => typeof item?.id !== 'string' || !item.id.trim())) {
+        throw new Error('Invalid business amenities response.');
       }
-      return [];
+      return items as MasterItem[];
     },
     enabled: Boolean(businessId),
   });

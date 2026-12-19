@@ -68,33 +68,41 @@ export default function OverviewPage() {
   const { data: verification } = useBusinessVerification(id);
   const { data: setupChecklist } = useVendorSetupChecklist(id);
   const { data: freshness } = useBusinessFreshness(id);
-  const { data: businessMasterItems = [] } = useBusinessMasterItems(id);
+  const selection = useBusinessMasterItems(id);
+  const businessMasterItems = selection.data;
   const { data: masterAmenities = [] } = useMasterAmenities();
   const updateMasterItemsMutation = useUpdateBusinessMasterItems();
 
-  const [selectedMasterIdsOverride, setSelectedMasterIdsOverride] = useState<string[] | null>(null);
+  const [draft, setDraft] = useState<{ business: string; ids: string[] } | null>(null);
+  const editable = selection.isSuccess && !selection.isFetching &&
+    !selection.isPlaceholderData && !updateMasterItemsMutation.isPending;
   const savedMasterIds = useMemo(
-    () => businessMasterItems.map((item) => item.id).filter(Boolean),
+    () => businessMasterItems?.map((item) => item.id) ?? [],
     [businessMasterItems],
   );
-  const selectedMasterIds = selectedMasterIdsOverride ?? savedMasterIds;
+  const selectedMasterIds = draft?.business === id ? draft.ids : savedMasterIds;
+  const canSave = editable && (selectedMasterIds.length !== savedMasterIds.length ||
+    selectedMasterIds.some(itemId => !savedMasterIds.includes(itemId)));
 
   const toggleMasterItem = (itemId: string) => {
-    setSelectedMasterIdsOverride((prev) => {
-      const current = prev ?? savedMasterIds;
-      return current.includes(itemId)
+    if (!editable) return;
+    setDraft((prev) => {
+      const current = prev?.business === id ? prev.ids : savedMasterIds;
+      const ids = current.includes(itemId)
         ? current.filter((x) => x !== itemId)
         : [...current, itemId];
+      return { business: id, ids };
     });
   };
 
   const handleSaveMasterItems = async () => {
+    if (!canSave) return;
     try {
       await updateMasterItemsMutation.mutateAsync({
         businessId: id,
         masterItemIds: selectedMasterIds,
       });
-      setSelectedMasterIdsOverride(null);
+      setDraft(null);
       showToast.success('Amenities Saved', 'Business amenities and tags updated.');
     } catch (err: unknown) {
       showToast.error(
@@ -395,18 +403,25 @@ export default function OverviewPage() {
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle>Amenities &amp; Tags ({selectedMasterIds.length})</CardTitle>
+          <CardTitle>Amenities &amp; Tags{selection.isSuccess ? ` (${selectedMasterIds.length})` : ''}</CardTitle>
           <Button
             size="sm"
             variant="primary"
-            disabled={updateMasterItemsMutation.isPending}
+            disabled={!canSave}
             onClick={() => void handleSaveMasterItems()}
           >
             {updateMasterItemsMutation.isPending ? 'Saving...' : 'Save Amenities'}
           </Button>
         </CardHeader>
         <CardContent>
-          {masterAmenities.length === 0 && businessMasterItems.length === 0 ? (
+          {selection.isError ? (
+            <div role="alert">
+              <p>Saved amenities could not be loaded. Editing is disabled.</p>
+              <Button disabled={selection.isFetching} onClick={() => void selection.refetch()}>Retry amenities</Button>
+            </div>
+          ) : !businessMasterItems ? (
+            <p role="status">Loading saved amenities…</p>
+          ) : masterAmenities.length === 0 && businessMasterItems.length === 0 ? (
             <p className="text-xs text-secondary">
               No catalog amenities available for this category yet.
             </p>
@@ -419,6 +434,8 @@ export default function OverviewPage() {
                     key={item.id}
                     type="button"
                     onClick={() => toggleMasterItem(item.id)}
+                    disabled={!editable}
+                    aria-pressed={active}
                     className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
                       active
                         ? 'border-accent bg-interaction-primary-soft text-primary'

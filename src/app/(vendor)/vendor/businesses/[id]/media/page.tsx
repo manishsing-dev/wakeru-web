@@ -37,6 +37,8 @@ export default function BusinessMediaPage() {
   const [media, setMedia] = useState<BusinessMedia[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [galleryError, setGalleryError] = useState(false);
+  const [urlError, setUrlError] = useState<string | null>(null);
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [uploadMode, setUploadMode] = useState<'file' | 'url'>('file');
@@ -58,10 +60,10 @@ export default function BusinessMediaPage() {
       const res = await vendorApi.getMedia(id);
       const items = res?.data || (Array.isArray(res) ? res : []);
       setMedia(items);
-      setError(null);
+      setGalleryError(false);
     } catch (err) {
       console.error(err);
-      setError('Failed to load media.');
+      setGalleryError(true);
     } finally {
       setLoading(false);
     }
@@ -76,11 +78,11 @@ export default function BusinessMediaPage() {
         if (!active) return;
         const items = res?.data || (Array.isArray(res) ? res : []);
         setMedia(items);
-        setError(null);
+        setGalleryError(false);
       })
       .catch((err) => {
         console.error(err);
-        if (active) setError('Failed to load media.');
+        if (active) setGalleryError(true);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -93,6 +95,7 @@ export default function BusinessMediaPage() {
   const handleUploadMedia = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setUrlError(null);
 
     if (uploadMode === 'file') {
       if (!selectedFile) {
@@ -104,7 +107,7 @@ export default function BusinessMediaPage() {
         return;
       }
     } else if (!mediaUrl.trim() || !/^https:\/\/\S+/i.test(mediaUrl.trim())) {
-      setError('External media URLs must start with https://.');
+      setUrlError('External media URLs must start with https://.');
       return;
     }
 
@@ -261,7 +264,8 @@ export default function BusinessMediaPage() {
                     label="Secure Media URL (https://) *"
                     type="url"
                     value={mediaUrl}
-                    onChange={(e) => setMediaUrl(e.target.value)}
+                    onChange={(e) => { setMediaUrl(e.target.value); setUrlError(null); }}
+                    error={urlError ?? undefined}
                     placeholder="https://images.unsplash.com/photo-..."
                     required
                   />
@@ -326,9 +330,10 @@ export default function BusinessMediaPage() {
         <CardContent>
           {loading ? (
             <p className="text-secondary">Loading media gallery...</p>
-          ) : error && media.length === 0 ? (
+          ) : galleryError && media.length === 0 ? (
             <div className="text-center py-8 text-sm text-secondary">
-              Media could not be loaded. Refresh or retry after resolving the error above.
+              Media could not be loaded.
+              <Button onClick={() => void reloadMedia()}>Retry gallery</Button>
             </div>
           ) : media.length === 0 ? (
             <div className="text-center py-12 border-2 border-dashed border-default rounded-lg">
