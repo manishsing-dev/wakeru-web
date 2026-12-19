@@ -241,6 +241,10 @@ export default function VendorAccountPage() {
       <Card variant="outlined" padding="sm" className="divide-y">
         {[
           {
+            label: 'Guided Partner Registration & Setup',
+            href: '/vendor/onboarding',
+          },
+          {
             label: 'Organization Portfolio & Legal Profile',
             href: '/vendor/organization',
           },

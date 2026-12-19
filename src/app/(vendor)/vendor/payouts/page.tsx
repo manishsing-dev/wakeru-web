@@ -10,8 +10,14 @@ import {
   useVendorInvoices,
   useVendorLedger,
   useVendorPayouts,
+  useVendorProfile,
+  useVendorSession,
   useVendorWallet,
 } from '@/hooks/useLocal';
+import {
+  firebaseReauthenticateWithGoogle,
+  firebaseReauthenticateWithPassword,
+} from '@/lib/firebaseAuth';
 import { formatCurrency, formatDate, minorToMajor } from '@/lib/formatters';
 import { getRegionMeta, useRegionStore } from '@/stores/region.store';
 import { showToast } from '@/stores/toast.store';
@@ -278,15 +284,30 @@ export default function VendorPayoutsPage() {
   } = useVendorInvoices();
   const [selectedInvoice, setSelectedInvoice] = useState<VendorInvoice | null>(null);
 
+  const { data: sessionData } = useVendorSession();
+  const { data: vendorProfile } = useVendorProfile();
   const updatePayouts = useUpdateVendorPayouts();
   const createPayoutBatch = useCreateVendorPayoutBatch();
 
   const [pendingPayload, setPendingPayload] = useState<PayoutAccountUpdatePayload | null>(null);
   const [stepUpOpen, setStepUpOpen] = useState(false);
+  const [stepUpMode, setStepUpMode] = useState<
+    'wakeru_password' | 'partner_password' | 'email_confirm'
+  >('wakeru_password');
   const [stepUpPassword, setStepUpPassword] = useState('');
   const [stepUpConfirmEmail, setStepUpConfirmEmail] = useState(user?.email || '');
   const [stepUpPhrase, setStepUpPhrase] = useState('');
+  const [stepUpError, setStepUpError] = useState<string | null>(null);
   const [verifyingStepUp, setVerifyingStepUp] = useState(false);
+
+  const vendorEmail =
+    (typeof vendorProfile?.email === 'string' && vendorProfile.email) ||
+    (typeof sessionData?.vendor?.email === 'string' && sessionData.vendor.email) ||
+    user?.email ||
+    '';
+  const hasLinkedTravelerAccount = Boolean(
+    vendorProfile?.mongoUserId || sessionData?.vendor?.mongoUserId || user?._id,
+  );
 
   const existing = (payoutsData as { payoutAccount?: PayoutAccountShape } | undefined)
     ?.payoutAccount;
@@ -385,7 +406,11 @@ export default function VendorPayoutsPage() {
       const status = (err as { statusCode?: number })?.statusCode;
       if (status === 403 || code === 'STEP_UP_REQUIRED' || msg.toLowerCase().includes('step-up')) {
         setPendingPayload(payload);
-        setStepUpConfirmEmail(user?.email || '');
+        setStepUpConfirmEmail(vendorEmail);
+        setStepUpPassword('');
+        setStepUpPhrase('');
+        setStepUpError(null);
+        setStepUpMode(hasLinkedTravelerAccount ? 'wakeru_password' : 'partner_password');
         setStepUpOpen(true);
         return;
       }
@@ -396,24 +421,67 @@ export default function VendorPayoutsPage() {
   const handleConfirmStepUp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pendingPayload) return;
+    setStepUpError(null);
     setVerifyingStepUp(true);
     try {
-      await vendorApi.verifyPayoutStepUp(
-        stepUpPassword.trim()
-          ? { password: stepUpPassword.trim() }
-          : {
-              confirmEmail: stepUpConfirmEmail.trim(),
-              confirmPhrase: stepUpPhrase.trim().toUpperCase(),
-            },
-      );
+      if (stepUpMode === 'wakeru_password') {
+        if (!vendorEmail || !stepUpPassword.trim()) {
+          setStepUpError('Enter your Wakeru account password to verify your identity.');
+          return;
+        }
+        const idToken = await firebaseReauthenticateWithPassword(
+          vendorEmail,
+          stepUpPassword,
+        );
+        await vendorApi.verifyPayoutStepUp({ idToken });
+      } else if (stepUpMode === 'partner_password') {
+        if (!stepUpPassword.trim()) {
+          setStepUpError('Enter your standalone partner password.');
+          return;
+        }
+        await vendorApi.verifyPayoutStepUp({ password: stepUpPassword });
+      } else {
+        if (!stepUpConfirmEmail.trim() || stepUpPhrase.trim().toUpperCase() !== 'CONFIRM') {
+          setStepUpError('Enter your registered partner email and type CONFIRM.');
+          return;
+        }
+        await vendorApi.verifyPayoutStepUp({
+          confirmEmail: stepUpConfirmEmail.trim(),
+          confirmPhrase: stepUpPhrase.trim().toUpperCase(),
+        });
+      }
       setStepUpPassword('');
       setStepUpPhrase('');
+      setStepUpError(null);
       await submitPayoutUpdate(pendingPayload);
     } catch (err: unknown) {
-      showToast.error(
-        'Step-Up Verification Failed',
-        err instanceof Error ? err.message : 'Check your password or email confirmation phrase.',
-      );
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Check your account password, Google verification, or email confirmation phrase.';
+      setStepUpError(msg);
+      showToast.error('Step-Up Verification Failed', msg);
+    } finally {
+      setVerifyingStepUp(false);
+    }
+  };
+
+  const handleGoogleStepUp = async () => {
+    if (!pendingPayload) return;
+    setStepUpError(null);
+    setVerifyingStepUp(true);
+    try {
+      const idToken = await firebaseReauthenticateWithGoogle();
+      await vendorApi.verifyPayoutStepUp({ idToken });
+      setStepUpPassword('');
+      setStepUpPhrase('');
+      setStepUpError(null);
+      await submitPayoutUpdate(pendingPayload);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Google re-verification failed. Please try again.';
+      setStepUpError(msg);
+      showToast.error('Step-Up Verification Failed', msg);
     } finally {
       setVerifyingStepUp(false);
     }
@@ -678,47 +746,151 @@ export default function VendorPayoutsPage() {
 
       <Modal
         isOpen={stepUpOpen}
-        onClose={() => setStepUpOpen(false)}
+        onClose={() => {
+          setStepUpError(null);
+          setStepUpOpen(false);
+        }}
         title="Verify Identity Before Updating Payouts"
         size="sm"
       >
         <form onSubmit={(e) => void handleConfirmStepUp(e)} className="space-y-4">
           <Typography variant="caption" color="textSecondary">
-            Payout changes require step-up verification. Enter your account password or confirm using
-            your registered partner email.
+            {hasLinkedTravelerAccount
+              ? 'This partner account is linked to your Wakeru account. Re-verify with your Wakeru sign-in or confirm your registered email.'
+              : 'Payout changes require step-up verification. Enter your partner password or confirm your registered email.'}
           </Typography>
 
-          <Input
-            label="Partner Password (if set)"
-            type="password"
-            placeholder="••••••••"
-            value={stepUpPassword}
-            onChangeText={setStepUpPassword}
-          />
+          {stepUpError ? (
+            <p
+              role="alert"
+              className="rounded-lg border border-feedback-error bg-feedback-error px-3 py-2 text-xs text-error"
+            >
+              {stepUpError}
+            </p>
+          ) : null}
 
-          <div
-            className="space-y-3 rounded-xl border p-3"
-            style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
-          >
-            <Typography variant="caption" weight="semibold" color="textSecondary">
-              Or confirm SSO identity:
-            </Typography>
-            <Input
-              label="Registered Partner Email"
-              type="email"
-              value={stepUpConfirmEmail}
-              onChangeText={setStepUpConfirmEmail}
-            />
-            <Input
-              label="Type CONFIRM"
-              placeholder="CONFIRM"
-              value={stepUpPhrase}
-              onChangeText={setStepUpPhrase}
-            />
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Verification method">
+            {hasLinkedTravelerAccount ? (
+              <Button
+                type="button"
+                size="sm"
+                variant={stepUpMode === 'wakeru_password' ? 'primary' : 'outline'}
+                onClick={() => {
+                  setStepUpMode('wakeru_password');
+                  setStepUpError(null);
+                }}
+              >
+                Wakeru Password
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant={stepUpMode === 'email_confirm' ? 'primary' : 'outline'}
+              onClick={() => {
+                setStepUpMode('email_confirm');
+                setStepUpError(null);
+              }}
+            >
+              Email Confirmation
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={stepUpMode === 'partner_password' ? 'primary' : 'outline'}
+              onClick={() => {
+                setStepUpMode('partner_password');
+                setStepUpError(null);
+              }}
+            >
+              Partner Password
+            </Button>
           </div>
 
+          {stepUpMode === 'wakeru_password' ? (
+            <div className="space-y-3">
+              <Input
+                label={`Wakeru Account Password (${vendorEmail || 'current account'})`}
+                type="password"
+                placeholder="Enter your Wakeru login password"
+                value={stepUpPassword}
+                onChangeText={(value) => {
+                  setStepUpPassword(value);
+                  if (stepUpError) setStepUpError(null);
+                }}
+                required
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                fullWidth
+                disabled={verifyingStepUp}
+                onClick={() => void handleGoogleStepUp()}
+              >
+                Verify with Google Instead
+              </Button>
+            </div>
+          ) : stepUpMode === 'partner_password' ? (
+            <div className="space-y-2">
+              <Input
+                label="Standalone Partner Password"
+                type="password"
+                placeholder="••••••••"
+                value={stepUpPassword}
+                onChangeText={(value) => {
+                  setStepUpPassword(value);
+                  if (stepUpError) setStepUpError(null);
+                }}
+                required
+              />
+              {hasLinkedTravelerAccount ? (
+                <Typography variant="caption" color="textTertiary">
+                  Only use this if you registered a separate partner login password. Linked SSO
+                  accounts should use Wakeru Password, Google, or Email Confirmation.
+                </Typography>
+              ) : null}
+            </div>
+          ) : (
+            <div
+              className="space-y-3 rounded-xl border p-3"
+              style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
+            >
+              <Typography variant="caption" weight="semibold" color="textSecondary">
+                Confirm SSO identity:
+              </Typography>
+              <Input
+                label="Registered Partner Email"
+                type="email"
+                value={stepUpConfirmEmail}
+                onChangeText={(value) => {
+                  setStepUpConfirmEmail(value);
+                  if (stepUpError) setStepUpError(null);
+                }}
+                required
+              />
+              <Input
+                label="Type CONFIRM"
+                placeholder="CONFIRM"
+                value={stepUpPhrase}
+                onChangeText={(value) => {
+                  setStepUpPhrase(value);
+                  if (stepUpError) setStepUpError(null);
+                }}
+                required
+              />
+            </div>
+          )}
+
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => setStepUpOpen(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setStepUpError(null);
+                setStepUpOpen(false);
+              }}
+            >
               Cancel
             </Button>
             <Button type="submit" variant="primary" isLoading={verifyingStepUp}>

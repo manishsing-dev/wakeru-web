@@ -924,6 +924,7 @@ export interface MasterFxRates {
 
 export interface VendorProfile {
   id: string;
+  mongoUserId?: string | null;
   email: string;
   name: string;
   phone?: string;

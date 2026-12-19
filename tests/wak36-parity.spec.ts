@@ -18,19 +18,10 @@ async function authenticateAsTraveler(page: Page, baseURL: string) {
         analytics: false,
       }),
     );
-    localStorage.setItem(
-      'wakeru_region_store_v1',
-      JSON.stringify({
-        state: {
-          regionCode: 'US',
-          language: 'en-US',
-          currency: 'USD',
-          locale: 'en-US',
-          timezone: 'America/New_York',
-        },
-        version: 0,
-      }),
-    );
+    localStorage.setItem('wakeru_active_region_code_v1', 'US');
+    localStorage.setItem('wakeru_active_language_v1', 'en');
+    localStorage.setItem('wakeru_active_currency_v1', 'USD');
+    localStorage.setItem('wakeru_active_timezone_v1', 'America/New_York');
   });
   await page.route('**/api/v1/auth/me', (route) =>
     route.fulfill({

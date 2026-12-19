@@ -108,7 +108,7 @@ export default function BusinessVerificationPage() {
       {
         key: 'id_proof',
         label: 'Government Photo ID',
-        hint: 'Passport / National ID / Aadhaar / PAN',
+        hint: 'Passport / National ID / Masked Aadhaar / PAN',
         isRequired: true,
       },
       {

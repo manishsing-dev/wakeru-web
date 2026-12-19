@@ -1,0 +1,1180 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useAuth } from '@/features/auth/AuthContext';
+import {
+  GeoCascadingSelects,
+  type GeoLocationSelection,
+} from '@/features/vendor/GeoCascadingSelects';
+import { usePlatformFlags } from '@/hooks/usePlatformFlags';
+import {
+  useActivateBusinessMode,
+  useBusinessVerification,
+  useCreateVendorBusiness,
+  useMasterBootstrap,
+  useMasterCountries,
+  useRegisterVendor,
+  useSendVendorPhoneOtp,
+  useUpdateVendorOrganization,
+  useUpdateVendorProfile,
+  useVendorBusinessesSummary,
+  useVendorOrganization,
+  useVendorPayouts,
+  useVendorProfile,
+  useVendorSession,
+  useVerifyVendorPhoneOtp,
+} from '@/hooks/useLocal';
+import { normalizeApiError } from '@/lib/error';
+import { useTranslation } from '@/lib/i18n';
+import { getDefaultCountryIsoForRegion } from '@/lib/phone';
+import { useRegionStore } from '@/stores/region.store';
+import { showToast } from '@/stores/toast.store';
+import { AppIcon } from '@/design-system/components/AppIcon';
+import { Badge } from '@/design-system/components/Badge';
+import { Button } from '@/design-system/components/Button';
+import { Card } from '@/design-system/components/Card';
+import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
+import { RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
+import { GlassCard } from '@/design-system/components/GlassCard';
+import { Input } from '@/design-system/components/Input';
+import { PhoneInput } from '@/design-system/components/PhoneInput';
+import { Typography } from '@/design-system/components/Typography';
+
+type WizardStep = 1 | 2 | 3 | 4 | 5 | 6;
+
+const STEP_META: Array<{
+  step: WizardStep;
+  title: string;
+  shortTitle: string;
+  optional: boolean;
+}> = [
+  { step: 1, title: 'Partner Account', shortTitle: 'Account', optional: false },
+  { step: 2, title: 'Brand Profile', shortTitle: 'Brand', optional: false },
+  { step: 3, title: 'Verify Contact', shortTitle: 'Verify', optional: false },
+  { step: 4, title: 'First Listing', shortTitle: 'Listing', optional: false },
+  { step: 5, title: 'Identity & KYC', shortTitle: 'KYC', optional: true },
+  { step: 6, title: 'Payouts & Launch', shortTitle: 'Launch', optional: true },
+];
+
+const FALLBACK_CATEGORIES = [
+  { key: 'hotel', label: 'Hotel / Boutique Stay' },
+  { key: 'resort', label: 'Resort' },
+  { key: 'homestay', label: 'Homestay / Villa' },
+  { key: 'hostel', label: 'Hostel' },
+  { key: 'restaurant', label: 'Restaurant' },
+  { key: 'cafe', label: 'Cafe / Bakery' },
+  { key: 'cab', label: 'Cab / Transfers' },
+  { key: 'bike_rental', label: 'Bike / Scooter Rental' },
+  { key: 'car_rental', label: 'Car Rental' },
+  { key: 'tour_operator', label: 'Guided Tour / Experience' },
+  { key: 'activity_provider', label: 'Activity Provider' },
+];
+
+function parseStep(raw: string | null): WizardStep | null {
+  const n = Number(raw);
+  if (n >= 1 && n <= 6 && Number.isInteger(n)) return n as WizardStep;
+  return null;
+}
+
+export function VendorOnboardingWizard() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { user, hasVendorAccount: authHasVendor, refreshUser } = useAuth();
+  const { tMaster } = useTranslation();
+  const regionCode = useRegionStore((s) => s.regionCode);
+  const {
+    vendorRegistrationEnabled,
+    vendorContactVerificationChannel,
+    refetch: refetchFlags,
+  } = usePlatformFlags();
+
+  const {
+    data: sessionData,
+    isLoading: sessionLoading,
+    refetch: refetchSession,
+  } = useVendorSession();
+  const hasVendor = Boolean(
+    authHasVendor || (sessionData?.hasVendorAccount && sessionData?.vendor),
+  );
+
+  const { data: vendorProfile } = useVendorProfile(hasVendor);
+  const {
+    data: org,
+    isError: orgError,
+    isLoading: orgLoading,
+    refetch: refetchOrg,
+  } = useVendorOrganization();
+  const { data: bizPage } = useVendorBusinessesSummary(
+    { page: 1, limit: 20 },
+    hasVendor,
+  );
+  const { data: payoutsData, isError: payoutsError } = useVendorPayouts(hasVendor);
+
+  const activateBusinessMode = useActivateBusinessMode();
+  const registerVendor = useRegisterVendor();
+  const updateOrg = useUpdateVendorOrganization();
+  const updateProfile = useUpdateVendorProfile();
+  const sendOtp = useSendVendorPhoneOtp();
+  const verifyOtp = useVerifyVendorPhoneOtp();
+  const createBusiness = useCreateVendorBusiness();
+
+  const { activeBusinessCategories } = useMasterBootstrap(regionCode);
+  const countriesQuery = useMasterCountries();
+  const countries = useMemo(() => countriesQuery.data || [], [countriesQuery.data]);
+
+  const urlStep = parseStep(searchParams.get('step'));
+  const urlBusinessId = searchParams.get('businessId') || '';
+
+  const [manualStep, setManualStep] = useState<WizardStep | null>(urlStep);
+  const [selectedBusinessId, setSelectedBusinessId] = useState<string>(urlBusinessId);
+  const [stepError, setStepError] = useState<string | null>(null);
+
+  // Step 1: Standalone partner login registration
+  const [showStandaloneForm, setShowStandaloneForm] = useState(false);
+  const [regEmail, setRegEmail] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regPhone, setRegPhone] = useState('');
+
+  // Step 2: Organization profile
+  const [orgDisplayNameInput, setOrgDisplayNameInput] = useState<string | null>(null);
+  const [orgLegalNameInput, setOrgLegalNameInput] = useState<string | null>(null);
+  const [orgBioInput, setOrgBioInput] = useState<string | null>(null);
+
+  // Step 3: Contact verification
+  const [phoneInput, setPhoneInput] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpChallenge, setOtpChallenge] = useState<{
+    maskedPhone: string;
+    channel: 'sms' | 'email';
+    devOtp?: string;
+  } | null>(null);
+
+  // Step 4: First business listing
+  const [showNewListingForm, setShowNewListingForm] = useState(false);
+  const defaultIso = getDefaultCountryIsoForRegion(regionCode);
+  const [geo, setGeo] = useState<GeoLocationSelection>(() => ({
+    countryIso2: defaultIso,
+    countryName: 'India',
+    stateCode: '',
+    stateName: '',
+    city: '',
+  }));
+  const [businessName, setBusinessName] = useState('');
+  const [category, setCategory] = useState('');
+  const [description, setDescription] = useState('');
+  const [address, setAddress] = useState('');
+  const [listingPhoneInput, setListingPhoneInput] = useState<string | null>(null);
+  const [listingEmailInput, setListingEmailInput] = useState<string | null>(null);
+
+  const businesses = useMemo(() => bizPage?.items ?? [], [bizPage?.items]);
+  const activeBusiness = useMemo(
+    () =>
+      businesses.find((b) => b.id === selectedBusinessId) ||
+      businesses[0] ||
+      null,
+    [businesses, selectedBusinessId],
+  );
+  const activeBusinessId = selectedBusinessId || activeBusiness?.id || '';
+
+  const {
+    data: verificationRaw,
+    isLoading: verifLoading,
+    isError: verifError,
+    refetch: refetchVerification,
+  } = useBusinessVerification(hasVendor ? activeBusinessId || undefined : undefined);
+
+  const orgDisplayName = orgDisplayNameInput ?? org?.displayName ?? '';
+  const orgLegalName = orgLegalNameInput ?? org?.legalName ?? '';
+  const orgBio = orgBioInput ?? org?.bio ?? '';
+  const contact = vendorProfile ?? sessionData?.vendor;
+  const effectivePhone = phoneInput ?? contact?.phone ?? '';
+  const listingEmail =
+    listingEmailInput ?? contact?.email ?? user?.email ?? '';
+  const listingPhone = listingPhoneInput ?? effectivePhone;
+
+  const categoryOptions = useMemo(() => {
+    if (activeBusinessCategories && activeBusinessCategories.length > 0) {
+      return activeBusinessCategories.map((item) => ({
+        key: item.slug,
+        label: tMaster(item, item.name),
+      }));
+    }
+    return FALLBACK_CATEGORIES;
+  }, [activeBusinessCategories, tMaster]);
+  const effectiveCategory =
+    category && categoryOptions.some((c) => c.key === category)
+      ? category
+      : categoryOptions[0]?.key || 'hotel';
+
+  const resolvedCountryObj = useMemo(
+    () => countries.find((c) => c.iso2 === geo.countryIso2),
+    [countries, geo.countryIso2],
+  );
+  const effectiveCountryName = geo.countryName.trim() || resolvedCountryObj?.name || 'India';
+
+  // Completion derivation from live server state
+  const accountDone = hasVendor;
+  const brandDone = Boolean(org?.displayName && org.displayName.trim().length >= 2);
+  const contactVerified =
+    vendorContactVerificationChannel === 'email'
+      ? Boolean(contact?.email && contact.email === contact.contactEmailVerified)
+      : Boolean(contact?.phone && contact.phone === contact.contactSmsVerified);
+  const listingDone = Boolean(activeBusinessId);
+
+  const verifData = (verificationRaw || {}) as {
+    status?: string;
+    kycState?: string | null;
+    requiredDocuments?: Array<{ key: string; label: string }>;
+    verificationRecord?: {
+      documents?: Array<{ documentType: string; status: string }>;
+    } | null;
+  };
+  const verifStatus = String(
+    verifData.status || activeBusiness?.verificationStatus || 'pending',
+  ).toLowerCase();
+  const verifKycState = String(
+    verifData.kycState || activeBusiness?.kycState || '',
+  ).toUpperCase();
+  const kycVerified = verifStatus === 'verified' || verifKycState === 'APPROVED_LIVE';
+  const kycUnderReview = verifStatus === 'under_review' || verifKycState === 'UNDER_REVIEW';
+  const kycDone = kycVerified || kycUnderReview;
+
+  const payoutAccount = (
+    payoutsData as {
+      payoutAccount?: {
+        upiId?: string;
+        accountNumberLast4?: string;
+        bankAccountNumber?: string;
+        iban?: string;
+      };
+    } | undefined
+  )?.payoutAccount;
+  const payoutDone = Boolean(
+    payoutAccount?.upiId ||
+      payoutAccount?.accountNumberLast4 ||
+      payoutAccount?.bankAccountNumber ||
+      payoutAccount?.iban,
+  );
+
+  const completionMap: Record<WizardStep, boolean> = {
+    1: accountDone,
+    2: brandDone,
+    3: contactVerified,
+    4: listingDone,
+    5: kycDone,
+    6: payoutDone,
+  };
+
+  const firstIncompleteStep: WizardStep = !accountDone
+    ? 1
+    : !brandDone
+      ? 2
+      : !contactVerified
+        ? 3
+        : !listingDone
+          ? 4
+          : !kycDone
+            ? 5
+            : 6;
+  const activeStep: WizardStep = hasVendor
+    ? (manualStep ?? firstIncompleteStep)
+    : 1;
+
+  const goToStep = (next: WizardStep, nextBusinessId = activeBusinessId) => {
+    setStepError(null);
+    setManualStep(next);
+    const params = new URLSearchParams();
+    params.set('step', String(next));
+    if (nextBusinessId) params.set('businessId', nextBusinessId);
+    router.replace(`/vendor/onboarding?${params.toString()}`, { scroll: false });
+  };
+
+  const handleActivate = async () => {
+    setStepError(null);
+    try {
+      await activateBusinessMode.mutateAsync(undefined);
+      showToast.success('Activated', 'Partner account activated.');
+      await Promise.all([refreshUser(), refetchSession()]);
+      goToStep(2);
+    } catch (err) {
+      const msg = normalizeApiError(err).message;
+      setStepError(msg);
+      showToast.error('Activation Failed', msg);
+    }
+  };
+
+  const handleStandaloneRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStepError(null);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regEmail.trim())) {
+      setStepError('Enter a valid partner email address.');
+      return;
+    }
+    if (regPassword.length < 8) {
+      setStepError('Password must be at least 8 characters.');
+      return;
+    }
+    try {
+      await registerVendor.mutateAsync({
+        email: regEmail.trim(),
+        password: regPassword,
+        phone: regPhone.trim() || undefined,
+      });
+      showToast.success('Partner Account Created', 'Complete your brand profile next.');
+      await Promise.all([refreshUser(), refetchSession()]);
+      goToStep(2);
+    } catch (err) {
+      const msg = normalizeApiError(err).message;
+      setStepError(msg);
+      showToast.error('Registration Failed', msg);
+    }
+  };
+
+  const handleSaveOrg = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStepError(null);
+    if (orgError) {
+      setStepError('Reload your existing organization profile before saving.');
+      return;
+    }
+    if (orgDisplayName.trim().length < 2) {
+      setStepError('Brand or display name must be at least 2 characters.');
+      return;
+    }
+    try {
+      await updateOrg.mutateAsync({
+        displayName: orgDisplayName.trim(),
+        legalName: orgLegalName.trim() || undefined,
+        bio: orgBio.trim() || undefined,
+      });
+      showToast.success('Brand Saved', 'Organization profile updated.');
+      goToStep(3);
+    } catch (err) {
+      const msg = normalizeApiError(err).message;
+      setStepError(msg);
+      showToast.error('Save Failed', msg);
+    }
+  };
+
+  const handleSendOtp = async () => {
+    setStepError(null);
+    if (vendorContactVerificationChannel === 'sms' && effectivePhone.trim().length < 5) {
+      setStepError('Enter a valid contact phone number before requesting an SMS code.');
+      return;
+    }
+    try {
+      if (effectivePhone.trim()) {
+        await updateProfile.mutateAsync({ phone: effectivePhone.trim() });
+      }
+      const res = await sendOtp.mutateAsync(effectivePhone.trim());
+      if (res.data) {
+        if (res.data.channel !== vendorContactVerificationChannel) {
+          void refetchFlags();
+        }
+        setOtpChallenge({
+          maskedPhone: res.data.maskedPhone,
+          channel: res.data.channel,
+          devOtp: res.data.devOtp,
+        });
+        showToast.success(
+          'Code Sent',
+          res.data.channel === 'email'
+            ? 'Check your partner email for the 6-digit code.'
+            : `Code sent to ${res.data.maskedPhone}.`,
+        );
+      }
+    } catch (err) {
+      const msg = normalizeApiError(err).message;
+      setStepError(msg);
+      showToast.error('Could Not Send Code', msg);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStepError(null);
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setStepError('Enter the 6-digit numeric verification code.');
+      return;
+    }
+    try {
+      await verifyOtp.mutateAsync({
+        code: otpCode.trim(),
+        phone: effectivePhone.trim() || undefined,
+      });
+      setOtpCode('');
+      setOtpChallenge(null);
+      showToast.success('Contact Verified', 'Your partner contact details are verified.');
+      goToStep(4);
+    } catch (err) {
+      const msg = normalizeApiError(err).message;
+      setStepError(msg);
+      showToast.error('Verification Failed', msg);
+    }
+  };
+
+  const handleCreateListing = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStepError(null);
+    if (businessName.trim().length < 2) {
+      setStepError('Listing name must be at least 2 characters.');
+      return;
+    }
+    if (!address.trim()) {
+      setStepError('Street address is required.');
+      return;
+    }
+    if (!geo.city.trim()) {
+      setStepError('City is required.');
+      return;
+    }
+    if (listingPhone.trim().length < 5) {
+      setStepError('Contact phone number is required.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(listingEmail.trim())) {
+      setStepError('Enter a valid listing contact email.');
+      return;
+    }
+
+    try {
+      const res = await createBusiness.mutateAsync({
+        businessName: businessName.trim(),
+        category: effectiveCategory,
+        description: description.trim() || undefined,
+        address: address.trim(),
+        city: geo.city.trim(),
+        state: geo.stateName.trim() || undefined,
+        country: effectiveCountryName,
+        phone: listingPhone.trim(),
+        email: listingEmail.trim(),
+        latitude: geo.lat,
+        longitude: geo.lng,
+      });
+      const createdId =
+        (res as { data?: { id?: string }; id?: string } | undefined)?.data?.id ||
+        (res as { id?: string } | undefined)?.id ||
+        '';
+      if (createdId) {
+        setSelectedBusinessId(createdId);
+      }
+      setShowNewListingForm(false);
+      showToast.success('Draft Listing Created', 'Continue to optional KYC and payouts setup.');
+      goToStep(5, createdId);
+    } catch (err) {
+      const msg = normalizeApiError(err).message;
+      setStepError(msg);
+      showToast.error('Could Not Create Listing', msg);
+    }
+  };
+
+  if (sessionLoading) {
+    return (
+      <div className="mx-auto max-w-4xl space-y-4">
+        <Skeleton height={80} />
+        <Skeleton height={280} />
+      </div>
+    );
+  }
+
+  const requiredDoneCount = [accountDone, brandDone, contactVerified, listingDone].filter(Boolean).length;
+  const totalDoneCount = STEP_META.filter((item) => completionMap[item.step]).length;
+  const progressPct = Math.round((totalDoneCount / STEP_META.length) * 100);
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-5">
+      <PageHeader
+        pattern
+        eyebrow="Partner Onboarding"
+        title="Complete Vendor Registration"
+        subtitle="Set up your account, brand profile, contact verification, first listing, and optional KYC/payouts in one guided flow."
+        backLabel="Vendor Hub"
+        onBack={() => router.push('/vendor')}
+        actions={
+          <Badge variant={requiredDoneCount === 4 ? 'success' : 'warning'} size="sm">
+            {totalDoneCount} / {STEP_META.length} complete ({progressPct}%)
+          </Badge>
+        }
+      />
+
+      {/* Horizontal stepper */}
+      <nav aria-label="Vendor registration steps">
+        <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          {STEP_META.map((item) => {
+            const done = completionMap[item.step];
+            const isCurrent = activeStep === item.step;
+            const clickable = item.step === 1 || hasVendor;
+            return (
+              <li key={item.step}>
+                <button
+                  type="button"
+                  disabled={!clickable}
+                  onClick={() => goToStep(item.step)}
+                  aria-current={isCurrent ? 'step' : undefined}
+                  className="flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                  style={{
+                    borderColor: isCurrent
+                      ? 'var(--token-semantic-colors-interaction-primary-default)'
+                      : done
+                        ? 'var(--token-semantic-colors-feedback-success)'
+                        : 'var(--token-semantic-colors-border-subtle)',
+                    backgroundColor: isCurrent
+                      ? 'var(--token-semantic-colors-interaction-primary-soft)'
+                      : 'var(--token-semantic-colors-surface-raised)',
+                  }}
+                >
+                  <span
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+                    style={{
+                      backgroundColor: done
+                        ? 'var(--token-semantic-colors-feedback-success-background)'
+                        : 'var(--token-semantic-colors-surface-sunken)',
+                      color: done
+                        ? 'var(--token-semantic-colors-feedback-success-text)'
+                        : 'var(--token-semantic-colors-text-primary)',
+                    }}
+                  >
+                    {done ? <AppIcon name="check" size={13} /> : item.step}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs font-semibold text-primary">
+                      {item.shortTitle}
+                    </span>
+                    <span className="block text-[10px] text-tertiary">
+                      {item.optional ? 'Optional' : done ? 'Done' : 'Required'}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+
+      {stepError ? (
+        <p
+          role="alert"
+          className="rounded-lg border border-feedback-error bg-feedback-error px-3 py-2 text-xs text-error"
+        >
+          {stepError}
+        </p>
+      ) : null}
+
+      {/* Step 1: Partner Account */}
+      {activeStep === 1 ? (
+        <GlassCard variant="prominent" padding="lg" className="space-y-4">
+          <div className="space-y-1">
+            <Badge variant={accountDone ? 'success' : 'info'} size="sm">
+              Step 1 · Required
+            </Badge>
+            <Typography variant="h2" weight="bold" color="textPrimary">
+              Activate Your Partner Account
+            </Typography>
+            <Typography variant="bodySm" color="textSecondary">
+              Use your existing Wakeru account for single sign-on, or create a separate partner login.
+            </Typography>
+          </div>
+
+          {accountDone ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
+              style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
+              <div>
+                <p className="text-sm font-semibold text-primary">
+                  Partner account active ({contact?.email || user?.email})
+                </p>
+                <p className="text-xs text-secondary">
+                  {vendorProfile?.mongoUserId
+                    ? 'Linked to your Wakeru account for unified sign-in and payout re-verification.'
+                    : 'Standalone partner credentials configured.'}
+                </p>
+              </div>
+              <Button variant="primary" size="sm" onClick={() => goToStep(2)}>
+                Continue to Brand Profile
+              </Button>
+            </div>
+          ) : !vendorRegistrationEnabled ? (
+            <RetryErrorState
+              title="Vendor registration paused"
+              message="New partner onboarding is currently disabled by the platform administrator."
+              onRetry={() => void refetchFlags()}
+            />
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="primary"
+                  isLoading={activateBusinessMode.isPending}
+                  onClick={() => void handleActivate()}
+                >
+                  Activate with My Wakeru Account
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => setShowStandaloneForm((prev) => !prev)}
+                >
+                  {showStandaloneForm ? 'Hide Standalone Form' : 'Use Separate Email & Password'}
+                </Button>
+              </div>
+
+              {showStandaloneForm ? (
+                <form
+                  onSubmit={(e) => void handleStandaloneRegister(e)}
+                  noValidate
+                  className="space-y-3 border-t pt-4"
+                  style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
+                >
+                  <Input
+                    label="Partner Email"
+                    type="email"
+                    value={regEmail}
+                    onChangeText={setRegEmail}
+                    required
+                  />
+                  <Input
+                    label="Partner Password (min 8 chars)"
+                    type="password"
+                    value={regPassword}
+                    onChangeText={setRegPassword}
+                    required
+                  />
+                  <Input
+                    label="Contact Phone (Optional)"
+                    value={regPhone}
+                    onChangeText={setRegPhone}
+                    placeholder="+91 9876543210"
+                  />
+                  <div className="flex justify-end">
+                    <Button type="submit" variant="primary" isLoading={registerVendor.isPending}>
+                      Create Partner Account
+                    </Button>
+                  </div>
+                </form>
+              ) : null}
+            </div>
+          )}
+        </GlassCard>
+      ) : null}
+
+      {/* Step 2: Brand / Organization */}
+      {activeStep === 2 ? (
+        <Card variant="outlined" padding="lg" className="space-y-4">
+          <div className="space-y-1">
+            <Badge variant={brandDone ? 'success' : 'info'} size="sm">
+              Step 2 · Required
+            </Badge>
+            <Typography variant="h2" weight="bold" color="textPrimary">
+              Brand &amp; Organization Profile
+            </Typography>
+            <Typography variant="bodySm" color="textSecondary">
+              Travelers see your brand name on listings, vouchers, and messages.
+            </Typography>
+          </div>
+
+          {orgLoading ? (
+            <Skeleton height={160} />
+          ) : orgError ? (
+            <RetryErrorState
+              title="Could not load organization profile"
+              message="Retry loading your profile before editing to avoid overwriting saved details."
+              onRetry={() => void refetchOrg()}
+            />
+          ) : (
+            <form onSubmit={(e) => void handleSaveOrg(e)} noValidate className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Input
+                  label="Brand / Display Name"
+                  placeholder="e.g. Coastal Retreats Goa"
+                  value={orgDisplayName}
+                  onChangeText={setOrgDisplayNameInput}
+                  required
+                />
+                <Input
+                  label="Registered Legal Name (Optional)"
+                  placeholder="e.g. Coastal Retreats LLP"
+                  value={orgLegalName}
+                  onChangeText={setOrgLegalNameInput}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="onboarding-org-bio"
+                  className="block text-sm font-semibold text-secondary"
+                >
+                  Short Description (Optional)
+                </label>
+                <textarea
+                  id="onboarding-org-bio"
+                  rows={3}
+                  value={orgBio}
+                  onChange={(e) => setOrgBioInput(e.target.value)}
+                  placeholder="Share what makes your properties or experiences special."
+                  className="w-full rounded-control border border-default bg-surface px-3 py-2 text-sm text-primary focus:outline-none focus:ring-2"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => goToStep(1)}>
+                  Back
+                </Button>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => router.push('/vendor/organization')}
+                  >
+                    Upload Logo Later
+                  </Button>
+                  <Button type="submit" variant="primary" isLoading={updateOrg.isPending}>
+                    Save &amp; Continue
+                  </Button>
+                </div>
+              </div>
+            </form>
+          )}
+        </Card>
+      ) : null}
+
+      {/* Step 3: Contact Verification */}
+      {activeStep === 3 ? (
+        <Card variant="outlined" padding="lg" className="space-y-4">
+          <div className="space-y-1">
+            <Badge variant={contactVerified ? 'success' : 'info'} size="sm">
+              Step 3 · {contactVerified ? 'Verified' : 'Required'}
+            </Badge>
+            <Typography variant="h2" weight="bold" color="textPrimary">
+              Verify Contact Details
+            </Typography>
+            <Typography variant="bodySm" color="textSecondary">
+              Confirm your {vendorContactVerificationChannel === 'email' ? 'partner email' : 'mobile number'} so booking alerts and guest inquiries reach you reliably.
+            </Typography>
+          </div>
+
+          {contactVerified ? (
+            <div className="rounded-xl border p-4 text-sm text-primary"
+              style={{ borderColor: 'var(--token-semantic-colors-feedback-success)' }}>
+              Verified via {vendorContactVerificationChannel.toUpperCase()} ({vendorContactVerificationChannel === 'email' ? contact?.email : contact?.phone}).
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-end">
+                {vendorContactVerificationChannel === 'email' ? (
+                  <div className="space-y-2">
+                    <p className="text-xs text-secondary">
+                      Verification target:{' '}
+                      <strong className="text-primary">
+                        {contact?.email || user?.email || 'Registered partner email'}
+                      </strong>
+                    </p>
+                    <Input
+                      label="Partner Contact Phone (Optional)"
+                      value={effectivePhone}
+                      onChangeText={setPhoneInput}
+                      placeholder="+91 9876543210"
+                    />
+                  </div>
+                ) : (
+                  <Input
+                    label="Partner Contact Phone"
+                    value={effectivePhone}
+                    onChangeText={setPhoneInput}
+                    placeholder="+91 9876543210"
+                  />
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  isLoading={sendOtp.isPending || updateProfile.isPending}
+                  onClick={() => void handleSendOtp()}
+                >
+                  {otpChallenge ? 'Resend 6-Digit Code' : 'Send Verification Code'}
+                </Button>
+              </div>
+
+              {otpChallenge ? (
+                <form
+                  onSubmit={(e) => void handleVerifyOtp(e)}
+                  noValidate
+                  className="space-y-3 rounded-xl border p-4"
+                  style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
+                >
+                  <Typography variant="caption" color="textSecondary">
+                    Code sent via {otpChallenge.channel.toUpperCase()} to {otpChallenge.maskedPhone}.
+                    {otpChallenge.devOtp ? ` (Dev code: ${otpChallenge.devOtp})` : ''}
+                  </Typography>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="min-w-44 flex-1">
+                      <Input
+                        label="6-Digit Verification Code"
+                        value={otpCode}
+                        onChangeText={setOtpCode}
+                        placeholder="123456"
+                        maxLength={6}
+                      />
+                    </div>
+                    <Button type="submit" variant="primary" isLoading={verifyOtp.isPending}>
+                      Verify Code
+                    </Button>
+                  </div>
+                </form>
+              ) : null}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => goToStep(2)}>
+              Back
+            </Button>
+            <Button type="button" variant="primary" size="sm" onClick={() => goToStep(4)}>
+              {contactVerified ? 'Continue to Listing' : 'Verify Later & Continue'}
+            </Button>
+          </div>
+        </Card>
+      ) : null}
+
+      {/* Step 4: First Business Listing */}
+      {activeStep === 4 ? (
+        <Card variant="outlined" padding="lg" className="space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="space-y-1">
+              <Badge variant={listingDone ? 'success' : 'info'} size="sm">
+                Step 4 · Required
+              </Badge>
+              <Typography variant="h2" weight="bold" color="textPrimary">
+                Create Your First Business Listing
+              </Typography>
+              <Typography variant="bodySm" color="textSecondary">
+                Listings start as drafts so you can finish photos, services, and pricing before going live.
+              </Typography>
+            </div>
+            {businesses.length > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowNewListingForm((v) => !v)}
+              >
+                {showNewListingForm ? 'Use Existing Listing' : '+ Add Another'}
+              </Button>
+            ) : null}
+          </div>
+
+          {businesses.length > 0 && !showNewListingForm ? (
+            <div className="space-y-3">
+              {businesses.map((biz) => {
+                const selected = biz.id === activeBusinessId;
+                return (
+                  <button
+                    key={biz.id}
+                    type="button"
+                    onClick={() => setSelectedBusinessId(biz.id)}
+                    className="flex w-full items-center justify-between rounded-xl border p-3 text-left transition-colors"
+                    style={{
+                      borderColor: selected
+                        ? 'var(--token-semantic-colors-interaction-primary-default)'
+                        : 'var(--token-semantic-colors-border-subtle)',
+                      backgroundColor: selected
+                        ? 'var(--token-semantic-colors-interaction-primary-soft)'
+                        : 'var(--token-semantic-colors-surface-raised)',
+                    }}
+                  >
+                    <div>
+                      <p className="text-sm font-semibold text-primary">{biz.businessName}</p>
+                      <p className="text-xs text-secondary">
+                        {[biz.category, biz.city].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                    <Badge variant={selected ? 'success' : 'neutral'} size="sm">
+                      {selected ? 'Selected' : biz.status}
+                    </Badge>
+                  </button>
+                );
+              })}
+              <div className="flex justify-between pt-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => goToStep(3)}>
+                  Back
+                </Button>
+                <Button type="button" variant="primary" size="sm" onClick={() => goToStep(5)}>
+                  Continue to KYC
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={(e) => void handleCreateListing(e)} noValidate className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Input
+                  label="Business / Listing Name"
+                  placeholder="e.g. Anjuna Sunset Villa"
+                  value={businessName}
+                  onChangeText={setBusinessName}
+                  required
+                />
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="onboarding-category"
+                    className="text-sm font-semibold text-secondary"
+                  >
+                    Category
+                  </label>
+                  <select
+                    id="onboarding-category"
+                    value={effectiveCategory}
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="min-h-11 rounded-control border border-default bg-surface px-3 text-sm text-primary focus:outline-none focus:ring-2"
+                  >
+                    {categoryOptions.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <GeoCascadingSelects
+                value={geo}
+                onChange={(next) => setGeo(next)}
+              />
+
+              <Input
+                label="Street Address"
+                placeholder="Street, area, landmark"
+                value={address}
+                onChangeText={setAddress}
+                required
+              />
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <PhoneInput
+                  label="Business Phone"
+                  value={listingPhone}
+                  onChange={setListingPhoneInput}
+                  defaultIso2={geo.countryIso2 || defaultIso}
+                />
+                <Input
+                  label="Business Contact Email"
+                  type="email"
+                  value={listingEmail}
+                  onChangeText={setListingEmailInput}
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="onboarding-description"
+                  className="block text-sm font-semibold text-secondary"
+                >
+                  Short Summary (Optional)
+                </label>
+                <textarea
+                  id="onboarding-description"
+                  rows={2}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Highlights travelers should know."
+                  className="w-full rounded-control border border-default bg-surface px-3 py-2 text-sm text-primary focus:outline-none focus:ring-2"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => goToStep(3)}>
+                  Back
+                </Button>
+                <Button type="submit" variant="primary" isLoading={createBusiness.isPending}>
+                  Create Draft &amp; Continue
+                </Button>
+              </div>
+            </form>
+          )}
+        </Card>
+      ) : null}
+
+      {/* Step 5: Tiered Identity & KYC */}
+      {activeStep === 5 ? (
+        <Card variant="outlined" padding="lg" className="space-y-4">
+          <div className="space-y-1">
+            <Badge variant={kycDone ? 'success' : 'neutral'} size="sm">
+              Step 5 · Optional for Drafts
+            </Badge>
+            <Typography variant="h2" weight="bold" color="textPrimary">
+              Identity &amp; Verification (KYC)
+            </Typography>
+            <Typography variant="bodySm" color="textSecondary">
+              You do not need documents to save a draft listing. Submit verification when you are ready for the Verified badge or online payouts.
+            </Typography>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {[
+              {
+                title: '1. Free Draft Listing',
+                desc: 'Phone/email and listing details only. No PDF upload required.',
+              },
+              {
+                title: '2. Wakeru Verified Badge',
+                desc: 'Submit category-specific proof (PAN / Passport / DL / Masked Aadhaar — never unmasked Aadhaar).',
+              },
+              {
+                title: '3. Online Payouts',
+                desc: 'Bank + PAN/GST verification required only if Wakeru collects payments for you.',
+              },
+            ].map((tier) => (
+              <div
+                key={tier.title}
+                className="rounded-xl border p-3"
+                style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
+              >
+                <p className="text-xs font-bold text-primary">{tier.title}</p>
+                <p className="mt-1 text-xs text-secondary">{tier.desc}</p>
+              </div>
+            ))}
+          </div>
+
+          {!activeBusinessId ? (
+            <p className="text-xs text-secondary">
+              Create your first listing in Step 4 to view its category-specific document checklist.
+            </p>
+          ) : verifLoading ? (
+            <Skeleton height={80} />
+          ) : verifError ? (
+            <RetryErrorState
+              title="Could not load KYC checklist"
+              message="Retry to inspect required documents for this listing."
+              onRetry={() => void refetchVerification()}
+            />
+          ) : (
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
+              style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
+            >
+              <div>
+                <p className="text-sm font-semibold text-primary">
+                  {activeBusiness?.businessName || 'Selected listing'} ·{' '}
+                  {kycVerified ? 'Verified' : kycUnderReview ? 'Under Review' : 'Pending'}
+                </p>
+                <p className="text-xs text-secondary">
+                  {(verifData.requiredDocuments || []).length > 0
+                    ? `Required for Verified badge: ${(verifData.requiredDocuments || []).map((d) => d.label).join(', ')}`
+                    : 'No category-specific documents returned yet.'}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => router.push(`/vendor/businesses/${activeBusinessId}/verification`)}
+              >
+                Open Document Checklist
+              </Button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => goToStep(4)}>
+              Back
+            </Button>
+            <Button type="button" variant="primary" size="sm" onClick={() => goToStep(6)}>
+              {kycDone ? 'Continue to Payouts' : 'Skip for Now & Continue'}
+            </Button>
+          </div>
+        </Card>
+      ) : null}
+
+      {/* Step 6: Payouts & Launch Summary */}
+      {activeStep === 6 ? (
+        <Card variant="outlined" padding="lg" className="space-y-4">
+          <div className="space-y-1">
+            <Badge variant={requiredDoneCount === 4 ? 'success' : 'warning'} size="sm">
+              Step 6 · Final Review
+            </Badge>
+            <Typography variant="h2" weight="bold" color="textPrimary">
+              Payout Setup &amp; Launch Summary
+            </Typography>
+            <Typography variant="bodySm" color="textSecondary">
+              Bank/UPI details are only needed before withdrawing earnings from online bookings. Linked Wakeru accounts verify via your Wakeru password, Google, or email confirmation — never a separate partner password.
+            </Typography>
+          </div>
+
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
+            style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
+          >
+            <div>
+              <p className="text-sm font-semibold text-primary">
+                Bank / UPI Payout Account
+              </p>
+              <p className="text-xs text-secondary">
+                {payoutsError
+                  ? 'Status unavailable right now — open Payouts & Tax to retry.'
+                  : payoutDone
+                    ? 'Payout destination configured.'
+                    : 'Not configured yet (optional until you enable online payments).'}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => router.push('/vendor/payouts')}
+            >
+              {payoutDone ? 'Manage Payouts' : 'Set Up Payouts'}
+            </Button>
+          </div>
+
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {STEP_META.map((item) => {
+              const done = completionMap[item.step];
+              return (
+                <li
+                  key={item.step}
+                  className="flex items-center justify-between rounded-xl border px-3 py-2.5 text-xs"
+                  style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
+                >
+                  <span className="font-semibold text-primary">
+                    {item.step}. {item.title}
+                  </span>
+                  <Badge variant={done ? 'success' : item.optional ? 'neutral' : 'warning'} size="sm">
+                    {done
+                      ? item.step === 5 && kycUnderReview
+                        ? 'In review'
+                        : 'Done'
+                      : item.optional
+                        ? 'Optional'
+                        : 'Pending'}
+                  </Badge>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => goToStep(5)}>
+              Back
+            </Button>
+            <div className="flex flex-wrap gap-2">
+              {activeBusinessId ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => router.push(`/vendor/businesses/${activeBusinessId}/preview`)}
+                >
+                  Preview Listing
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => router.push('/vendor')}
+              >
+                Finish &amp; Go to Vendor Hub
+              </Button>
+            </div>
+          </div>
+        </Card>
+      ) : null}
+    </div>
+  );
+}

@@ -33,11 +33,16 @@ export async function POST(req: NextRequest) {
     return jsonError('UNAUTHORIZED', 'Valid vendor session required for step-up verification', 401);
   }
 
-  const vendorProfile = getUpstreamPayload(vendorRes.data);
+  const rawProfile = getUpstreamPayload(vendorRes.data);
+  const vendorProfile = isRecord(rawProfile.vendor) ? rawProfile.vendor : rawProfile;
   const vendorId = vendorProfile?.id || vendorProfile?.vendorId;
   const vendorEmail = typeof vendorProfile.email === 'string'
     ? vendorProfile.email.trim().toLowerCase()
     : '';
+  const vendorMongoUserId = typeof vendorProfile.mongoUserId === 'string'
+    ? vendorProfile.mongoUserId.trim()
+    : '';
+  const isLinkedAccount = Boolean(vendorMongoUserId);
 
   if (typeof vendorId !== 'string' || !vendorId) {
     return jsonError('UNAUTHORIZED', 'Vendor identity could not be verified', 401);
@@ -45,6 +50,8 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json().catch(() => ({}));
   let verified = false;
+  let failureMessage =
+    'Step-up verification failed. Verify with your Wakeru account, confirm your registered vendor email and type CONFIRM, or provide your standalone partner password.';
 
   if (body.idToken) {
     const authRes = await callWakeruUpstream('/auth/login', {
@@ -52,17 +59,32 @@ export async function POST(req: NextRequest) {
       body: { idToken: body.idToken },
       regionCode,
     });
-    const authUser = getUpstreamPayload(authRes.data).user;
-    if (
-      authRes.status < 400 &&
-      authRes.data?.success &&
-      (!vendorEmail || (
+    const authPayload = getUpstreamPayload(authRes.data);
+    if (authRes.status < 400 && authRes.data?.success && authPayload.requires2FA === true) {
+      failureMessage =
+        'Two-factor authentication is enabled on this account. Confirm your registered email and type CONFIRM below to finish payout step-up.';
+    } else {
+      const authUser = authPayload.user;
+      const authEmail =
+        isRecord(authUser) && typeof authUser.email === 'string'
+          ? authUser.email.trim().toLowerCase()
+          : '';
+      const authUid =
+        isRecord(authUser)
+          ? String(authUser._id || authUser.id || authUser.firebaseUid || '').trim()
+          : '';
+      const emailMatches = !vendorEmail || (Boolean(authEmail) && authEmail === vendorEmail);
+      const uidMatches = Boolean(vendorMongoUserId && authUid && authUid === vendorMongoUserId);
+      if (
+        authRes.status < 400 &&
+        authRes.data?.success &&
         isRecord(authUser) &&
-        typeof authUser.email === 'string' &&
-        authUser.email.trim().toLowerCase() === vendorEmail
-      ))
-    ) {
-      verified = true;
+        (emailMatches || uidMatches)
+      ) {
+        verified = true;
+      } else if (authRes.status < 400 && authRes.data?.success && isRecord(authUser)) {
+        failureMessage = 'The verified account does not match this partner account.';
+      }
     }
   } else if (body.password && vendorEmail) {
     const loginRes = await callWakeruUpstream('/vendor/login', {
@@ -72,6 +94,11 @@ export async function POST(req: NextRequest) {
     });
     if (loginRes.status < 400 && loginRes.data?.success) {
       verified = true;
+    } else if (isLinkedAccount) {
+      failureMessage =
+        'This partner account is linked to your Wakeru traveler/Google login and does not use a separate partner password. Verify with your Wakeru account password, Google sign-in, or confirm your registered email and type CONFIRM.';
+    } else {
+      failureMessage = 'Invalid partner password. Try again or use another verification method.';
     }
   } else if (
     body.confirmEmail &&
@@ -82,11 +109,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (!verified) {
-    return jsonError(
-      'STEP_UP_FAILED',
-      'Step-up verification failed. Confirm your registered vendor email and type CONFIRM, or provide your password/re-auth token.',
-      403,
-    );
+    return jsonError('STEP_UP_FAILED', failureMessage, 403);
   }
 
   const signed = signStepUpToken(String(vendorId));

@@ -224,20 +224,27 @@ export default function VendorDashboardPage() {
             <div className="flex flex-wrap justify-center gap-2">
               <Button
                 variant="primary"
+                onClick={() => router.push('/vendor/onboarding')}
+              >
+                Start Guided Registration
+              </Button>
+              <Button
+                variant="outline"
                 isLoading={activateBusinessMode.isPending}
                 onClick={() =>
                   activateBusinessMode.mutate(undefined, {
                     onSuccess: () => {
                       showToast.success('Activated', 'Partner account activated.');
                       void refetchSession();
+                      router.push('/vendor/onboarding?step=2');
                     },
                   })
                 }
               >
-                Activate Vendor Account
+                Quick Activate
               </Button>
               <Button
-                variant="outline"
+                variant="ghost"
                 onClick={() => setShowRegisterForm((v) => !v)}
               >
                 {showRegisterForm ? 'Hide Registration Form' : 'Register Partner Login'}
@@ -266,7 +273,7 @@ export default function VendorDashboardPage() {
                         setShowRegisterForm(false);
                         void refreshUser();
                         void refetchSession();
-                        router.push('/vendor/account#phone-otp');
+                        router.push('/vendor/onboarding?step=2');
                       },
                       onError: (err) => showToast.fromError(err, 'Registration Failed'),
                     },
@@ -563,15 +570,27 @@ export default function VendorDashboardPage() {
               : 'Manage listings and incoming requests.'
           }
           actions={
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => router.push('/vendor/businesses/create')}
-              leftIcon={<AppIcon name="plus" size={15} />}
-              style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-            >
-              Add listing
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {totalCount === 0 ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => router.push('/vendor/onboarding')}
+                  style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
+                >
+                  Guided setup
+                </Button>
+              ) : null}
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => router.push('/vendor/businesses/create')}
+                leftIcon={<AppIcon name="plus" size={15} />}
+                style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
+              >
+                Add listing
+              </Button>
+            </div>
           }
         />
       </section>
