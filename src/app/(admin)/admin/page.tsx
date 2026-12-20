@@ -8,6 +8,7 @@ import { appReleaseApi, type IAppReleaseData } from '@/api/appRelease';
 import { configApi } from '@/api/config';
 import { notificationsApi } from '@/api/notifications';
 import { useAdminOverview } from '@/hooks/useLocal';
+import { computeEffectiveRolloutRows } from '@/features/admin/rolloutPreview';
 import { showToast } from '@/stores/toast.store';
 import type { RegionLaunchConfig } from '@/types/api';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -719,6 +720,72 @@ export default function AdminDashboardPage() {
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+            </Card>
+            <Card variant="outlined" padding="md" className="space-y-3" aria-label="Effective rollout preview">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Typography variant="h3" weight="bold" color="textPrimary">
+                  Effective Rollout Preview (By Region & Client)
+                </Typography>
+                <Badge variant={flags ? 'info' : 'neutral'} size="sm">
+                  {flags ? 'Computed from current config' : 'Flags unavailable'}
+                </Badge>
+              </div>
+              <Typography variant="caption" color="textSecondary">
+                Previews effective ON/OFF state after global flags, regional toggles, and read-only overrides. Mobile clients cache /config/flags offline and may appear stale until refreshed.
+              </Typography>
+              {regions.length === 0 ? (
+                <Typography variant="caption" color="textSecondary">
+                  Add regional shards to preview per-region rollout state.
+                </Typography>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-default text-secondary">
+                        <th className="py-2 pr-3 font-semibold">Region</th>
+                        <th className="py-2 pr-3 font-semibold">Client</th>
+                        <th className="py-2 pr-3 font-semibold">Marketplace</th>
+                        <th className="py-2 pr-3 font-semibold">Checkout</th>
+                        <th className="py-2 pr-3 font-semibold">Vendor Reg</th>
+                        <th className="py-2 pr-3 font-semibold">Ads</th>
+                        <th className="py-2 font-semibold">Observation</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {computeEffectiveRolloutRows(flags, regions).map((row) => (
+                        <tr
+                          key={`${row.regionCode}-${row.client}`}
+                          className="border-b border-default/60 last:border-b-0"
+                        >
+                          <td className="py-2 pr-3 font-medium text-primary">
+                            {row.displayName} ({row.regionCode})
+                          </td>
+                          <td className="py-2 pr-3 text-secondary">{row.client}</td>
+                          {([row.marketplace, row.checkout, row.vendorRegistration, row.ads] as const).map(
+                            (state, idx) => (
+                              <td key={idx} className="py-2 pr-3">
+                                <Badge
+                                  variant={
+                                    state === 'ON'
+                                      ? 'success'
+                                      : state === 'UNAVAILABLE'
+                                        ? 'warning'
+                                        : 'neutral'
+                                  }
+                                  size="sm"
+                                >
+                                  {state}
+                                </Badge>
+                              </td>
+                            ),
+                          )}
+                          <td className="py-2 text-secondary">{row.observationNote}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </Card>

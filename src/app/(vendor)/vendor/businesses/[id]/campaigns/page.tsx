@@ -100,8 +100,33 @@ export default function VendorCampaignsPage({
   const [startDate, setStartDate] = useState(() => formatDateInput(0));
   const [endDate, setEndDate] = useState(() => formatDateInput(7));
   const [isCreating, setIsCreating] = useState(false);
+  const [reviewingCost, setReviewingCost] = useState(false);
   const [updatingCampaignId, setUpdatingCampaignId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+
+  const costPreview = (() => {
+    const startAt = parseDateInputUtc(startDate);
+    const endAt = parseDateInputUtc(endDate);
+    const durationDays =
+      startAt && endAt && endAt > startAt
+        ? Math.round((endAt.getTime() - startAt.getTime()) / 86_400_000)
+        : 0;
+    const dailyNum = Number(dailyBudget);
+    const totalNum = Number(totalBudget);
+    const dailyMinor =
+      dailyBudget.trim() && Number.isFinite(dailyNum) && dailyNum > 0
+        ? toMinorUnits(dailyNum, currency)
+        : null;
+    const totalMinor =
+      totalBudget.trim() && Number.isFinite(totalNum) && totalNum > 0
+        ? toMinorUnits(totalNum, currency)
+        : null;
+    const maxChargeMinor =
+      dailyMinor !== null && totalMinor !== null && durationDays > 0
+        ? Math.min(totalMinor, dailyMinor * durationDays)
+        : null;
+    return { durationDays, dailyMinor, totalMinor, maxChargeMinor };
+  })();
 
   const reloadCampaigns = useCallback(async () => {
     setLoading(true);
@@ -197,6 +222,11 @@ export default function VendorCampaignsPage({
       return;
     }
 
+    if (!reviewingCost) {
+      setReviewingCost(true);
+      return;
+    }
+
     setIsCreating(true);
     try {
       const res = await vendorApi.createCampaign(id, {
@@ -213,6 +243,7 @@ export default function VendorCampaignsPage({
       const returnedStatus = String(created?.status || 'draft').toLowerCase();
 
       setName('');
+      setReviewingCost(false);
       setShowForm(false);
       setFormError(null);
       if (returnedStatus === 'active') {
@@ -316,6 +347,7 @@ export default function VendorCampaignsPage({
                   value={name}
                   onChangeText={(value) => {
                     setName(value);
+                    setReviewingCost(false);
                     if (formError) setFormError(null);
                   }}
                   required
@@ -329,6 +361,7 @@ export default function VendorCampaignsPage({
                   value={dailyBudget}
                   onChangeText={(value) => {
                     setDailyBudget(value);
+                    setReviewingCost(false);
                     if (formError) setFormError(null);
                   }}
                   required
@@ -342,6 +375,7 @@ export default function VendorCampaignsPage({
                   value={totalBudget}
                   onChangeText={(value) => {
                     setTotalBudget(value);
+                    setReviewingCost(false);
                     if (formError) setFormError(null);
                   }}
                   required
@@ -354,6 +388,7 @@ export default function VendorCampaignsPage({
                     value={startDate}
                     onChangeText={(value) => {
                       setStartDate(value);
+                      setReviewingCost(false);
                       if (formError) setFormError(null);
                     }}
                     required
@@ -365,6 +400,7 @@ export default function VendorCampaignsPage({
                     value={endDate}
                     onChangeText={(value) => {
                       setEndDate(value);
+                      setReviewingCost(false);
                       if (formError) setFormError(null);
                     }}
                     required
@@ -372,23 +408,85 @@ export default function VendorCampaignsPage({
                 </div>
               </div>
 
+              <div
+                role="status"
+                aria-label="Campaign cost estimate summary"
+                className="space-y-1.5 rounded-xl border border-default bg-surface-muted p-3 text-xs"
+              >
+                <p className="font-semibold text-primary">
+                  Cost Preview (Estimate)
+                </p>
+                <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 text-secondary">
+                  <span>
+                    Schedule: <strong className="text-primary">{startDate}</strong> to{' '}
+                    <strong className="text-primary">{endDate}</strong>
+                    {costPreview.durationDays > 0 ? ` (${costPreview.durationDays}d)` : ''}
+                  </span>
+                  <span>
+                    Currency: <strong className="text-primary">{currency}</strong>
+                  </span>
+                  <span>
+                    Daily Limit:{' '}
+                    <strong className="text-primary">
+                      {costPreview.dailyMinor !== null
+                        ? formatMinorCurrency(costPreview.dailyMinor, currency)
+                        : '—'}
+                    </strong>
+                  </span>
+                  <span>
+                    Total Cap:{' '}
+                    <strong className="text-primary">
+                      {costPreview.totalMinor !== null
+                        ? formatMinorCurrency(costPreview.totalMinor, currency)
+                        : '—'}
+                    </strong>
+                  </span>
+                </div>
+                <p className="pt-1 text-primary">
+                  Projected Maximum Charge (Estimate):{' '}
+                  <strong>
+                    {costPreview.maxChargeMinor !== null
+                      ? formatMinorCurrency(costPreview.maxChargeMinor, currency)
+                      : 'Complete valid dates and budgets'}
+                  </strong>
+                </p>
+                <p className="text-secondary">
+                  Estimate assumes daily limit × schedule length, capped at total budget. Actual billing occurs only after review and approval.
+                </p>
+              </div>
+
               <p className="text-xs text-secondary">
                 New campaigns are created as drafts and do not go live until reviewed and approved.
               </p>
 
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
+                {reviewingCost ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isCreating}
+                    onClick={() => setReviewingCost(false)}
+                  >
+                    Edit Details
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => {
                     setFormError(null);
+                    setReviewingCost(false);
                     setShowForm(false);
                   }}
                 >
                   Cancel
                 </Button>
                 <Button type="submit" variant="primary" disabled={isCreating}>
-                  {isCreating ? 'Creating...' : 'Create Draft Campaign'}
+                  {isCreating
+                    ? 'Creating...'
+                    : reviewingCost
+                      ? 'Confirm & Create Draft'
+                      : 'Review Cost Summary'}
                 </Button>
               </div>
             </form>
