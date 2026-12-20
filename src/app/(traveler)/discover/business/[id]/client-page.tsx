@@ -625,7 +625,7 @@ export default function BusinessDetailClientPage() {
               <Badge variant="info" size="sm">
                 {formatEnumLabel(business.category)}
               </Badge>
-              {business.verificationStatus === 'VERIFIED' ? (
+              {String(business.verificationStatus || '').toLowerCase() === 'verified' ? (
                 <Badge variant="success" size="sm">
                   Wakeru Verified
                 </Badge>
@@ -1015,10 +1015,10 @@ export default function BusinessDetailClientPage() {
                   Host verification
                 </span>
                 <Badge
-                  variant={business.verificationStatus === 'VERIFIED' ? 'success' : 'neutral'}
+                  variant={String(business.verificationStatus || '').toLowerCase() === 'verified' ? 'success' : 'neutral'}
                   size="sm"
                 >
-                  {business.verificationStatus === 'VERIFIED' ? 'Verified' : 'Standard'}
+                  {String(business.verificationStatus || '').toLowerCase() === 'verified' ? 'Verified' : 'Standard'}
                 </Badge>
               </div>
             </div>
