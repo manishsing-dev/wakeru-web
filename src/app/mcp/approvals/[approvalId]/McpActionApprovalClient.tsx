@@ -28,6 +28,9 @@ interface ApprovalRecord {
 const ACTION_TITLES: Record<string, string> = {
   update_itinerary_activity: 'Review activity changes',
   reorder_stops: 'Review stop order',
+  add_trip_booking: 'Review saved travel record',
+  bulk_add_trip_bookings: 'Review saved travel records',
+  update_trip_booking: 'Review saved travel changes',
   link_booking_to_trip: 'Review saved booking link',
   move_itinerary_activity: 'Review activity move',
   update_stop: 'Review destination changes',
@@ -235,7 +238,7 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
               </p>
             </div>
 
-            {['link_booking_to_trip', 'update_trip', 'update_stop', 'update_itinerary_activity', 'reorder_stops', 'move_itinerary_activity'].includes(record.action) && Array.isArray(preview.changes) && (
+            {['add_trip_booking', 'bulk_add_trip_bookings', 'update_trip_booking', 'link_booking_to_trip', 'update_trip', 'update_stop', 'update_itinerary_activity', 'reorder_stops', 'move_itinerary_activity'].includes(record.action) && Array.isArray(preview.changes) && (
               <section className="space-y-3 rounded-xl border p-4 text-sm [overflow-wrap:anywhere]">
                 <h3 className="font-semibold">Trip {String(preview.tripId)} · Version {String(preview.expectedVersion)}</h3>
                 {record.action === 'update_stop' && <p>Stop {String(preview.stopId)} · Rates in {String(preview.baseCurrency)}</p>}
