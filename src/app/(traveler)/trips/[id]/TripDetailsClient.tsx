@@ -168,7 +168,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   } = useTripMembers(tripId, {
     enabled: activeTab === 'Members',
   });
-  const { data: searchedUsers = [] } = useSearchUsers(debouncedQuery);
+  const { data: searchedUsers = [] } = useSearchUsers(debouncedQuery, 0);
 
   // Keep trip summary + header Travelers count synchronized when Members list changes
   const membersPayloadCount = membersPayload?.members?.length;

@@ -74,8 +74,12 @@ export const usersApi = {
     query: string,
     page = 1,
     limit = 10,
+    signal?: AbortSignal,
   ): Promise<ApiResponse<PaginatedResponse<IUser>>> => {
-    return apiClient.get('/users/search', { params: { query, page, limit } });
+    return apiClient.get('/users/search', {
+      params: { query, page, limit },
+      ...(signal ? { signal } : {}),
+    });
   },
 
   updateBankingDetails: async (

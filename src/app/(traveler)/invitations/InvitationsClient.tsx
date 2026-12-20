@@ -76,7 +76,7 @@ export function InvitationsClient({
   const { data: selectedInviteDetail, isLoading: detailLoading } =
     useInvitation(selectedInviteId);
   const { data: tripsPages } = useMyTrips();
-  const { data: searchedUsers = [] } = useSearchUsers(debouncedQuery);
+  const { data: searchedUsers = [] } = useSearchUsers(debouncedQuery, 0);
 
   const { mutate: acceptInv, isPending: isAccepting } = useAcceptInvitation();
   const { mutate: declineInv, isPending: isDeclining } = useDeclineInvitation();

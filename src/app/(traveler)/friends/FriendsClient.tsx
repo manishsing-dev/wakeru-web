@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { apiClient } from '@/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useDebouncedValue } from '@/hooks/useDebounce';
 import { formatCurrency, formatShortDate, getInitials } from '@/lib/formatters';
 import { friendBalances, friendNet, type FriendBalance } from '@/lib/friendBalances';
 import { showConfirmDialog } from '@/stores/dialog.store';
@@ -226,6 +227,7 @@ export function FriendsClient() {
   const [activeTab, setActiveTab] = useState<FriendsTab>('friends');
   const [friendFilter, setFriendFilter] = useState<FriendFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 250);
 
   // Invite modal state
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
@@ -440,7 +442,7 @@ export function FriendsClient() {
 
   // Filtered friends list
   const filteredFriends = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedSearchQuery.trim().toLowerCase();
     return friends.filter((friend) => {
       if (friendFilter === 'unsettled' && !friendBalances(friend, baseCurrency).some((row) => row.settlementBalance !== 0)) {
         return false;
@@ -454,7 +456,7 @@ export function FriendsClient() {
         (friend.email || '').toLowerCase().includes(q)
       );
     });
-  }, [friends, friendFilter, searchQuery, baseCurrency]);
+  }, [friends, friendFilter, debouncedSearchQuery, baseCurrency]);
 
   // Summary metrics
   const totals = useMemo(() => friendNet(friends, baseCurrency), [friends, baseCurrency]);

@@ -123,7 +123,7 @@ export function CreateTripClient() {
 
   const { data: serverTemplates = [] } = useTripTemplates();
   const { data: friends = [] } = useFriends();
-  const { data: searchedUsers = [] } = useSearchUsers(debouncedMemberSearch);
+  const { data: searchedUsers = [] } = useSearchUsers(debouncedMemberSearch, 0);
   const createTripMutation = useCreateTrip();
   const {
     entitlements,

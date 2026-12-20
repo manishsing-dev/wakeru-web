@@ -8,22 +8,24 @@ import {
   type BackgroundPatternPreferences,
 } from '@/components/background-patterns/PatternConfig';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useDebouncedValue } from '@/hooks/useDebounce';
 import { cancelThemePreferenceSync, useThemeStore } from '@/stores/theme.store';
 import type { IBankingDetails, IUser, IUserPreferences } from '@/types/user.types';
 import { queryKeys } from './queryKeys';
 
-export function useSearchUsers(query: string) {
+export function useSearchUsers(query: string, delayMs = 300) {
+  const debouncedQuery = useDebouncedValue(query.trim(), delayMs);
   return useQuery({
-    queryKey: ['users', 'search', query],
-    queryFn: async () => {
-      if (!query || query.length < 2) return [];
-      const response = await usersApi.searchUsers(query);
+    queryKey: ['users', 'search', debouncedQuery],
+    queryFn: async ({ signal }) => {
+      if (debouncedQuery.length < 2) return [];
+      const response = await usersApi.searchUsers(debouncedQuery, 1, 10, signal);
       const data = response.data as
         | { users?: IUser[]; items?: IUser[] }
         | undefined;
       return data?.users || data?.items || [];
     },
-    enabled: query.length >= 2,
+    enabled: debouncedQuery.length >= 2,
     staleTime: 1000 * 60 * 5,
   });
 }
