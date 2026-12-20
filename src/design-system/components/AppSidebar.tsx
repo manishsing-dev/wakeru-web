@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { travelerNavigation } from './travelerNavigation';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -32,13 +33,6 @@ export interface NavSection {
   defaultOpen: boolean;
 }
 
-const TRAVELER_PRIMARY: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: 'grid', route: '/dashboard' },
-  { id: 'trips', label: 'My Trips', icon: 'plane', route: '/trips', match: ['/trips'] },
-  { id: 'expenses', label: 'Expenses', icon: 'receipt', route: '/expenses' },
-  { id: 'finance', label: 'Regular Expenses', icon: 'wallet', route: '/finance' },
-];
-
 const BUSINESS_PRIMARY: NavItem[] = [
   { id: 'vendor-home', label: 'Business Hub', icon: 'home', route: '/vendor' },
   { id: 'vendor-bookings', label: 'Bookings', icon: 'calendar', route: '/vendor/bookings' },
@@ -46,62 +40,6 @@ const BUSINESS_PRIMARY: NavItem[] = [
   { id: 'vendor-inbox', label: 'Guest Inbox', icon: 'mail', route: '/vendor/inbox' },
   { id: 'vendor-payouts', label: 'Payouts', icon: 'banknote', route: '/vendor/payouts' },
   { id: 'vendor-support', label: 'Support', icon: 'help-circle', route: '/vendor/support' },
-];
-
-const TRAVELER_SECTIONS: NavSection[] = [
-  {
-    id: 'travel',
-    title: 'Travel & Local',
-    count: 4,
-    defaultOpen: true,
-    items: [
-      { id: 'explore', label: 'Explore Local', icon: 'compass', route: '/discover' },
-      { id: 'community', label: 'Community Plans', icon: 'layers', route: '/community' },
-      { id: 'bookings', label: 'My Bookings', icon: 'calendar', route: '/bookings' },
-      { id: 'reminders', label: 'Reminders', icon: 'bell', route: '/reminders' },
-    ],
-  },
-  {
-    id: 'finance',
-    title: 'Finance',
-    count: 2,
-    defaultOpen: true,
-    items: [
-      { id: 'balances', label: 'Settlements', icon: 'check-circle', route: '/settlements' },
-      { id: 'transactions', label: 'Transactions', icon: 'banknote', route: '/finance/transactions' },
-    ],
-  },
-  {
-    id: 'community',
-    title: 'Social',
-    count: 3,
-    defaultOpen: true,
-    items: [
-      { id: 'friends', label: 'Friends', icon: 'users', route: '/friends' },
-      {
-        id: 'invites',
-        label: 'Invitations & Requests',
-        icon: 'mail',
-        route: '/invitations',
-        match: ['/invitations', '/requests'],
-      },
-      { id: 'achievements', label: 'Achievements', icon: 'award', route: '/achievements' },
-    ],
-  },
-  {
-    id: 'analytics',
-    title: 'Analytics & Account',
-    count: 5,
-    defaultOpen: false,
-    items: [
-      { id: 'analytics', label: 'Analytics', icon: 'bar-chart-2', route: '/analytics' },
-      { id: 'insights', label: 'Insights', icon: 'sparkles', route: '/insights', tag: 'pro' },
-      { id: 'appearance', label: 'Appearance', icon: 'palette', route: '/appearance' },
-      { id: 'plans', label: 'Plans & Billing', icon: 'tag', route: '/plans' },
-      { id: 'mcp-access', label: 'AI & MCP Access', icon: 'sparkles', route: '/settings/integrations/mcp' },
-      { id: 'privacy', label: 'Privacy & Security', icon: 'lock', route: '/privacy' },
-    ],
-  },
 ];
 
 export interface AppSidebarProps {
@@ -135,12 +73,7 @@ export function AppSidebar({
   const moreMenuRef = useRef<HTMLDivElement>(null);
 
   const [moreOpen, setMoreOpen] = useState(false);
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-    travel: true,
-    finance: true,
-    community: false,
-    analytics: false,
-  });
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const dlg = drawerRef.current;
@@ -154,16 +87,12 @@ export function AppSidebar({
 
   const isBusinessMode = activeMode === 'vendor' || pathname.startsWith('/vendor');
   const showAdmin = isAdminUser(user);
-  const primaryItems = isBusinessMode ? BUSINESS_PRIMARY : TRAVELER_PRIMARY;
-
-  const visibleSections = isBusinessMode
-    ? []
-    : TRAVELER_SECTIONS.filter(
-        (sec) => sec.id !== 'travel' || marketplaceEnabled,
-      );
+  const desktopMenu = isBusinessMode
+    ? { primary: BUSINESS_PRIMARY, visible: [] }
+    : travelerNavigation(marketplaceEnabled, collapsed);
 
   const hasSecondaryDestinations =
-    visibleSections.length > 0 || showAdmin || Boolean(user);
+    desktopMenu.visible.length > 0 || showAdmin || Boolean(user);
 
   const showCollapsedMore = collapsed && hasSecondaryDestinations;
 
@@ -197,13 +126,13 @@ export function AppSidebar({
     };
   }, [collapsed, moreOpen]);
 
-  const toggleSection = (sectionId: string) => {
-    setOpenSections((prev) => ({ ...prev, [sectionId]: !prev[sectionId] }));
+  const toggleSection = (sectionId: string, isOpen: boolean) => {
+    setOpenSections((prev) => ({ ...prev, [sectionId]: !isOpen }));
   };
 
   const allVisibleRoutes = [
-    ...primaryItems.map((i) => i.route),
-    ...visibleSections.flatMap((s) => s.items.map((i) => i.route)),
+    ...desktopMenu.primary.map((i) => i.route),
+    ...desktopMenu.visible.flatMap((s) => s.items.map((i) => i.route)),
   ];
 
   const isItemActive = (item: NavItem): boolean => {
@@ -289,6 +218,9 @@ export function AppSidebar({
 
   const renderSidebarBody = (isMobileDrawer: boolean) => {
     const showLabels = isMobileDrawer || !collapsed;
+    const menu = isMobileDrawer && collapsed && !isBusinessMode
+      ? travelerNavigation(marketplaceEnabled, false)
+      : desktopMenu;
 
     return (
       <div
@@ -393,7 +325,7 @@ export function AppSidebar({
           style={{ display: 'flex', flexDirection: 'column', gap: 'var(--token-primitive-spacing-4)' }}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--token-primitive-spacing-1)' }}>
-            {primaryItems.map((item) => {
+            {menu.primary.map((item) => {
               const active = isItemActive(item);
               const badgeCount = item.id === 'notifications' ? unreadCount : item.badge;
               return (
@@ -448,7 +380,7 @@ export function AppSidebar({
             {!showLabels && showCollapsedMore ? (
               (() => {
                 const isSecondaryRouteActive =
-                  visibleSections.some((sec) => sec.items.some((item) => isItemActive(item))) ||
+                  menu.visible.some((sec) => sec.items.some((item) => isItemActive(item))) ||
                   (showAdmin && pathname.startsWith('/admin'));
                 return (
                   <button
@@ -501,14 +433,14 @@ export function AppSidebar({
           </div>
 
           {showLabels &&
-            visibleSections.map((section) => {
+            menu.visible.map((section) => {
               const isOpen = openSections[section.id] ?? section.defaultOpen;
               return (
                 <div key={section.id} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--token-primitive-spacing-1)' }}>
                   <button
                     type="button"
                     aria-expanded={isOpen}
-                    onClick={() => toggleSection(section.id)}
+                    onClick={() => toggleSection(section.id, isOpen)}
                     className="flex items-center justify-between px-2 py-1 text-left uppercase font-bold cursor-pointer"
                     style={{
                       fontSize: 'var(--token-semantic-typography-2xs-size)',
@@ -714,7 +646,7 @@ export function AppSidebar({
 
           <ModeSwitch compact stretch className="w-full" />
 
-          {visibleSections.map((section) => (
+          {desktopMenu.visible.map((section) => (
             <div
               key={section.id}
               role="group"

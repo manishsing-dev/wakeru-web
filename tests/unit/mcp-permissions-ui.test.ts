@@ -15,7 +15,7 @@ test('WAK-MCP-PERM-001: MCP Access settings route & navigation links exist', () 
   const apiFile = path.resolve(process.cwd(), 'src/api/mcpPermissions.ts');
   const sidebarFile = path.resolve(
     process.cwd(),
-    'src/design-system/components/AppSidebar.tsx',
+    'src/design-system/components/travelerNavigation.ts',
   );
   const profileFile = path.resolve(
     process.cwd(),
