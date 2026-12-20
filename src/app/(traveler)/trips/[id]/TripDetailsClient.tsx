@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { TripChat } from './TripChat';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useInfiniteTripExpenses } from '@/hooks/useExpenses';
 import {
@@ -80,6 +81,7 @@ type TripTabId =
   | 'Stops'
   | 'Members'
   | 'Settle'
+  | 'Chat'
   | 'Explore';
 
 const TABS: Array<{ key: TripTabId; label: string }> = [
@@ -90,6 +92,7 @@ const TABS: Array<{ key: TripTabId; label: string }> = [
   { key: 'Members', label: 'Members' },
   { key: 'Settle', label: 'Settle' },
   { key: 'Explore', label: 'Explore' },
+  ...(process.env.NEXT_PUBLIC_CONNECT_QA === 'true' ? [{ key: 'Chat' as const, label: 'Chat' }] : []),
 ];
 
 const OPEN_SETTLEMENT_STATUSES = new Set(['pending', 'initiated', 'disputed']);
@@ -651,6 +654,8 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
           ariaLabel="Trip workspace sections"
         />
       </div>
+
+      {activeTab === 'Chat' && user && <TripChat key={tripId + ':' + (user._id || user.firebaseUid)} tripId={tripId} />}
 
       {activeTab === 'Overview' ? (
         <div className="space-y-5">

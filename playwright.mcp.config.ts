@@ -22,7 +22,7 @@ export default defineConfig({
       },
     },
   ],
-  testMatch: ['mcp-permissions-wak-perm-001.spec.ts', 'community-templates.spec.ts'],
+  testMatch: process.env.NEXT_PUBLIC_CONNECT_QA === 'true' ? ['planner-contacts-wak19-wak05.spec.ts'] : ['mcp-permissions-wak-perm-001.spec.ts', 'community-templates.spec.ts'],
   outputDir: './test-results/mcp-qa',
   use: { ...appearance.use, baseURL, screenshot: 'only-on-failure' },
 });

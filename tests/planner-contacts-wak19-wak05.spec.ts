@@ -308,3 +308,39 @@ test('WAK-19 mixed contacts: keeps empty templates suggested while surfacing 1 v
   await expect(page.locator('a[href*="google.com/maps"]')).toBeVisible();
   await expect(page.getByText('Suggested contacts (6 incomplete templates)')).toBeVisible();
 });
+
+test('Connect QA retries one operation and clears history after removal', async ({ context, page }) => {
+  test.skip(process.env.NEXT_PUBLIC_CONNECT_QA !== 'true', 'Requires QA flag');
+  await setupGoaPlannerMocks(context, page, []);
+  let removed = false;
+  const ids: string[] = [];
+  await page.route('**/api/v1/connect/**', async route => {
+    if (removed) return route.fulfill({ status: 403, json: { success: false } });
+    const req = route.request();
+    if (req.url().endsWith('/session')) return route.fulfill({ json: { success: true, data: { uid: 'self', canSend: true } } });
+    if (req.method() === 'POST') {
+      ids.push(req.postDataJSON().operationId);
+      if (ids.length === 1) return route.fulfill({ status: 409, json: { success: false } });
+      return route.fulfill({ json: { success: true, data: { status: 'sent' } } });
+    }
+    const messages = ids.length ? [{ id: 'msg', authorUid: 'self', author: 'Me', createdAt: new Date().toISOString(), text: 'Meet at noon' }] : [];
+    return route.fulfill({ json: { success: true, data: { messages, nextCursor: null } } });
+  });
+  await page.goto('/trips/trip_goa_wak05');
+  await page.getByRole('tab', { name: 'Chat' }).click();
+  const chat = page.getByRole('region', { name: 'Trip chat' });
+  await expect(chat.getByText('No messages yet.')).toBeVisible();
+  const minimize = page.getByRole('button', { name: 'Minimize privacy banner' });
+  if (await minimize.isVisible()) await minimize.click();
+  await chat.getByRole('textbox').fill('Meet at noon');
+  await chat.getByRole('button', { name: 'Send' }).click();
+  await expect(chat.getByRole('alert')).toContainText('Send unconfirmed');
+  await chat.getByRole('button', { name: 'Send' }).click();
+  await expect(chat.getByText('Meet at noon', { exact: true })).toBeVisible();
+  expect(ids).toHaveLength(2);
+  expect(ids[0]).toBe(ids[1]);
+  removed = true;
+  await chat.getByRole('button', { name: 'Refresh' }).click();
+  await expect(chat.getByRole('alert')).toContainText('unavailable');
+  await expect(chat.getByText('Meet at noon')).toHaveCount(0);
+});
