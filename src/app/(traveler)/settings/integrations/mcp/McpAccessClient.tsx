@@ -123,8 +123,19 @@ function getStatusBadgeVariant(status: McpConnectionItem['status']): BadgeVarian
   return 'danger';
 }
 
+function auditReason(code: unknown): string | null {
+  switch (code) {
+    case 'PLAN_LIMIT_REACHED':
+    case 'PLAN_LIMIT_EXCEEDED': return 'Plan limit reached. No changes saved.';
+    case 'VALIDATION_ERROR': return 'Input validation failed.';
+    case 'TIMEOUT': return 'Request timed out. Check the trip before retrying.';
+    default: return null;
+  }
+}
+
 function getDecisionBadgeVariant(decision: string): BadgeVariant {
-  if (decision === 'executed' || decision === 'allowed_by_grant') return 'success';
+  if (decision === 'executed') return 'success';
+  if (decision === 'allowed_by_grant') return 'info';
   if (decision === 'approval_required') return 'info';
   if (decision.startsWith('denied') || decision === 'failed') return 'danger';
   return 'neutral';
@@ -1170,8 +1181,7 @@ export function McpAccessClient() {
             <div className="max-h-[540px] space-y-2.5 overflow-y-auto pr-1 md:hidden">
               {auditLogsQuery.data!.logs.map((log) => {
                 const tripLabel = log.tripId ? tripTitleMap.get(log.tripId) || log.tripId : '—';
-                const errCode = typeof log.metadata?.code === 'string' ? log.metadata.code : null;
-                const errMessage = typeof log.metadata?.message === 'string' ? log.metadata.message : null;
+                const errMessage = auditReason(log.metadata?.code);
                 return (
                   <div
                     key={log.id}
@@ -1186,8 +1196,8 @@ export function McpAccessClient() {
                         {log.action}
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge size="sm" variant={getDecisionBadgeVariant(log.decision)} label={log.decision} />
-                        {log.outcome ? (
+                        <Badge size="sm" variant={getDecisionBadgeVariant(log.decision)} label={log.decision === 'allowed_by_grant' ? 'Authorized' : log.decision.replaceAll('_', ' ')} />
+                        {log.decision === 'allowed_by_grant' ? (<span>Permission check only</span>) : log.outcome ? (
                           <Badge size="sm" variant={getOutcomeBadgeVariant(log.outcome)} label={log.outcome} />
                         ) : null}
                       </div>
@@ -1196,10 +1206,9 @@ export function McpAccessClient() {
                       {log.clientName || log.clientId}
                       {log.grantId ? ` (${formatGrantTag(log.grantId)})` : ''} · {formatDateTime(log.createdAt)}
                     </div>
-                    {errCode || errMessage ? (
+                    {errMessage ? (
                       <div className="text-[11px]" style={{ color: 'var(--token-semantic-colors-feedback-danger-text)' }}>
-                        {errCode ? `${errCode}: ` : ''}
-                        {errMessage || ''}
+                        {errMessage}
                       </div>
                     ) : null}
                     <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
@@ -1250,8 +1259,7 @@ export function McpAccessClient() {
                 >
                   {auditLogsQuery.data!.logs.map((log) => {
                     const tripLabel = log.tripId ? tripTitleMap.get(log.tripId) : undefined;
-                    const errCode = typeof log.metadata?.code === 'string' ? log.metadata.code : null;
-                    const errMessage = typeof log.metadata?.message === 'string' ? log.metadata.message : null;
+                    const errMessage = auditReason(log.metadata?.code);
                     return (
                       <tr key={log.id}>
                         <td className="py-2.5 pr-3 whitespace-nowrap" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
@@ -1275,13 +1283,12 @@ export function McpAccessClient() {
                           <span className="ml-1.5" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
                             ({log.operation})
                           </span>
-                          {errCode || errMessage ? (
+                          {errMessage ? (
                             <span
                               className="block text-[11px]"
                               style={{ color: 'var(--token-semantic-colors-feedback-danger-text)' }}
                             >
-                              {errCode ? `${errCode}: ` : ''}
-                              {errMessage || ''}
+                              {errMessage}
                             </span>
                           ) : null}
                         </td>
@@ -1298,11 +1305,11 @@ export function McpAccessClient() {
                           <Badge
                             size="sm"
                             variant={getDecisionBadgeVariant(log.decision)}
-                            label={log.decision}
+                            label={log.decision === 'allowed_by_grant' ? 'Authorized' : log.decision.replaceAll('_', ' ')}
                           />
                         </td>
                         <td className="py-2.5 pr-3">
-                          {log.outcome ? (
+                          {log.decision === 'allowed_by_grant' ? (<span>Permission check only</span>) : log.outcome ? (
                             <Badge
                               size="sm"
                               variant={getOutcomeBadgeVariant(log.outcome)}

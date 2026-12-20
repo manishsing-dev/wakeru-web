@@ -165,6 +165,13 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
       },
     ];
 
+    auditLogsState = [
+      ...auditLogsState,
+      { ...auditLogsState[0], id: 'aud_2', correlationId: 'mcp_test_corr_2', decision: 'allowed_by_grant' },
+      { ...auditLogsState[0], id: 'aud_3', correlationId: 'mcp_test_corr_2', decision: 'failed',
+        outcome: 'blocked', metadata: { ...auditLogsState[0].metadata, code: 'PLAN_LIMIT_EXCEEDED', message: 'sensitive fixture' } },
+    ] as typeof auditLogsState;
+
     await page.route('**/api/**', async (route) => {
       const url = route.request().url();
       const method = route.request().method();
@@ -348,6 +355,9 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     expect(overflowInfo.scrollWidth).toBeLessThanOrEqual(overflowInfo.innerWidth + 2);
     await page.getByRole('tab', { name: /Audit History/i }).click();
     await expect(page.getByText('mcp_test_corr_1').first()).toBeVisible();
+    await expect(page.getByText('Permission check only').first()).toBeVisible();
+    await expect(page.getByText('Plan limit reached. No changes saved.').first()).toBeVisible();
+    await expect(page.getByText('sensitive fixture')).toHaveCount(0);
     await page.getByRole('button', { name: 'Delete audit log add_stops' }).first().click();
     await page.getByRole('button', { name: 'Delete Entry' }).click();
     await expect(page.getByText('mcp_test_corr_1')).toHaveCount(0);
