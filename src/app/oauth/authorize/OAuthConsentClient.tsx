@@ -39,6 +39,10 @@ interface ActiveGrantItem {
 }
 
 const SCOPE_LABELS: Record<string, { title: string; detail: string }> = {
+  'expenses:read': {
+    title: 'Read shared expenses and balances',
+    detail: 'See shared trip spending, split amounts and your settlement balances. Preview splits without saving. Excludes private expenses and receipts.',
+  },
   'bookings:read': {
     title: 'Read saved trip bookings',
     detail: 'See planner providers, dates and costs without booking references. Linking requires write access and approval.',
@@ -152,7 +156,7 @@ export function OAuthConsentClient() {
 
   const context = contextQuery.data ?? null;
   const grants = grantsQuery.data ?? [];
-  const defaultScopes = context?.allowedScopes.filter(scope => scope !== 'connections:read' && scope !== 'limits:read' && scope !== 'status:read' && scope !== 'budget:read' && scope !== 'bookings:read') ?? [];
+  const defaultScopes = context?.allowedScopes.filter(scope => scope !== 'connections:read' && scope !== 'limits:read' && scope !== 'status:read' && scope !== 'budget:read' && scope !== 'bookings:read' && scope !== 'expenses:read') ?? [];
   const selectedScopes = selectedScopesOverride?.request === rawQuery
     ? selectedScopesOverride.scopes.filter(scope => context?.allowedScopes.includes(scope))
     : defaultScopes;
@@ -180,8 +184,8 @@ export function OAuthConsentClient() {
       return;
     }
 
-    if (decision === 'approve' && (selectedScopes.includes('budget:read') || selectedScopes.includes('bookings:read')) && !selectedScopes.includes('trips:read')) {
-      setActionError('Select trip read access or remove budget and booking access.');
+    if (decision === 'approve' && (selectedScopes.includes('budget:read') || selectedScopes.includes('bookings:read') || selectedScopes.includes('expenses:read')) && !selectedScopes.includes('trips:read')) {
+      setActionError('Select trip read access or remove budget, booking and expense access.');
       return;
     }
     setSubmitting(decision);
