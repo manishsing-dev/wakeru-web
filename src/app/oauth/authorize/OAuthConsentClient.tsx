@@ -39,6 +39,10 @@ interface ActiveGrantItem {
 }
 
 const SCOPE_LABELS: Record<string, { title: string; detail: string }> = {
+  'status:read': {
+    title: 'Check privacy preferences and sync status',
+    detail: 'See your email discoverability and spending insights choices, the latest server sync result and available tools. This cannot change your settings.',
+  },
   'limits:read': {
     title: 'Check your usage and remaining limits',
     detail: 'See trip, export and scan quotas. With trip read access, check remaining capacity on trips you own. Billing details are excluded.',
@@ -140,7 +144,7 @@ export function OAuthConsentClient() {
 
   const context = contextQuery.data ?? null;
   const grants = grantsQuery.data ?? [];
-  const defaultScopes = context?.allowedScopes.filter(scope => scope !== 'connections:read' && scope !== 'limits:read') ?? [];
+  const defaultScopes = context?.allowedScopes.filter(scope => scope !== 'connections:read' && scope !== 'limits:read' && scope !== 'status:read') ?? [];
   const selectedScopes = selectedScopesOverride?.request === rawQuery
     ? selectedScopesOverride.scopes.filter(scope => context?.allowedScopes.includes(scope))
     : defaultScopes;

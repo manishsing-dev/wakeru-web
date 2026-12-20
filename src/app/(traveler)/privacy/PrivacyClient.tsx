@@ -144,7 +144,7 @@ export function PrivacyClient() {
 
   const discoverableByEmail =
     discoverableOverride ?? prefs?.discoverableByEmail ?? true;
-  const analyticsOptIn = analyticsOverride ?? prefs?.analyticsOptIn ?? true;
+  const analyticsOptIn = analyticsOverride ?? prefs?.analyticsOptIn ?? false;
   const marketingEmails = marketingOverride ?? prefs?.marketingEmails ?? false;
   const pushEnabled = pushOverride ?? prefs?.notifications?.push ?? false;
 
