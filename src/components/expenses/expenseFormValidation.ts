@@ -26,6 +26,8 @@ export interface ExpenseValidationInput {
   equalMemberIds: string[];
   totalPercent: number;
   totalExact: number;
+  exactIsValid?: boolean;
+  exactDecimals?: number;
   totalShares: number;
 }
 
@@ -104,12 +106,12 @@ export function validateExpenseFormState(
     });
   } else if (
     input.splitMethod === 'exact' &&
-    !isExactSplitBalanced(input.parsedAmount, input.totalExact)
+    !(input.exactIsValid ?? isExactSplitBalanced(input.parsedAmount, input.totalExact))
   ) {
     blockers.push({
       step: 1,
       field: 'split',
-      message: `Adjust exact amounts to match ${input.parsedAmount.toFixed(2)} (currently ${input.totalExact.toFixed(2)}).`,
+      message: `Adjust exact amounts to match ${input.parsedAmount.toFixed(input.exactDecimals ?? 2)} (currently ${input.totalExact.toFixed(input.exactDecimals ?? 2)}).`,
     });
   } else if (input.splitMethod === 'shares' && input.totalShares <= 0) {
     blockers.push({

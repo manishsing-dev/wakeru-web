@@ -12,7 +12,8 @@ import {
 } from '@/hooks/useExpenses';
 import { useMyTrips, useTrip } from '@/hooks/useTrips';
 import { formatCurrency, getInitials } from '@/lib/formatters';
-import { splitByPercentage, splitEqual, toMajorUnits, toMinorUnits } from '@/lib/money';
+import { exactExpenseV1 } from '@/lib/exactExpenseV1';
+import { getCurrencyConfig, splitByPercentage, splitEqual, toMajorUnits, toMinorUnits } from '@/lib/money';
 import { showToast } from '@/stores/toast.store';
 import type { ExpenseCategory, IExpense } from '@/types/expense.types';
 import type { ITrip, ITripMember } from '@/types/trip.types';
@@ -26,7 +27,6 @@ import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
 import {
   buildExpenseSplitPayload,
-  isExactSplitBalanced,
   isPercentageSplitBalanced,
   validateExpenseFormState,
   type ExpenseFormBlocker,
@@ -684,7 +684,14 @@ function ExpenseFormInner({
     [activeMembers, exactByMember],
   );
   const remainingExact = parsedAmount - totalExact;
-  const exactIsValid = isExactSplitBalanced(parsedAmount, totalExact);
+  const exactDecimals = getCurrencyConfig(currency).decimals;
+  const exactIsValid = exactExpenseV1({
+    currency,
+    amountLocal: parsedAmount,
+    members: activeMembers.map(({ userId }) => ({
+      userId, amountLocal: Number(exactByMember[userId] || '0'),
+    })),
+  }, exactDecimals) !== null;
 
   const totalShares = useMemo(
     () =>
@@ -713,6 +720,8 @@ function ExpenseFormInner({
         equalMemberIds,
         totalPercent,
         totalExact,
+        exactIsValid,
+        exactDecimals,
         totalShares,
       }),
     [
@@ -725,6 +734,8 @@ function ExpenseFormInner({
       equalMemberIds,
       totalPercent,
       totalExact,
+      exactIsValid,
+      exactDecimals,
       totalShares,
     ],
   );
@@ -970,7 +981,7 @@ function ExpenseFormInner({
 
   const handleFillRemainingExact = (userId: string) => {
     const currentVal = Number.parseFloat(exactByMember[userId] || '0') || 0;
-    const nextVal = Math.max(0, Number((currentVal + remainingExact).toFixed(2)));
+    const nextVal = Math.max(0, Number((currentVal + remainingExact).toFixed(exactDecimals)));
     setExactByMember((prev) => ({ ...prev, [userId]: String(nextVal) }));
   };
 
@@ -1075,7 +1086,7 @@ function ExpenseFormInner({
       if (splitMethod === 'exact' && !exactIsValid) {
         showToast.warning(
           'Amount Mismatch',
-          `Split amounts must sum to ${parsedAmount.toFixed(2)}. (Current sum: ${totalExact.toFixed(2)})`,
+          `Use up to ${exactDecimals} decimal places and split exactly ${parsedAmount.toFixed(exactDecimals)} ${currency}.`,
         );
         return;
       }
@@ -1417,9 +1428,9 @@ function ExpenseFormInner({
                         label={`Amount (${currency})`}
                         type="number"
                         inputMode="decimal"
-                        step="0.01"
+                        step={String(10 ** -exactDecimals)}
                         min="0"
-                        placeholder="0.00"
+                        placeholder={(0).toFixed(exactDecimals)}
                         value={amountLocal}
                         onChangeText={setAmountLocal}
                         onBlur={() => setTouchedAmount(true)}
@@ -2447,7 +2458,9 @@ function ExpenseFormInner({
                           >
                             {exactIsValid
                               ? 'Balanced'
-                              : remainingExact > 0
+                              : Math.abs(remainingExact) < 0.5 / 10 ** exactDecimals
+                                ? 'Check precision'
+                                : remainingExact > 0
                                 ? `${formatCurrency(remainingExact, currency)} left`
                                 : `Over by ${formatCurrency(Math.abs(remainingExact), currency)}`}
                           </Badge>
@@ -2462,19 +2475,11 @@ function ExpenseFormInner({
                         </Button>
                       </div>
 
-                      {!percentIsValid && parsedAmount > 0 ? (
-                        <div
-                          className="rounded-xl border px-3 py-2 text-xs font-medium"
-                          style={{
-                            borderColor: 'var(--token-semantic-colors-feedback-warning-border)',
-                            backgroundColor: 'var(--token-semantic-colors-feedback-warning-background)',
-                            color: 'var(--token-semantic-colors-feedback-warning-text)',
-                          }}
-                        >
-                          {remainingPercent > 0
-                            ? `${formatCurrency((parsedAmount * remainingPercent) / 100, currency)} unallocated (${remainingPercent.toFixed(2)}% remaining). Percentages must total 100% before continuing.`
-                            : `Allocated total exceeds ${formatCurrency(parsedAmount, currency)} by ${formatCurrency((parsedAmount * Math.abs(remainingPercent)) / 100, currency)} (${Math.abs(remainingPercent).toFixed(2)}% over). Percentages must total 100%.`}
-                        </div>
+                      {!exactIsValid && parsedAmount > 0 ? (
+                        <p role="status">
+                          Enter nonnegative shares with up to {exactDecimals} decimal places
+                          that total {parsedAmount.toFixed(exactDecimals)} {currency}.
+                        </p>
                       ) : null}
 
                       {activeMembers.map((member) => (
@@ -2491,7 +2496,7 @@ function ExpenseFormInner({
                             <Typography variant="bodySm" weight="semibold" color="textPrimary" truncate>
                               {member.displayName}
                             </Typography>
-                            {remainingExact > 0.01 ? (
+                            {remainingExact >= 0.5 / 10 ** exactDecimals ? (
                               <button
                                 type="button"
                                 onClick={() => handleFillRemainingExact(member.userId)}
@@ -2505,7 +2510,7 @@ function ExpenseFormInner({
                           <div className="w-32 shrink-0">
                             <Input
                               type="number"
-                              step="0.01"
+                              step={String(10 ** -exactDecimals)}
                               min="0"
                               value={exactByMember[member.userId] ?? '0'}
                               onChangeText={(val) =>
