@@ -136,6 +136,7 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
           create_trip: 'ask_first',
           update_trip: 'ask_first',
           update_stop: 'ask_first',
+          link_booking_to_trip: 'ask_first',
           update_itinerary_activity: 'ask_first',
           invite_members: 'ask_first',
           manage_expenses: 'ask_first',
@@ -374,7 +375,7 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
 
   test('MCP-10: connections require explicit OAuth consent', async ({ context, page, baseURL }) => {
     await context.addCookies([{ name: 'wakeru_access_token', value: 'qa_demo_token', url: baseURL! }]);
-    const scopes = ['trips:read', 'connections:read', 'limits:read', 'status:read', 'budget:read'];
+    const scopes = ['trips:read', 'connections:read', 'limits:read', 'status:read', 'budget:read', 'bookings:read'];
     const decisions: string[][] = [];
     await page.route('**/api/v1/**', async route => {
       const req = route.request();
@@ -408,6 +409,9 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     const budget = page.locator('input[value="budget:read"]');
     await expect(budget).not.toBeChecked();
     await budget.check();
+    const bookings = page.locator('input[value="bookings:read"]');
+    await expect(bookings).not.toBeChecked();
+    await bookings.check();
     await page.getByRole('button', { name: 'Approve access' }).click();
     await expect(page).toHaveURL(baseURL + '/callback');
     expect(decisions).toEqual([scopes]);
@@ -417,6 +421,7 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     ['update_trip', 'title', 'Goa', 'Coastal walk'],
     ['update_stop', 'currentExchangeRate', '1', '84.25'],
     ['update_itinerary_activity', 'time', '10:00', '11:30'],
+    ['link_booking_to_trip', 'stay booking1', 'Unlinked', 'day2'],
     ['move_itinerary_activity', 'Museum', 'day1', 'day2'],
     ['reorder_stops', 'Stop order', 'Park → Pier', 'Pier → Park'],
   ]) test('MCPF-04 / MCPF-17 shows exact changes for ' + action, async ({ page, context, baseURL }) => {

@@ -5,6 +5,7 @@ export type McpPolicyOperation =
   | 'add_itinerary'
   | 'add_stop'
   | 'add_expense'
+  | 'link_booking_to_trip'
   | 'update_itinerary_activity'
   | 'update_stop'
   | 'update_trip'
