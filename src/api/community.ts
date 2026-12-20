@@ -8,6 +8,15 @@ import type {
   PublishBlueprintInput,
 } from '@/types/community.types';
 
+export interface TemplatePreview {
+  previewId: string;
+  totalBudget: number;
+  currency: string;
+  dayCount: number;
+  activityCount: number;
+  expenseCount: number;
+}
+
 export interface CommunityFeedPagination {
   page: number;
   limit: number;
@@ -49,13 +58,17 @@ export const communityApi = {
     return apiClient.get(`/community/blueprints/${encodeURIComponent(slug)}`);
   },
 
+  previewCopy: async (slug: string, payload: CloneBlueprintInput): Promise<ApiResponse<TemplatePreview>> =>
+    apiClient.post('/community/blueprints/' + encodeURIComponent(slug) + '/preview', payload),
+
   cloneBlueprint: async (
     slug: string,
     payload: CloneBlueprintInput,
   ): Promise<ApiResponse<CloneBlueprintResponse>> => {
     return apiClient.post(
       `/community/blueprints/${encodeURIComponent(slug)}/clone`,
-      payload,
+      { ...payload, idempotencyKey: undefined },
+      { idempotencyKey: payload.idempotencyKey },
     );
   },
 

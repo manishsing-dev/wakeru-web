@@ -12,7 +12,7 @@ import type {
 } from '@/types/community.types';
 
 const STORAGE_COMMUNITY_FEED_PREFIX = 'wakeru_community_feed_';
-const STORAGE_COMMUNITY_DETAIL_PREFIX = 'wakeru_community_detail_';
+
 
 function readCachedJson<T>(key: string): T | undefined {
   if (typeof window === 'undefined') return undefined;
@@ -52,7 +52,7 @@ export function useCommunityBlueprints(filters?: CommunityFeedFilters) {
     queryFn: async () => {
       try {
         const response = await communityApi.getFeed(filters);
-        const payload = response.data || { blueprints: [], pagination: {} };
+        const payload = response.data || { blueprints: [], pagination: {} as Partial<CommunityFeedPagination> };
         writeCachedJson(cacheKey, payload);
         return payload;
       } catch (err) {
@@ -80,29 +80,16 @@ export function useBlueprintDetail(slug?: string) {
   const normalizedSlug = String(slug || '')
     .trim()
     .toLowerCase();
-  const cacheKey = `${STORAGE_COMMUNITY_DETAIL_PREFIX}${normalizedSlug}`;
-  const cached = normalizedSlug
-    ? readCachedJson<CommunityBlueprint>(cacheKey)
-    : undefined;
-
+  // Private-link and removed templates must not reappear from local storage.
   return useQuery({
     queryKey: queryKeys.community.detail(normalizedSlug),
     queryFn: async () => {
-      try {
-        const response = await communityApi.getBySlug(normalizedSlug);
-        const bp = response.data?.blueprint;
-        if (bp) {
-          writeCachedJson(cacheKey, bp);
-        }
-        return bp ?? null;
-      } catch (err) {
-        if (cached) return cached;
-        throw err;
-      }
+      const response = await communityApi.getBySlug(normalizedSlug);
+      return response.data?.blueprint ?? null;
     },
     enabled: Boolean(normalizedSlug),
-    placeholderData: cached,
-    staleTime: 60 * 1000,
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 
@@ -115,7 +102,6 @@ export function usePublishTripBlueprint(tripId: string) {
     },
     onSuccess: (bp) => {
       if (bp?.slug) {
-        writeCachedJson(`${STORAGE_COMMUNITY_DETAIL_PREFIX}${bp.slug}`, bp);
         queryClient.setQueryData(queryKeys.community.detail(bp.slug), bp);
       }
       void queryClient.invalidateQueries({ queryKey: queryKeys.community.all });

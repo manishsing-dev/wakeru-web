@@ -140,6 +140,8 @@ export interface PublishBlueprintInput {
 }
 
 export interface CloneBlueprintInput {
+  idempotencyKey?: string;
+  previewId?: string;
   startDate: string;
   groupSize: number;
   tripTitle?: string;

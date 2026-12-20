@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { communityApi, type TemplatePreview } from '@/api/community';
 import { useRouter } from 'next/navigation';
 import {
   useBlueprintDetail,
@@ -33,6 +34,19 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
   const deleteMutation = useDeleteBlueprint(slug);
 
   const [cloneModalOpen, setCloneModalOpen] = useState(false);
+  const [review, setReview] = useState<TemplatePreview | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [groupSize, setGroupSize] = useState('');
+  const [currency, setCurrency] = useState('');
+  const copyAttempt = React.useRef<{ body: string; key: string } | null>(null);
+  const opened = React.useRef(false);
+  React.useEffect(() => {
+    if (blueprint && !opened.current && new URLSearchParams(window.location.search).get('use') === '1') {
+      opened.current = true;
+      setCloneTitle(blueprint.title);
+      setCloneModalOpen(true);
+    }
+  }, [blueprint]);
   const [cloneTitle, setCloneTitle] = useState('');
   const [cloneStartDate, setCloneStartDate] = useState(() =>
     new Date().toISOString().slice(0, 10),
@@ -48,7 +62,7 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
     );
   }
 
-  if (isError && !blueprint) {
+  if (isError) {
     return (
       <RetryErrorState
         title="Unable to Load Community Blueprint"
@@ -63,7 +77,7 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
       <Card variant="outlined" padding="lg">
         <EmptyState
           icon="map"
-          title="Blueprint Not Found"
+          title="Template not found"
           description="This community itinerary is unavailable or private."
           actionLabel="Community Feed"
           onAction={() => router.push('/community')}
@@ -81,23 +95,45 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
   const benchmarks = extended.budgetBenchmarks || [];
 
   const handleOpenClone = () => {
+    setReview(null);
     setCloneTitle(blueprint.title);
     setCloneModalOpen(true);
   };
 
-  const handleClone = (e: React.FormEvent) => {
+  const handleClone = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (cloneMutation.isPending) return;
+    const payload = {
+      tripTitle: cloneTitle.trim() || blueprint.title,
+      startDate: cloneStartDate,
+      groupSize: Number(groupSize || blueprint.recommendedGroupSize || 1),
+      targetCurrency: currency || blueprint.currency,
+      includeBudgetExpenses: false,
+    };
+    if (checking) return;
+    if (!review) {
+      setChecking(true);
+      try {
+        const { data } = await communityApi.previewCopy(slug, payload);
+        if (!data?.previewId || data.expenseCount !== 0) throw new Error('Check the copy details again.');
+        setReview(data);
+      } catch (error) {
+        showToast.error('Could not preview trip', error instanceof Error ? error.message : 'Please try again.');
+      } finally {
+        setChecking(false);
+      }
+      return;
+    }
+    const body = JSON.stringify([slug, payload, review.previewId]);
+    if (copyAttempt.current?.body !== body) copyAttempt.current = { body, key: crypto.randomUUID() };
     cloneMutation.mutate(
-      {
-        tripTitle: cloneTitle.trim() || blueprint.title,
-        startDate: cloneStartDate,
-        groupSize: blueprint.recommendedGroupSize || 2,
-        targetCurrency: blueprint.currency || 'INR',
-      },
+      { ...payload, previewId: review.previewId, idempotencyKey: copyAttempt.current.key },
       {
         onSuccess: (res) => {
+          setReview(null);
+          copyAttempt.current = null;
           setCloneModalOpen(false);
-          showToast.success('Trip Cloned', 'Itinerary copied into your trips!');
+          showToast.success('Trip created', 'Itinerary copied into your trips!');
           if (res?.trip?._id) {
             router.push(`/trips/${res.trip._id}`);
           } else {
@@ -106,8 +142,8 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
         },
         onError: (err: unknown) => {
           showToast.error(
-            'Clone Failed',
-            err instanceof Error ? err.message : 'Unable to clone this blueprint.',
+            'Could not create trip',
+            err instanceof Error ? err.message : 'Unable to use this template.',
           );
         },
       },
@@ -218,7 +254,7 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
             onClick={handleOpenClone}
             leftIcon={<AppIcon name="copy" size={16} />}
           >
-            Clone to My Trips
+            Use Template
           </Button>
         </div>
       </div>
@@ -381,27 +417,46 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
       <Modal
         isOpen={cloneModalOpen}
         onClose={() => setCloneModalOpen(false)}
-        title="Clone Blueprint to New Trip"
-        description="Customize your trip title and start date."
+        title="Use this template"
+        description="Create an editable trip. The original template stays unchanged."
       >
         <form onSubmit={handleClone} className="space-y-4">
+          <fieldset className="space-y-4" disabled={checking || cloneMutation.isPending} onChange={() => setReview(null)}>
           <Input
             label="Trip Title"
             value={cloneTitle}
-            onChangeText={setCloneTitle}
+            onChangeText={value => { setCloneTitle(value); setReview(null); }}
           />
           <Input
             label="Start Date"
+            required
             type="date"
             value={cloneStartDate}
-            onChangeText={setCloneStartDate}
+            onChangeText={value => { setCloneStartDate(value); setReview(null); }}
           />
-          <div className="flex justify-end gap-2">
+          <label className="block text-sm">Travelers
+            <input required type="number" min="1" max="50" className="mt-1 block min-h-11 w-full rounded-xl border bg-transparent px-3"
+              value={groupSize || String(blueprint.recommendedGroupSize || 1)} onChange={e => setGroupSize(e.target.value)} />
+          </label>
+          <label className="block text-sm">Base currency
+            <select required value={currency || blueprint.currency} onChange={e => setCurrency(e.target.value)}
+              className="mt-1 block min-h-11 w-full rounded-xl border bg-transparent px-3">
+              {Array.from(new Set([blueprint.currency, 'INR', 'USD', 'EUR', 'GBP', 'JPY', 'KWD'])).filter(Boolean).map(code =>
+                <option key={code} value={code}>{code}</option>)}
+            </select>
+          </label>
+          </fieldset>
+          {review && <div role="status" className="rounded-xl border p-3 text-sm">
+            <p>{review.dayCount} itinerary days · {review.activityCount} activities</p>
+            <p>{review.totalBudget > 0 ? 'Estimated total · ' + review.currency + ' ' + formatCurrency(review.totalBudget, review.currency) : 'Budget not provided'}</p>
+            <p>Plan limits checked. No expenses, reservations or invitations will be created.</p>
+          </div>}
+          <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setCloneModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" isLoading={cloneMutation.isPending}>
-              Create My Trip
+            <Button type="submit" variant="primary" isLoading={checking || cloneMutation.isPending}>
+              {review ? 'Create My Trip' : 'Review copy'}
             </Button>
           </div>
         </form>

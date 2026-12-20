@@ -22,7 +22,7 @@ export default defineConfig({
       },
     },
   ],
-  testMatch: 'mcp-permissions-wak-perm-001.spec.ts',
+  testMatch: ['mcp-permissions-wak-perm-001.spec.ts', 'community-templates.spec.ts'],
   outputDir: './test-results/mcp-qa',
   use: { ...appearance.use, baseURL, screenshot: 'only-on-failure' },
 });

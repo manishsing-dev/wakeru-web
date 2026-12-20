@@ -4,7 +4,7 @@ import { buildPageMetadata } from '@/lib/seo';
 import { CommunityPlansClient } from './CommunityPlansClient';
 
 export const metadata: Metadata = buildPageMetadata({
-  title: 'Wanderlust Community Blueprints & Group Itineraries',
+  title: 'Explore trip templates',
   description:
     'Explore curated wanderlust trip itineraries, hotel stay recommendations, daily stops, and shared budget blueprints created by Wakeru travelers.',
   path: '/community',
