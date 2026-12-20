@@ -27,6 +27,7 @@ export interface DashboardMonthlyTrendItem {
 }
 
 export interface DashboardCategoryItem {
+  currency?: string;
   category: string;
   totalAmount?: number;
   percentage: number;
@@ -47,6 +48,9 @@ export interface DashboardPendingAction {
 }
 
 export interface DashboardQuickStats {
+  spentByCurrency?: Array<{ currency: string; total: number }>;
+  totalSpentBase?: number;
+  baseCurrency?: string;
   totalTrips?: number;
   totalExpenses?: number;
   totalSpent?: number;
@@ -114,6 +118,10 @@ export interface DashboardData {
 }
 
 export interface DashboardQueryParams {
+  startDate?: string;
+  endDate?: string;
+  tripId?: string;
+  currency?: string;
   sections?: string;
   refresh?: '1' | 'true' | boolean;
   tripStatus?: string;

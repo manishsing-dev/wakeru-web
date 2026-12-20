@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { dashboardApi, type DashboardQueryParams } from '@/api/dashboard';
 import { useAuth } from '@/features/auth/AuthContext';
 import { queryKeys } from './queryKeys';
@@ -15,7 +15,6 @@ export function useDashboard(filters?: DashboardQueryParams) {
     },
     staleTime: 30_000,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
   });
 }
 
@@ -31,7 +30,6 @@ export function useDashboardSummary(filters?: DashboardQueryParams) {
     },
     staleTime: 30_000,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
   });
 }
 
@@ -47,7 +45,6 @@ export function useDashboardBalances(filters?: DashboardQueryParams) {
     },
     staleTime: 25_000,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
   });
 }
 
@@ -63,7 +60,6 @@ export function useDashboardTrips(filters?: DashboardQueryParams) {
     },
     staleTime: 30_000,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
   });
 }
 
@@ -79,7 +75,6 @@ export function useDashboardAnalytics(filters?: DashboardQueryParams) {
     },
     staleTime: 60_000,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
   });
 }
 
@@ -95,6 +90,5 @@ export function useDashboardActions(filters?: DashboardQueryParams) {
     },
     staleTime: 25_000,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
   });
 }
