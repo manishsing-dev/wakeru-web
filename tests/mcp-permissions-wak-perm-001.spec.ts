@@ -136,6 +136,7 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
           create_trip: 'ask_first',
           update_trip: 'ask_first',
           update_stop: 'ask_first',
+          update_itinerary_activity: 'ask_first',
           invite_members: 'ask_first',
           manage_expenses: 'ask_first',
           delete_trip: 'ask_first',
