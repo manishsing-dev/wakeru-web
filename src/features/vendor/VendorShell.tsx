@@ -80,8 +80,15 @@ export function VendorShell({ children }: { children: React.ReactNode }) {
       .map((p: string) => p[0]?.toUpperCase() || '')
       .join('') || 'VP';
 
+  const isOnboardingRoute = pathname === '/vendor/onboarding';
+
   return (
-    <RoleGuard allowedRoles={['VENDOR', 'ADMIN']} portalName="Vendor Partner Portal">
+    <RoleGuard
+      allowedRoles={
+        isOnboardingRoute ? ['TRAVELER', 'VENDOR', 'ADMIN'] : ['VENDOR', 'ADMIN']
+      }
+      portalName="Vendor Partner Portal"
+    >
       <div
         data-shell="business"
         data-density="compact"

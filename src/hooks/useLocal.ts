@@ -2348,13 +2348,14 @@ export function useCheckoutBooking() {
   });
 }
 
-export function useVendorOrganization() {
+export function useVendorOrganization(enabled = true) {
   return useQuery({
     queryKey: queryKeys.local.vendorOrganization,
     queryFn: async () => {
       const res = await localVendorApi.getOrganization();
       return res?.data || null;
     },
+    enabled,
     staleTime: 60 * 1000,
   });
 }

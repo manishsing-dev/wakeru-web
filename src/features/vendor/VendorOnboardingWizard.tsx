@@ -104,7 +104,7 @@ export function VendorOnboardingWizard() {
     isError: orgError,
     isLoading: orgLoading,
     refetch: refetchOrg,
-  } = useVendorOrganization();
+  } = useVendorOrganization(hasVendor);
   const { data: bizPage } = useVendorBusinessesSummary(
     { page: 1, limit: 20 },
     hasVendor,

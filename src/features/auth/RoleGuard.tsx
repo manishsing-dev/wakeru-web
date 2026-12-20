@@ -182,6 +182,13 @@ export function RoleGuard({
                   <Button
                     variant="primary"
                     className="w-full"
+                    onClick={() => router.push('/vendor/onboarding')}
+                  >
+                    Start Guided Registration
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="w-full"
                     isLoading={switching}
                     onClick={async () => {
                       setSwitching(true);
