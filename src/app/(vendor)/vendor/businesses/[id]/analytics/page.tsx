@@ -2,7 +2,7 @@
 
 import React, { use, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useVendorAnalytics } from '@/hooks/useLocal';
+import { useVendorAnalytics, useVendorBusinessDetail } from '@/hooks/useLocal';
 import { formatCurrency, minorToMajor } from '@/lib/formatters';
 import { getCurrencyConfig } from '@/lib/money';
 import { useRegionStore } from '@/stores/region.store';
@@ -69,6 +69,7 @@ export default function BusinessAnalyticsPage({
     refetch,
     error,
   } = useVendorAnalytics(id, timeframe);
+  const { data: businessDetail } = useVendorBusinessDetail(id, Boolean(id), 'summary');
   const data = (rawData || {}) as AnalyticsPayload;
   const errorMsg =
     error instanceof Error ? error.message : error ? 'Unable to load analytics metrics.' : null;
@@ -103,9 +104,28 @@ export default function BusinessAnalyticsPage({
   const handleExportCsv = () => {
     if (!canExport) return;
     const { decimals } = getCurrencyConfig(currency);
+    const now = new Date();
+    const rangeDays =
+      timeframe === '7d' ? 7 : timeframe === '30d' ? 30 : timeframe === '90d' ? 90 : 365;
+    const endDate = now.toISOString().slice(0, 10);
+    const startDate = new Date(now.getTime() - (rangeDays - 1) * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const listingName = (businessDetail?.businessName || id).trim();
+    const safeSlug = listingName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || id;
     const rows = [
       ['Metric', 'Value'],
+      ['Listing Name', listingName],
+      ['Listing ID', id],
       ['Timeframe', timeframe],
+      ['Period Start', startDate],
+      ['Period End', endDate],
+      ['Reporting Time Zone', 'UTC'],
+      ['Generated At', now.toISOString()],
       ['Views', String(views)],
       ['Unique Visitors', String(visitors)],
       ['Inquiries & Leads', String(inquiries)],
@@ -120,7 +140,7 @@ export default function BusinessAnalyticsPage({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `wakeru-analytics-${id}-${timeframe}.csv`;
+    a.download = `wakeru-analytics-${safeSlug}-${timeframe}-${endDate}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
