@@ -125,6 +125,7 @@ export const localVendorApi = {
     search?: string;
     status?: string;
     verified?: boolean;
+    sort?: 'recent' | 'name' | 'location';
     signal?: AbortSignal;
   }) => {
     const res = await apiClient.get<{
@@ -139,6 +140,7 @@ export const localVendorApi = {
         ...(params?.search ? { search: params.search } : {}),
         ...(params?.status && params.status !== 'ALL' ? { status: params.status } : {}),
         ...(params?.verified !== undefined ? { verified: String(params.verified) } : {}),
+        ...(params?.sort ? { sort: params.sort } : {}),
       },
       ...(params?.signal ? { signal: params.signal } : {}),
     });

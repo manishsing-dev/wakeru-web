@@ -102,6 +102,12 @@ export default function VendorDashboardPage() {
       limit: 20,
       search: debouncedSearch || undefined,
       verified: filter === 'VERIFIED' ? true : filter === 'PENDING' ? false : undefined,
+      sort:
+        businessSort === 'NAME'
+          ? 'name'
+          : businessSort === 'LOCATION'
+            ? 'location'
+            : 'recent',
     },
     hasVendor,
   );
@@ -118,14 +124,7 @@ export default function VendorDashboardPage() {
   const updateStatus = useUpdateBookingRequestStatus();
 
   const businesses = useMemo(() => bizPage?.items ?? [], [bizPage?.items]);
-  const sortedBusinesses = useMemo(() => {
-    if (businessSort === 'RECENT') return businesses;
-    return [...businesses].sort((a, b) => {
-      const left = businessSort === 'NAME' ? a.businessName : a.city || '';
-      const right = businessSort === 'NAME' ? b.businessName : b.city || '';
-      return left.localeCompare(right);
-    });
-  }, [businessSort, businesses]);
+  const sortedBusinesses = businesses;
   const primaryIncompleteBusiness = useMemo(
     () =>
       businesses.find(
@@ -697,7 +696,10 @@ export default function VendorDashboardPage() {
               <select
                 aria-label="Sort listings"
                 value={businessSort}
-                onChange={(event) => setBusinessSort(event.target.value as BizSort)}
+                onChange={(event) => {
+                  setBusinessSort(event.target.value as BizSort);
+                  setPage(1);
+                }}
               >
                 <option value="RECENT">Default order</option>
                 <option value="NAME">Name A–Z</option>

@@ -961,6 +961,7 @@ export function useVendorBusinessesSummary(
     search?: string;
     status?: string;
     verified?: boolean;
+    sort?: 'recent' | 'name' | 'location';
   },
   enabled = true,
 ) {
