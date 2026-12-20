@@ -370,3 +370,70 @@ for (const review of [false, true]) {
     expect(posts).toHaveLength(1);
   });
 }
+
+for (const method of ['equal', 'percentage', 'exact', 'shares', 'personal'] as const) {
+  test('IMP-01 edit preserves ' + method + ' split and existing notes', async ({context,page}) => {
+    let creates = 0;
+    const updates: Record<string, unknown>[] = [];
+    await setupExpensePageMocks(context, page, () => { creates++; });
+    const expense = {
+      _id: 'exp_existing', tripId: TEST_TRIP._id, stopId: 'stop_1', title: 'Taxi', category: 'transport',
+      amountLocal: 900, paidBy: 'usr_manish', date: '2026-12-15T12:00:00.000Z',
+      notes: 'Keep this note', tags: ['airport'], splitMethod: method,
+      splits: [
+        {userId: 'usr_manish', amountLocal:450, percentage:50, shares:1},
+        {userId: 'usr_friend', amountLocal:450, percentage:50, shares:1},
+      ],
+    };
+    await page.route('**/api/v1/expenses/exp_existing', route => {
+      if (route.request().method() === 'PATCH') updates.push(route.request().postDataJSON());
+      return route.fulfill({json:{success:true,data:{expense}}});
+    });
+    await page.goto('/trips/trip_pg_links/expenses/edit?expenseId=exp_existing');
+    const title = page.locator('input[name="title"]');
+    await expect(title).toHaveValue('Taxi');
+    const consent = page.getByRole('button', {name:'Accept all'});
+    if (await consent.isVisible()) await consent.click();
+    await title.fill('Taxi home');
+    await page.getByRole('button', {name:'Save Changes'}).click();
+    await expect.poll(() => updates.length, {timeout:15000}).toBe(1);
+    expect(creates).toBe(0);
+    expect(updates[0]).toMatchObject({
+      title:'Taxi home', amountLocal:900, notes:'Keep this note', tags:['airport'], split:{method},
+    });
+  });
+}
+
+for (const label of ['Equal', 'Exact', 'Shares', 'Personal']) {
+  test('IMP-01 create ' + label + ' posts the reviewed split once', async ({context,page}) => {
+    const posts: Record<string, unknown>[] = [];
+    await setupExpensePageMocks(context, page, payload => posts.push(payload));
+    await page.goto('/trips/trip_pg_links/expenses/add?title=Taxi&amount=900&stopId=stop_1');
+    await expect(page.locator('input[name="title"]')).toHaveValue('Taxi');
+    const consent = page.getByRole('button', {name:'Accept all'});
+    if (await consent.isVisible()) await consent.click();
+    await page.getByRole('button', {name:'Customize Split'}).click();
+    await page.getByRole('button', {name:label, exact:true}).click();
+    if (label === 'Exact') await page.getByRole('button', {name:'Split evenly'}).click();
+    await page.getByRole('button', {name:'Continue to Review'}).click();
+    await expect(page.getByText('Split summary')).toBeVisible();
+    expect(posts).toHaveLength(0);
+    await page.getByRole('button', {name:'Save Expense'}).click();
+    await expect.poll(() => posts.length, {timeout:15000}).toBe(1);
+    expect(posts[0]).toMatchObject({title:'Taxi', amountLocal:900, split:{method:label.toLowerCase()}});
+  });
+}
+
+test('IMP-01 receipt navigation retains the selected trip without saving a draft', async ({context,page}) => {
+  let creates = 0;
+  await setupExpensePageMocks(context,page,() => { creates++; });
+  await page.goto('/trips/trip_pg_links/expenses/add');
+  const scan = page.getByRole('button',{name:'Scan Receipt'});
+  await expect(scan).toBeVisible();
+  const consent = page.getByRole('button', {name:'Accept all'});
+  if (await consent.isVisible()) await consent.click();
+  await scan.click();
+  await expect(page).toHaveURL(/receipts\/upload\?tripId=trip_pg_links/);
+  await expect(page.getByRole('button',{name:'Upload & Extract Receipt'})).toBeDisabled();
+  expect(creates).toBe(0);
+});

@@ -135,7 +135,7 @@ export function buildExpenseSplitPayload(params: {
   percentageByMember: Record<string, string>;
   exactByMember: Record<string, string>;
   sharesByMember: Record<string, string>;
-}): Record<string, unknown> {
+}) {
   const {
     splitMethod,
     equalMemberIds,
