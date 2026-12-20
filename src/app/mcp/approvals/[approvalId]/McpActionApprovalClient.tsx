@@ -26,6 +26,7 @@ interface ApprovalRecord {
 }
 
 const ACTION_TITLES: Record<string, string> = {
+  update_trip: 'Review trip edits',
   create_trip: 'Approve Trip Creation',
   add_stop: 'Approve Adding Destination Stop',
   add_itinerary_activity: 'Approve Adding Itinerary Activity',
@@ -229,6 +230,18 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
               </p>
             </div>
 
+            {record.action === 'update_trip' && Array.isArray(preview.changes) && (
+              <section className="space-y-3 rounded-xl border p-4 text-sm [overflow-wrap:anywhere]">
+                <h3 className="font-semibold">Trip {String(preview.tripId)} · Version {String(preview.expectedVersion)}</h3>
+                {preview.changes.map(change => (
+                  <div key={String(change.field)} className="whitespace-pre-wrap">
+                    <strong className="capitalize">{String(change.field)}</strong>
+                    <p>Before · {String(change.before || '(empty)')}</p>
+                    <p>After · {String(change.after || '(empty)')}</p>
+                  </div>
+                ))}
+              </section>
+            )}
             {previewTrip ? (
               <div className="space-y-2">
                 <Typography variant="caption" weight="bold" color="textPrimary">

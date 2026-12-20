@@ -134,6 +134,7 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
           add_stop: 'ask_first',
           add_expense: 'ask_first',
           create_trip: 'ask_first',
+          update_trip: 'ask_first',
           invite_members: 'ask_first',
           manage_expenses: 'ask_first',
           delete_trip: 'ask_first',
@@ -408,6 +409,23 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     await page.getByRole('button', { name: 'Approve access' }).click();
     await expect(page).toHaveURL(baseURL + '/callback');
     expect(decisions).toEqual([scopes]);
+  });
+
+  test('MCPF-04 renders both values and version before approving a trip edit', async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: 'wakeru_access_token', value: 'qa_demo_token', url: baseURL! }]);
+    await page.route('**/api/v1/**', async route => {
+      const path = new URL(route.request().url()).pathname;
+      const data = path.endsWith('/auth/me') ? { user: TEST_USER } : path.endsWith('/approvals/apr_edit') ? {
+        id: 'apr_edit', action: 'update_trip', targetTripId: 'trip_goa', clientName: 'Fixture',
+        status: 'pending', expired: false, expiresAt: new Date(Date.now() + 600000).toISOString(),
+        preview: { tripId: 'trip_goa', expectedVersion: 5, changes: [{ field: 'title', before: 'Goa', after: 'Coastal walk' }] },
+      } : {};
+      await route.fulfill({ json: { success: true, data } });
+    });
+    await page.goto('/mcp/approvals/apr_edit');
+    await expect(page.getByText('Trip trip_goa · Version 5')).toBeVisible();
+    await expect(page.getByText('Before · Goa')).toBeVisible();
+    await expect(page.getByText('After · Coastal walk')).toBeVisible();
   });
 
   for (const decision of ['approve', 'deny'] as const) {
