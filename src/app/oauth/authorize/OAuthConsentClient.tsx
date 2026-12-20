@@ -39,6 +39,10 @@ interface ActiveGrantItem {
 }
 
 const SCOPE_LABELS: Record<string, { title: string; detail: string }> = {
+  'budget:read': {
+    title: 'Check shared trip budgets',
+    detail: 'See budget, spending and remaining totals for authorized trips. Requires trip read access. Private expenses are excluded.',
+  },
   'status:read': {
     title: 'Check privacy preferences and sync status',
     detail: 'See your email discoverability and spending insights choices, the latest server sync result and available tools. This cannot change your settings.',
@@ -144,7 +148,7 @@ export function OAuthConsentClient() {
 
   const context = contextQuery.data ?? null;
   const grants = grantsQuery.data ?? [];
-  const defaultScopes = context?.allowedScopes.filter(scope => scope !== 'connections:read' && scope !== 'limits:read' && scope !== 'status:read') ?? [];
+  const defaultScopes = context?.allowedScopes.filter(scope => scope !== 'connections:read' && scope !== 'limits:read' && scope !== 'status:read' && scope !== 'budget:read') ?? [];
   const selectedScopes = selectedScopesOverride?.request === rawQuery
     ? selectedScopesOverride.scopes.filter(scope => context?.allowedScopes.includes(scope))
     : defaultScopes;
@@ -172,6 +176,10 @@ export function OAuthConsentClient() {
       return;
     }
 
+    if (decision === 'approve' && selectedScopes.includes('budget:read') && !selectedScopes.includes('trips:read')) {
+      setActionError('Select trip read access or remove shared trip budgets.');
+      return;
+    }
     setSubmitting(decision);
     setActionError(null);
     try {
