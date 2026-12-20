@@ -7,7 +7,6 @@ import { vendorApi } from '@/api/vendor';
 import {
   useReorderVendorMedia,
   useSetMediaCover,
-  useUpdateMediaOrder,
   useUploadBusinessMediaFile,
 } from '@/hooks/useLocal';
 import { normalizeApiError } from '@/lib/error';
@@ -49,7 +48,6 @@ export default function BusinessMediaPage() {
   const [isCover, setIsCover] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const updateMediaOrderMutation = useUpdateMediaOrder();
   const setMediaCoverMutation = useSetMediaCover();
   const reorderMediaMutation = useReorderVendorMedia();
   const uploadMediaFileMutation = useUploadBusinessMediaFile();
@@ -173,21 +171,18 @@ export default function BusinessMediaPage() {
   };
 
   const handleMoveMedia = async (index: number, direction: -1 | 1) => {
+    if (reorderMediaMutation.isPending) return;
     const targetIdx = index + direction;
     if (targetIdx < 0 || targetIdx >= media.length) return;
     const reordered = [...media];
     const [moved] = reordered.splice(index, 1);
     reordered.splice(targetIdx, 0, moved);
     setMedia(reordered);
+    setError(null);
 
     const updates = reordered.map((m, idx) => ({ id: m.id, sortOrder: idx }));
     try {
       await reorderMediaMutation.mutateAsync({ businessId: id, updates });
-      await updateMediaOrderMutation.mutateAsync({
-        mediaId: moved.id,
-        order: targetIdx,
-        businessId: id,
-      });
     } catch (err: unknown) {
       console.error(err);
       setError(extractErrMessage(err, 'Failed to reorder media.'));
@@ -414,6 +409,7 @@ export default function BusinessMediaPage() {
                             <Button
                               size="sm"
                               variant="secondary"
+                              disabled={reorderMediaMutation.isPending}
                               loading={setMediaCoverMutation.isPending}
                               onClick={() => handleSetCover(item.id)}
                               className="text-xs px-2 py-1"
@@ -424,6 +420,7 @@ export default function BusinessMediaPage() {
                           <Button
                             size="sm"
                             variant="destructive"
+                            disabled={reorderMediaMutation.isPending}
                             onClick={() => handleDeleteMedia(item.id)}
                             className="text-xs px-2 py-1"
                           >
