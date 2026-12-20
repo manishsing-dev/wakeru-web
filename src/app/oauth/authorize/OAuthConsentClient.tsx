@@ -39,6 +39,10 @@ interface ActiveGrantItem {
 }
 
 const SCOPE_LABELS: Record<string, { title: string; detail: string }> = {
+  'connections:read': {
+    title: 'See your connected apps',
+    detail: 'See the names of apps connected to your Wakeru account and the permissions you granted each one.',
+  },
   'trips:read': {
     title: 'Read trips, stops & itineraries',
     detail:
@@ -66,7 +70,7 @@ export function OAuthConsentClient() {
 
   const { user, isAuthenticated, isInitialized } = useAuth();
 
-  const [selectedScopesOverride, setSelectedScopesOverride] = useState<string[] | null>(
+  const [selectedScopesOverride, setSelectedScopesOverride] = useState<{ request: string; scopes: string[] } | null>(
     null,
   );
   const [actionError, setActionError] = useState<string | null>(null);
@@ -132,7 +136,10 @@ export function OAuthConsentClient() {
 
   const context = contextQuery.data ?? null;
   const grants = grantsQuery.data ?? [];
-  const selectedScopes = selectedScopesOverride ?? context?.allowedScopes ?? [];
+  const defaultScopes = context?.allowedScopes.filter(scope => scope !== 'connections:read') ?? [];
+  const selectedScopes = selectedScopesOverride?.request === rawQuery
+    ? selectedScopesOverride.scopes.filter(scope => context?.allowedScopes.includes(scope))
+    : defaultScopes;
   const loading = grantsQuery.isLoading || (hasAuthorizeRequest && contextQuery.isLoading);
   const queryError =
     contextQuery.error instanceof Error
@@ -143,10 +150,11 @@ export function OAuthConsentClient() {
   const errorMsg = actionError || queryError;
 
   const handleToggleScope = (scope: string) => {
-    const base = selectedScopesOverride ?? context?.allowedScopes ?? [];
-    setSelectedScopesOverride(
-      base.includes(scope) ? base.filter((s) => s !== scope) : [...base, scope],
-    );
+    const base = selectedScopes;
+    setSelectedScopesOverride({
+      request: rawQuery,
+      scopes: base.includes(scope) ? base.filter((s) => s !== scope) : [...base, scope],
+    });
   };
 
   const handleDecision = async (decision: 'approve' | 'deny') => {

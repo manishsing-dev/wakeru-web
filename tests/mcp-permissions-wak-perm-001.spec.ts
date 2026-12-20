@@ -359,11 +359,46 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     await expect.poll(() => revokeCalled).toBe(true);
   });
 
-  test('MCP-03: approval screen displays all material fields including FX, budget, dates, location, notes & activities', async ({
+  test('MCP-10: connections require explicit OAuth consent', async ({ context, page, baseURL }) => {
+    await context.addCookies([{ name: 'wakeru_access_token', value: 'qa_demo_token', url: baseURL! }]);
+    const scopes = ['trips:read', 'connections:read'];
+    const decisions: string[][] = [];
+    await page.route('**/api/v1/**', async route => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      let data: unknown = {};
+      if (path.endsWith('/auth/me')) data = { user: TEST_USER };
+      if (path.endsWith('/oauth/grants')) data = { grants: [] };
+      if (path.endsWith('/oauth/context')) data = {
+        clientName: 'Fixture planner', clientId: 'fixture', redirectUri: baseURL + '/callback',
+        resource: baseURL + '/mcp', allowedScopes: scopes, requestedScopes: scopes,
+        writesEnabled: true, invitesEnabled: true,
+      };
+      if (path.endsWith('/oauth/decision')) {
+        expect(req.method()).toBe('POST');
+        decisions.push(req.postDataJSON().approvedScopes);
+        data = { redirectUrl: baseURL + '/callback' };
+      }
+      await route.fulfill({ json: { success: true, data } });
+    });
+    await page.route('**/callback', route => route.fulfill({ body: 'Fixture complete' }));
+    await page.goto('/oauth/authorize?client_id=fixture&code_challenge=fixture&scope=trips:read%20connections:read');
+    const permission = page.locator('input[value="connections:read"]');
+    await expect(permission).not.toBeChecked();
+    await permission.check();
+    await page.getByRole('button', { name: 'Approve access' }).click();
+    await expect(page).toHaveURL(baseURL + '/callback');
+    expect(decisions).toEqual([scopes]);
+  });
+
+  for (const decision of ['approve', 'deny'] as const) {
+  test(`MCP-03 / MCP-10: exact preview, ${decision}, and terminal state after reload`, async ({
     context,
     page,
     baseURL,
   }) => {
+    const decisions: string[] = [];
+    const terminal = decision === 'approve' ? 'approved' : 'denied';
     await context.addCookies([
       {
         name: 'wakeru_access_token',
@@ -413,7 +448,7 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
             targetTripId: null,
             clientId: 'cli_claude_1',
             clientName: 'Claude Desktop',
-            status: 'pending',
+            status: decisions.length ? terminal : 'pending',
             expired: false,
             expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
             preview: {
@@ -459,9 +494,12 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
         });
       }
       if (pathname.endsWith('/mcp/approvals/apr_mcp03_test/decision')) {
+        expect(req.method()).toBe('POST');
+        expect(req.postDataJSON()).toEqual({ decision });
+        decisions.push(req.postDataJSON().decision);
         return fulfillJson(200, {
           success: true,
-          data: { id: 'apr_mcp03_test', status: 'approved' },
+          data: { id: 'apr_mcp03_test', status: terminal },
         });
       }
       return fulfillJson(200, { success: true, data: {} });
@@ -476,6 +514,20 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     await expect(page.getByText('Notes: Check rice terrace timings')).toBeVisible();
     await expect(page.getByText('Tegallalang Sunrise Walk').first()).toBeVisible();
     await expect(page.getByText('Notes: Bring cash for entry')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Approve action' })).toBeVisible();
+    const approve = page.getByRole('button', { name: 'Approve action' });
+    const deny = page.getByRole('button', { name: 'Deny', exact: true });
+    await expect(approve).toBeVisible();
+    await expect(deny).toBeVisible();
+    expect(decisions).toEqual([]);
+    await (decision === 'approve' ? approve : deny).click();
+    await expect.poll(() => decisions).toEqual([decision]);
+    await expect(approve).toHaveCount(0);
+    await expect(deny).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText('Bali Audit Trip').first()).toBeVisible();
+    await expect(approve).toHaveCount(0);
+    await expect(deny).toHaveCount(0);
+    expect(decisions).toEqual([decision]);
   });
+  }
 });
