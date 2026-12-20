@@ -413,21 +413,28 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     expect(decisions).toEqual([scopes]);
   });
 
-  test('MCPF-04 renders both values and version before approving a trip edit', async ({ page, context, baseURL }) => {
+  for (const [action, field, before, after] of [
+    ['update_trip', 'title', 'Goa', 'Coastal walk'],
+    ['update_stop', 'currentExchangeRate', '1', '84.25'],
+    ['update_itinerary_activity', 'time', '10:00', '11:30'],
+    ['move_itinerary_activity', 'Museum', 'day1', 'day2'],
+    ['reorder_stops', 'Stop order', 'Park → Pier', 'Pier → Park'],
+  ]) test('MCPF-04 / MCPF-17 shows exact changes for ' + action, async ({ page, context, baseURL }) => {
     await context.addCookies([{ name: 'wakeru_access_token', value: 'qa_demo_token', url: baseURL! }]);
     await page.route('**/api/v1/**', async route => {
       const path = new URL(route.request().url()).pathname;
       const data = path.endsWith('/auth/me') ? { user: TEST_USER } : path.endsWith('/approvals/apr_edit') ? {
-        id: 'apr_edit', action: 'update_trip', targetTripId: 'trip_goa', clientName: 'Fixture',
+        id: 'apr_edit', action, targetTripId: 'trip_goa', clientName: 'Fixture',
         status: 'pending', expired: false, expiresAt: new Date(Date.now() + 600000).toISOString(),
-        preview: { tripId: 'trip_goa', expectedVersion: 5, changes: [{ field: 'title', before: 'Goa', after: 'Coastal walk' }] },
+        preview: { tripId: 'trip_goa', expectedVersion: 5, stopId: 'stop1', baseCurrency: 'INR',
+          dayId: 'day1', activityId: 'activity1', changes: [{ field, before, after }] },
       } : {};
       await route.fulfill({ json: { success: true, data } });
     });
     await page.goto('/mcp/approvals/apr_edit');
     await expect(page.getByText('Trip trip_goa · Version 5')).toBeVisible();
-    await expect(page.getByText('Before · Goa')).toBeVisible();
-    await expect(page.getByText('After · Coastal walk')).toBeVisible();
+    await expect(page.getByText('Before · ' + before)).toBeVisible();
+    await expect(page.getByText('After · ' + after)).toBeVisible();
   });
 
   for (const decision of ['approve', 'deny'] as const) {
