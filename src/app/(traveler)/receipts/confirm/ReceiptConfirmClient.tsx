@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import apiClient from '@/api/client';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useCreateExpense } from '@/hooks/useExpenses';
@@ -181,12 +182,25 @@ export function ReceiptConfirmClient({
     }));
   }, [customLineItems, ocrData, staged, members]);
 
-  const rawImageUrl =
-    receiptRecord?.image?.originalUrl || receiptRecord?.image?.thumbnailUrl || '';
-  const previewUrl =
-    (rawImageUrl.startsWith('http') ? rawImageUrl : '') ||
-    staged?.previewDataUrl ||
-    '';
+  const [image, setImage] = useState<{ id: string; url: string }>();
+  const imageId = receiptRecord?.receiptId;
+  useEffect(() => {
+    if (!imageId) return;
+    let disposed = false;
+    let url: string | undefined;
+    void apiClient.get<Blob>('/receipts/' + encodeURIComponent(imageId) + '/image', { responseType: 'blob' })
+      .then(blob => {
+        if (disposed || blob.type !== 'image/jpeg') return;
+        url = URL.createObjectURL(blob);
+        setImage({ id: imageId, url });
+      })
+      .catch(() => { if (!disposed) setImage(undefined); });
+    return () => {
+      disposed = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [imageId]);
+  const previewUrl = (image && image.id === imageId ? image.url : staged?.previewDataUrl) || '';
   const currency = activeTrip?.baseCurrency || 'INR';
 
   if (receiptId && receiptLoading && !receiptRecord && !staged) {
