@@ -146,6 +146,8 @@ export interface CloneBlueprintInput {
   groupSize: number;
   tripTitle?: string;
   includeBudgetExpenses?: boolean;
+  includeItinerary?: boolean;
+  includeBudgetBenchmarks?: boolean;
   targetCurrency?: string;
 }
 

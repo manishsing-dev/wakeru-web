@@ -38,6 +38,12 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
   const [checking, setChecking] = useState(false);
   const [groupSize, setGroupSize] = useState('');
   const [currency, setCurrency] = useState('');
+  const [includeItinerary, setIncludeItinerary] = useState(true);
+  const [includeBudgetBenchmarks, setIncludeBudgetBenchmarks] = useState(true);
+  const [cloneTitle, setCloneTitle] = useState('');
+  const [cloneStartDate, setCloneStartDate] = useState(() =>
+    new Date().toISOString().slice(0, 10),
+  );
   const copyAttempt = React.useRef<{ body: string; key: string } | null>(null);
   const opened = React.useRef(false);
   React.useEffect(() => {
@@ -47,10 +53,6 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
       setCloneModalOpen(true);
     }
   }, [blueprint]);
-  const [cloneTitle, setCloneTitle] = useState('');
-  const [cloneStartDate, setCloneStartDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
 
   if (isLoading && !blueprint) {
     return (
@@ -109,6 +111,8 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
       groupSize: Number(groupSize || blueprint.recommendedGroupSize || 1),
       targetCurrency: currency || blueprint.currency,
       includeBudgetExpenses: false,
+      includeItinerary,
+      includeBudgetBenchmarks,
     };
     if (checking) return;
     if (!review) {
@@ -445,6 +449,25 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
                 <option key={code} value={code}>{code}</option>)}
             </select>
           </label>
+          <div className="space-y-2 rounded-xl border p-3 text-sm" style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}>
+            <p className="font-medium">Sections to copy</p>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={includeItinerary}
+                onChange={e => { setIncludeItinerary(e.target.checked); setReview(null); }}
+              />
+              <span>Day-by-day itinerary and planned stops</span>
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={includeBudgetBenchmarks}
+                onChange={e => { setIncludeBudgetBenchmarks(e.target.checked); setReview(null); }}
+              />
+              <span>Estimated category budgets (no expenses created)</span>
+            </label>
+          </div>
           </fieldset>
           {review && <div role="status" className="rounded-xl border p-3 text-sm">
             <p>{review.dayCount} itinerary days · {review.activityCount} activities</p>

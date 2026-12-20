@@ -22,13 +22,22 @@ import { Input } from '@/design-system/components/Input';
 import { ScrollableTabs, SegmentedTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
 
-type FeedFilterKey = 'all' | 'weekend' | 'mid_trip' | 'budget' | 'partners';
+type FeedFilterKey =
+  | 'all'
+  | 'weekend'
+  | 'mid_trip'
+  | 'budget'
+  | 'standard'
+  | 'luxury'
+  | 'partners';
 
 const FEED_FILTERS: Array<{ key: FeedFilterKey; label: string }> = [
   { key: 'all', label: 'All templates' },
   { key: 'weekend', label: 'Weekend 2-3D' },
   { key: 'mid_trip', label: '4-5 Days' },
   { key: 'budget', label: 'Budget' },
+  { key: 'standard', label: 'Standard' },
+  { key: 'luxury', label: 'Luxury' },
   { key: 'partners', label: 'With partners' },
 ];
 
@@ -147,14 +156,17 @@ export function CommunityPlansClient() {
   const router = useRouter();
   const [scope, setScope] = useState<'explore' | 'mine'>('explore');
   const [searchText, setSearchText] = useState('');
+  const [styleTag, setStyleTag] = useState('');
   const [activeFilter, setActiveFilter] = useState<FeedFilterKey>('all');
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<'popular' | 'newest'>('newest');
   const debouncedSearch = useDebounce(searchText, 300);
+  const debouncedTag = useDebounce(styleTag, 300);
 
   const queryFilters = useMemo<CommunityFeedFilters>(() => {
     const f: CommunityFeedFilters = { page, sort, limit: 12, view: 'summary' };
     if (debouncedSearch.trim()) f.q = debouncedSearch.trim();
+    if (debouncedTag.trim()) f.tag = debouncedTag.trim().slice(0, 32);
     if (activeFilter === 'weekend') {
       f.minDays = 2;
       f.maxDays = 3;
@@ -163,11 +175,15 @@ export function CommunityPlansClient() {
       f.maxDays = 5;
     } else if (activeFilter === 'budget') {
       f.budgetTier = 'BUDGET';
+    } else if (activeFilter === 'standard') {
+      f.budgetTier = 'STANDARD';
+    } else if (activeFilter === 'luxury') {
+      f.budgetTier = 'LUXURY';
     } else if (activeFilter === 'partners') {
       f.hasWakeruVendors = true;
     }
     return f;
-  }, [debouncedSearch, activeFilter, page, sort]);
+  }, [debouncedSearch, debouncedTag, activeFilter, page, sort]);
 
   const { data, isLoading, isError, refetch } = useCommunityBlueprints(queryFilters);
   const myQuery = useMyCommunityBlueprints();
@@ -247,11 +263,21 @@ export function CommunityPlansClient() {
       ) : (
         <>
           <div className="space-y-3">
-            <Input
-              placeholder="Search destinations or themes"
-              value={searchText}
-              onChangeText={value => { setSearchText(value.slice(0, 100)); setPage(1); }}
-            />
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div className="sm:col-span-2">
+                <Input
+                  placeholder="Search destinations or themes"
+                  value={searchText}
+                  onChangeText={value => { setSearchText(value.slice(0, 100)); setPage(1); }}
+                />
+              </div>
+              <Input
+                placeholder="Style tag (e.g. coastal, solo)"
+                aria-label="Filter by traveler style tag"
+                value={styleTag}
+                onChangeText={value => { setStyleTag(value.slice(0, 32)); setPage(1); }}
+              />
+            </div>
             <ScrollableTabs<FeedFilterKey>
               tabs={FEED_FILTERS}
               activeKey={activeFilter}
