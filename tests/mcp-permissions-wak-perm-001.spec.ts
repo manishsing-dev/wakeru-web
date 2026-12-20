@@ -361,7 +361,7 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
 
   test('MCP-10: connections require explicit OAuth consent', async ({ context, page, baseURL }) => {
     await context.addCookies([{ name: 'wakeru_access_token', value: 'qa_demo_token', url: baseURL! }]);
-    const scopes = ['trips:read', 'connections:read'];
+    const scopes = ['trips:read', 'connections:read', 'limits:read'];
     const decisions: string[][] = [];
     await page.route('**/api/v1/**', async route => {
       const req = route.request();
@@ -385,7 +385,10 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     await page.goto('/oauth/authorize?client_id=fixture&code_challenge=fixture&scope=trips:read%20connections:read');
     const permission = page.locator('input[value="connections:read"]');
     await expect(permission).not.toBeChecked();
+    const limits = page.locator('input[value="limits:read"]');
+    await expect(limits).not.toBeChecked();
     await permission.check();
+    await limits.check();
     await page.getByRole('button', { name: 'Approve access' }).click();
     await expect(page).toHaveURL(baseURL + '/callback');
     expect(decisions).toEqual([scopes]);

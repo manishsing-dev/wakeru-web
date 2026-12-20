@@ -39,6 +39,10 @@ interface ActiveGrantItem {
 }
 
 const SCOPE_LABELS: Record<string, { title: string; detail: string }> = {
+  'limits:read': {
+    title: 'Check your usage and remaining limits',
+    detail: 'See trip, export and scan quotas. With trip read access, check remaining capacity on trips you own. Billing details are excluded.',
+  },
   'connections:read': {
     title: 'See your connected apps',
     detail: 'See the names of apps connected to your Wakeru account and the permissions you granted each one.',
@@ -136,7 +140,7 @@ export function OAuthConsentClient() {
 
   const context = contextQuery.data ?? null;
   const grants = grantsQuery.data ?? [];
-  const defaultScopes = context?.allowedScopes.filter(scope => scope !== 'connections:read') ?? [];
+  const defaultScopes = context?.allowedScopes.filter(scope => scope !== 'connections:read' && scope !== 'limits:read') ?? [];
   const selectedScopes = selectedScopesOverride?.request === rawQuery
     ? selectedScopesOverride.scopes.filter(scope => context?.allowedScopes.includes(scope))
     : defaultScopes;
