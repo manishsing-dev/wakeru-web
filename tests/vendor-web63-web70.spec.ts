@@ -58,6 +58,29 @@ test('WEB-67 protects amenities on failed read and saves explicit removal', asyn
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('WAK-VENDOR-A11Y-003 exposes the active analytics date range for mouse and keyboard', async ({ page }) => {
+  await page.route('**/api/v1/vendor/businesses/biz_qa/analytics**', route =>
+    ok(route, { views: 0, revenueMinor: 0, totalSpentMinor: 0, currency: 'INR' }));
+  await page.goto(base + '/analytics');
+
+  const ranges = page.getByRole('group', { name: 'Analytics date range' });
+  const selected = ranges.getByRole('button', { pressed: true });
+  const sevenDays = ranges.getByRole('button', { name: '7 Days', exact: true });
+  const oneYear = ranges.getByRole('button', { name: '1 Year', exact: true });
+
+  await expect(selected).toHaveCount(1);
+  await expect(selected).toHaveText('30 Days');
+  await oneYear.click();
+  await expect(selected).toHaveCount(1);
+  await expect(selected).toHaveText('1 Year');
+
+  await sevenDays.press('Enter');
+  await expect(selected).toHaveCount(1);
+  await expect(selected).toHaveText('7 Days');
+  await expect(sevenDays).toBeFocused();
+  await expect(oneYear).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('WEB-63 export requires a successful current timeframe, including genuine zeros', async ({ page }) => {
   let broken = true;
   await page.route('**/api/v1/vendor/businesses/biz_qa/analytics**', route =>

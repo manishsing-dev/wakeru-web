@@ -159,13 +159,18 @@ export default function BusinessAnalyticsPage({
             <Button size="sm" variant="outline" disabled={!canExport} onClick={handleExportCsv}>
               Export CSV
             </Button>
-            <div className="flex items-center gap-1.5 rounded-control border border-default bg-surface-muted p-1">
+            <div
+              role="group"
+              aria-label="Analytics date range"
+              className="flex items-center gap-1.5 rounded-control border border-default bg-surface-muted p-1"
+            >
               {(['7d', '30d', '90d', '1y'] as const).map((tf) => (
                 <button
                   key={tf}
                   type="button"
+                  aria-pressed={timeframe === tf}
                   onClick={() => setTimeframe(tf)}
-                  className={`rounded px-3 py-1 text-xs font-semibold transition-all ${
+                  className={`rounded px-3 py-1 text-xs font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 ${
                     timeframe === tf
                       ? 'bg-primary text-inverse shadow-xs'
                       : 'text-secondary hover:text-primary'
