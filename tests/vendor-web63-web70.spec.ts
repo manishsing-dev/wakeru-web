@@ -1,4 +1,4 @@
-import { test, expect, type Route } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
 const base = '/vendor/businesses/biz_qa';
@@ -301,9 +301,33 @@ for (const width of [390, 1440]) {
   }
 }
 
+async function mockPackageCatalog(page: Page) {
+  await page.route('**/api/v1/services/catalog**', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const category = params.get('category');
+    const type = params.get('serviceType');
+    const photo = category === 'photographer';
+    const facility = photo
+      ? { slug: 'edited_gallery', label: 'Edited gallery' }
+      : { slug: 'inclusive_stay', label: 'All-Inclusive Stays' };
+    return ok(route, {
+      regionCode: 'IN', version: 'fixture', source: 'database',
+      businessCategory: { slug: category, mappingStatus: 'mapped' },
+      serviceTypes: [
+        { slug: 'package', label: 'Package', isActive: true },
+        { slug: 'activity', label: 'Activity', isActive: true },
+      ],
+      priceUnits: [],
+      facilities: type === 'package' && (photo || category === 'hotel')
+        ? [{ ...facility, categorySlug: 'amenities', isActive: true }] : [],
+    });
+  });
+}
+
 for (const width of [390, 1440]) {
   for (const theme of ['light', 'dark']) {
     test(`photo inclusions ${width} ${theme}`, async ({ page }) => {
+      await mockPackageCatalog(page);
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(mode => {
         localStorage.setItem('themeMode', mode);
@@ -339,6 +363,7 @@ for (const width of [390, 1440]) {
 }
 
 test('lodging package retains stay suggestions', async ({ page }) => {
+  await mockPackageCatalog(page);
   await page.route(/\/api\/v1\/vendor\/businesses\/biz_qa(?:\?.*)?$/, route => ok(route, {
     id: 'biz_qa', businessName: 'Fixture', category: 'hotel', status: 'draft',
   }));
