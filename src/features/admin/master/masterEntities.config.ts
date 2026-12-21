@@ -216,6 +216,8 @@ export function invalidateAllMasterCaches(queryClient: QueryClient): void {
     keysToRemove.forEach((k) => window.localStorage.removeItem(k));
   }
   void queryClient.invalidateQueries({ queryKey: ['local', 'master'] });
+  void queryClient.invalidateQueries({ queryKey: ['local', 'services', 'types'] });
+  void queryClient.invalidateQueries({ queryKey: ['local', 'services', 'catalog'] });
   void queryClient.invalidateQueries({ queryKey: queryKeys.local.geoCountries });
   void queryClient.invalidateQueries({ queryKey: ['local', 'geo'] });
   void queryClient.invalidateQueries({ queryKey: queryKeys.masterAdmin.all });

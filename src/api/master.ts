@@ -18,6 +18,7 @@ import type {
   MasterFxRates,
   MasterItem,
   MasterState,
+  ResolvedServiceCatalog,
   ServiceBlueprint,
 } from '@/types/local.types';
 
@@ -387,10 +388,46 @@ export const masterAdminApi = {
 };
 
 export const localServicesApi = {
-  getServiceTypes: (category?: string) =>
-    apiClient.get<{ success: boolean; data: string[] }>('/services/types', {
+  getServiceTypes: (category?: string, region?: string) => {
+    const resolvedRegion = region || getRegionCode();
+    return apiClient.get<{ success: boolean; data: string[] }>('/services/types', {
       params: category ? { category } : undefined,
-    }),
+      headers: { 'X-Region-Code': resolvedRegion },
+    });
+  },
+
+  getServiceCatalog: async (params: {
+    category?: string;
+    serviceType?: string;
+    region?: string;
+  }) => {
+    const region = params.region || getRegionCode();
+    const res = await apiClient.get<{
+      success: boolean;
+      version?: string;
+      data: ResolvedServiceCatalog;
+    }>('/services/catalog', {
+      params: {
+        ...(params.category ? { category: params.category } : {}),
+        ...(params.serviceType ? { serviceType: params.serviceType } : {}),
+        region,
+      },
+      headers: {
+        'X-Region-Code': region,
+      },
+      cache: 'no-store',
+    });
+    if (
+      !res?.success ||
+      !res.data ||
+      !Array.isArray(res.data.serviceTypes) ||
+      !Array.isArray(res.data.priceUnits) ||
+      !Array.isArray(res.data.facilities)
+    ) {
+      throw new Error('Invalid service catalog response.');
+    }
+    return res;
+  },
 
   getPublicBusinessServices: (businessId: string) =>
     apiClient.get<{ success: boolean; data: BusinessService[] }>(

@@ -5,12 +5,19 @@ import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
 import {
   useBusinessMasterItems,
+  useServiceCatalog,
   useVendorBusinessDetail,
   useVendorManageServices,
   useVendorMedia,
   useVendorSetupChecklist,
 } from '@/hooks/useLocal';
-import { extractServiceDisplayFields } from '@/constants/serviceCatalog';
+import {
+  extractServiceDisplayFields,
+  normalizeCatalogSlug,
+  resolvePriceUnitLabel,
+  resolveServiceTypeLabel,
+} from '@/constants/serviceCatalog';
+import { useRegionStore } from '@/stores/region.store';
 import { formatCurrency } from '@/lib/formatters';
 import { toMajorUnits } from '@/lib/money';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
@@ -32,7 +39,15 @@ export default function BusinessListingPreviewPage() {
   const router = useRouter();
   const businessId = typeof params.id === 'string' ? params.id : '';
 
+  const storeRegion = useRegionStore((s) => s.regionCode);
   const { data: business, isLoading: loadingBiz } = useVendorBusinessDetail(businessId);
+  const regionCode = (business?.regionCode || storeRegion || 'IN').toUpperCase();
+  const catalogQuery = useServiceCatalog({
+    category: business?.category,
+    regionCode,
+    enabled: Boolean(business?.category),
+  });
+  const catalog = catalogQuery.data;
   const { data: services = [], isLoading: loadingServices } = useVendorManageServices(businessId);
   const { data: mediaList = [] } = useVendorMedia(businessId);
   const { data: amenities = [] } = useBusinessMasterItems(businessId);
@@ -113,6 +128,17 @@ export default function BusinessListingPreviewPage() {
       />
 
       <BusinessNavTabs businessId={businessId} activeTab="preview" />
+      {catalogQuery.isError ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-feedback-error-border bg-feedback-error-background p-3 text-xs text-feedback-error-text"
+        >
+          <span>Unable to load regional catalog labels. Showing saved keys only.</span>
+          <Button size="sm" variant="outline" onClick={() => void catalogQuery.refetch()}>
+            Retry catalog
+          </Button>
+        </div>
+      ) : null}
       {lifecycle.stage === 'draft' && (
         <p role="status" className="rounded-control border border-default bg-surface p-3 text-sm font-semibold text-primary">
           Draft · Not visible to travelers
@@ -306,6 +332,18 @@ export default function BusinessListingPreviewPage() {
             {activeServices.map((svc) => {
               const { imageUrl, facilities } = extractServiceDisplayFields(svc);
               const presentation = resolveServiceStatusPresentation(svc);
+              const matchedType = catalog?.serviceTypes.find(
+                (opt) => normalizeCatalogSlug(opt.slug) === normalizeCatalogSlug(svc.serviceType),
+              );
+              const caps = matchedType?.capabilities ?? null;
+              const typeLabel = resolveServiceTypeLabel(svc.serviceType, catalog);
+              const isUnmappedInCatalog = Boolean(catalog && !matchedType);
+              const isQuoteOnly = Boolean(
+                caps?.isQuoteOnly ||
+                  (!caps && normalizeCatalogSlug(business.category) === 'photographer'),
+              );
+              const priceMinor = svc.basePriceMinor ?? svc.priceMinor ?? 0;
+              const unitLabel = resolvePriceUnitLabel(svc.priceUnit, catalog);
               return (
                 <div
                   key={svc.id}
@@ -318,9 +356,14 @@ export default function BusinessListingPreviewPage() {
                         {svc.serviceName || svc.name}
                       </p>
                       <p className="text-xs text-secondary">
-                        {svc.serviceType || 'other'}
-                        {svc.maxCapacity ? ` · Up to ${svc.maxCapacity} guests` : ''}
+                        {typeLabel}
+                        {!isQuoteOnly && svc.maxCapacity ? ` · Up to ${svc.maxCapacity} guests` : ''}
                       </p>
+                      {isUnmappedInCatalog ? (
+                        <p className="text-[11px] text-warning">
+                          Saved type &lsquo;{svc.serviceType || 'other'}&rsquo; is not active in the regional catalog.
+                        </p>
+                      ) : null}
                     </div>
                     <Badge variant={presentation.variant} size="sm">
                       {presentation.label}
@@ -354,18 +397,30 @@ export default function BusinessListingPreviewPage() {
                   ) : null}
                   <div className="flex items-center justify-between pt-1 border-t border-default">
                     <span className="font-bold text-sm text-primary tabular-nums">
-                      {formatCurrency(
-                        toMajorUnits(svc.basePriceMinor ?? svc.priceMinor ?? 0, svc.currency),
-                        svc.currency || 'INR',
+                      {isQuoteOnly && priceMinor === 0 ? (
+                        'Quote on request'
+                      ) : (
+                        <>
+                          {formatCurrency(
+                            toMajorUnits(priceMinor, svc.currency),
+                            svc.currency || 'INR',
+                          )}
+                          <span className="ml-1 text-xs font-normal text-secondary">
+                            {unitLabel}
+                          </span>
+                        </>
                       )}
-                      <span className="ml-1 text-xs font-normal text-secondary">
-                        {svc.priceUnit || 'per unit'}
-                      </span>
                     </span>
                     <span className="text-[11px] text-tertiary">
                       {lifecycle.stage === 'draft' || svc.status === 'draft'
                         ? 'Preview only · Booking unavailable'
-                        : svc.instantBook ? 'Instant Book' : 'Request to Book'}
+                        : isQuoteOnly
+                          ? 'Quote on request'
+                          : caps?.supportsTimeSlots
+                            ? 'Time-slot booking'
+                            : svc.instantBook
+                              ? 'Instant Book'
+                              : 'Request to Book'}
                     </span>
                   </div>
                 </div>

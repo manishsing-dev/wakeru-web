@@ -743,3 +743,212 @@ export function extractServiceDisplayFields(service: {
 
   return { imageUrl, facilities };
 }
+
+export const ROOM_ONLY_ATTR_KEYS = [
+  'totalUnits',
+  'checkInTime',
+  'checkOutTime',
+  'bedType',
+  'floorArea',
+  'viewType',
+] as const;
+
+export const QUOTE_INCOMPATIBLE_ATTR_KEYS = [
+  'totalUnits',
+  'checkInTime',
+  'checkOutTime',
+  'bedType',
+  'floorArea',
+  'viewType',
+  'checkInWindow',
+] as const;
+
+export interface ServiceCapabilitiesLike {
+  supportsUnitInventory: boolean;
+  supportsTimeSlots: boolean;
+  supportsCapacity: boolean;
+  usesDateRange: boolean;
+  isQuoteOnly: boolean;
+}
+
+export interface ServiceCatalogLike {
+  serviceTypes: Array<{
+    slug: string;
+    label: string;
+    capabilities?: ServiceCapabilitiesLike | null;
+  }>;
+  priceUnits: Array<{
+    slug: string;
+    value: string;
+    label: string;
+  }>;
+  selectedService?: {
+    serviceType: string;
+    canonicalServiceType?: string | null;
+    mappingStatus?: string;
+    warning?: string;
+    capabilities?: ServiceCapabilitiesLike | null;
+  };
+}
+
+export function normalizeCatalogSlug(raw?: string | null): string {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+}
+
+export function normalizePriceUnitKey(raw?: string | null): string {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+export function stripIncompatibleServiceAttributes(
+  attributes: Record<string, unknown> | undefined | null,
+  capabilities: ServiceCapabilitiesLike | null | undefined,
+): Record<string, unknown> {
+  if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes)) {
+    return {};
+  }
+  const next: Record<string, unknown> = { ...attributes };
+  if (!capabilities) return next;
+  if (!capabilities.supportsUnitInventory) {
+    for (const key of ROOM_ONLY_ATTR_KEYS) {
+      delete next[key];
+    }
+  }
+  if (capabilities.isQuoteOnly) {
+    for (const key of QUOTE_INCOMPATIBLE_ATTR_KEYS) {
+      delete next[key];
+    }
+  }
+  return next;
+}
+
+export function filterBlueprintSchemaForCapabilities<
+  T extends { fields?: Array<{ key: string }> } | null | undefined,
+>(schema: T, capabilities: ServiceCapabilitiesLike | null | undefined): T {
+  if (!schema || !Array.isArray(schema.fields) || !capabilities) return schema;
+  const blocked = new Set<string>();
+  if (!capabilities.supportsUnitInventory) {
+    for (const key of ROOM_ONLY_ATTR_KEYS) blocked.add(key);
+  }
+  if (capabilities.isQuoteOnly) {
+    for (const key of QUOTE_INCOMPATIBLE_ATTR_KEYS) blocked.add(key);
+    blocked.add('maxCapacity');
+  }
+  if (blocked.size === 0) return schema;
+  return {
+    ...schema,
+    fields: schema.fields.filter((f) => !blocked.has(f.key)),
+  } as T;
+}
+
+export function resolveServiceTypeLabel(
+  serviceType?: string | null,
+  catalog?: ServiceCatalogLike | null,
+): string {
+  const slug = normalizeCatalogSlug(serviceType);
+  if (!slug) return 'Unmapped';
+  const match = catalog?.serviceTypes.find((opt) => normalizeCatalogSlug(opt.slug) === slug);
+  if (match?.label) return match.label;
+  return slug.replace(/_/g, ' ');
+}
+
+export function resolvePriceUnitLabel(
+  priceUnit?: string | null,
+  catalog?: ServiceCatalogLike | null,
+): string {
+  const trimmed = String(priceUnit || '').trim();
+  if (!trimmed) return '—';
+  const normKey = normalizePriceUnitKey(trimmed);
+  const normSlug = normalizeCatalogSlug(trimmed);
+  const match = catalog?.priceUnits.find(
+    (u) => normalizePriceUnitKey(u.value) === normKey || normalizeCatalogSlug(u.slug) === normSlug,
+  );
+  if (match?.label) return match.label;
+  return trimmed;
+}
+
+export interface UpdateServicePayloadInput {
+  serviceName: string;
+  serviceType: string;
+  originalServiceType: string;
+  basePriceMinor: number;
+  priceUnit: string;
+  description?: string;
+  maxCapacity?: number | null;
+  totalInventory?: number;
+  imageUrl?: string;
+  facilities?: string[];
+  blueprintAttributes?: Record<string, unknown>;
+  capabilities?: ServiceCapabilitiesLike | null;
+  currentStatus?: string;
+  requestedStatus?: string;
+  requestedAvailable?: boolean;
+}
+
+/** Builds a strict updateServiceSchema payload that strips stale incompatible fields. */
+export function buildUpdateServicePayload(input: UpdateServicePayloadInput) {
+  const nextType = normalizeCatalogSlug(input.serviceType);
+  const prevType = normalizeCatalogSlug(input.originalServiceType);
+  const typeChanged = nextType !== prevType;
+  const isQuoteOnly = Boolean(input.capabilities?.isQuoteOnly);
+  const supportsUnitInventory = Boolean(input.capabilities?.supportsUnitInventory);
+  const supportsCapacity = input.capabilities ? input.capabilities.supportsCapacity : true;
+
+  const cleanAttrs = stripIncompatibleServiceAttributes(
+    input.blueprintAttributes,
+    input.capabilities,
+  );
+  if (input.facilities !== undefined) {
+    const cleanFacilities = input.facilities.map((f) => f.trim()).filter(Boolean);
+    cleanAttrs.facilities = cleanFacilities;
+  }
+
+  const payload: Record<string, unknown> = {
+    serviceName: input.serviceName.trim(),
+    basePriceMinor: input.basePriceMinor,
+    priceUnit: input.priceUnit.trim(),
+    description: input.description?.trim() ?? '',
+    attributes: cleanAttrs,
+  };
+
+  if (typeChanged) {
+    payload.serviceType = nextType;
+  }
+
+  if (isQuoteOnly || !supportsCapacity) {
+    payload.maxCapacity = null;
+  } else if (input.maxCapacity !== undefined) {
+    payload.maxCapacity = input.maxCapacity;
+  }
+
+  if (supportsUnitInventory && input.totalInventory !== undefined) {
+    payload.totalInventory = input.totalInventory;
+    cleanAttrs.totalUnits = input.totalInventory;
+  } else if (typeChanged && !supportsUnitInventory) {
+    payload.totalInventory = 1;
+  }
+
+  const trimmedImage = input.imageUrl?.trim();
+  if (trimmedImage) {
+    payload.images = [{ url: trimmedImage }];
+  }
+
+  const currentStatus = String(input.currentStatus || '').toLowerCase();
+  if (input.requestedStatus !== undefined) {
+    payload.status = input.requestedStatus;
+    payload.isAvailable = input.requestedStatus === 'published';
+  } else if (
+    input.requestedAvailable !== undefined &&
+    (currentStatus === 'published' || currentStatus === 'paused')
+  ) {
+    payload.isAvailable = input.requestedAvailable;
+    payload.status = input.requestedAvailable ? 'published' : 'paused';
+  }
+
+  return payload;
+}

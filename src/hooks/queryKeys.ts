@@ -129,8 +129,10 @@ export const queryKeys = {
     organization: (slug: string) => ['local', 'org', slug] as const,
     serviceTimeSlots: (serviceId: string) =>
       ['local', 'services', serviceId, 'time-slots'] as const,
-    serviceTypes: (category: string) =>
-      ['local', 'services', 'types', category] as const,
+    serviceTypes: (category: string, region?: string) =>
+      ['local', 'services', 'types', category, region || 'IN'] as const,
+    serviceCatalog: (category: string, serviceType?: string, region?: string) =>
+      ['local', 'services', 'catalog', category || 'all', serviceType || 'all', region || 'IN'] as const,
     vendorProfile: ['local', 'vendor', 'me'] as const,
     vendorOrganization: ['local', 'vendor', 'organization'] as const,
     vendorWallet: ['local', 'vendor', 'wallet'] as const,
@@ -247,8 +249,10 @@ export const queryKeys = {
       ['masterAdmin', 'items', filters ?? {}] as const,
     itemDetail: (id: string) =>
       ['masterAdmin', 'item', id] as const,
-    categoryConfig: (slug: string) =>
-      ['masterAdmin', 'categoryConfig', slug] as const,
+    categoryConfig: (slug: string, region?: string) =>
+      (region
+        ? (['masterAdmin', 'categoryConfig', slug, region] as const)
+        : (['masterAdmin', 'categoryConfig', slug] as const)),
   },
   regions: {
     all: ['regions'] as const,

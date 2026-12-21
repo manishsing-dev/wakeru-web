@@ -40,6 +40,7 @@ import type {
   MasterLookupEntry,
   MasterState,
   Reservation,
+  ResolvedServiceCatalog,
   VendorProfile,
 } from '@/types/local.types';
 
@@ -835,14 +836,48 @@ export function useMasterFxRates(base = 'INR', symbols?: string[]) {
   });
 }
 
-export function useServiceTypes(category?: string) {
+export function useServiceTypes(category?: string, explicitRegion?: string) {
+  const storeRegion = useRegionStore((s) => s.regionCode);
+  const regionCode = (explicitRegion || storeRegion || 'IN').toUpperCase();
   return useQuery({
-    queryKey: queryKeys.local.serviceTypes(category || 'all'),
+    queryKey: queryKeys.local.serviceTypes(category || 'all', regionCode),
     queryFn: async () => {
-      const res = await localServicesApi.getServiceTypes(category);
+      const res = await localServicesApi.getServiceTypes(category, regionCode);
       return extractArray<string>(res?.data);
     },
-    staleTime: MASTER_STALE_TIME_MS,
+    staleTime: 15_000,
+    retry: false,
+  });
+}
+
+/**
+ * Loads the unified API-backed regional service catalog shared by Create and Edit Service.
+ * Never substitutes hardcoded static options on failure so retry states stay honest.
+ */
+export function useServiceCatalog(params: {
+  category?: string;
+  serviceType?: string;
+  regionCode?: string;
+  enabled?: boolean;
+}) {
+  const storeRegion = useRegionStore((s) => s.regionCode);
+  const regionCode = (params.regionCode || storeRegion || 'IN').toUpperCase();
+  const category = params.category?.trim().toLowerCase() || '';
+  const serviceType = params.serviceType?.trim().toLowerCase() || '';
+  return useQuery<ResolvedServiceCatalog>({
+    queryKey: queryKeys.local.serviceCatalog(category, serviceType, regionCode),
+    queryFn: async () => {
+      const res = await localServicesApi.getServiceCatalog({
+        category: category || undefined,
+        serviceType: serviceType || undefined,
+        region: regionCode,
+      });
+      return res.data;
+    },
+    enabled: (params.enabled ?? true) && Boolean(category),
+    staleTime: 15_000,
+    retry: false,
+    refetchOnWindowFocus: true,
   });
 }
 

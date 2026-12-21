@@ -156,6 +156,8 @@ export interface BusinessService {
   priceUnit?: string;
   blueprintId?: string | null;
   instantBook?: boolean;
+  serviceTypeLocked?: boolean;
+  serviceTypeLockReason?: string;
   status?: ServiceStatus;
   isAvailable?: boolean;
   archivedAt?: string | null;
@@ -307,6 +309,7 @@ export interface Business {
   priceMinor?: number;
   currency?: string;
   blueprintId?: string | null;
+  regionCode?: string;
   kycState?:
     | 'DRAFT'
     | 'KYC_SUBMITTED'
@@ -376,6 +379,88 @@ export interface ServiceBlueprint {
   cancellationDefault: string;
   version: number;
   isActive: boolean;
+}
+
+export type CatalogMappingStatus =
+  | 'active'
+  | 'retired'
+  | 'unknown'
+  | 'unmapped'
+  | 'incompatible'
+  | 'legacy_alias';
+
+export interface ServiceCapabilities {
+  schedulingMode: ServiceBlueprint['schedulingMode'];
+  pricingModel: ServiceBlueprint['pricingModel'];
+  fulfillmentMode: ServiceBlueprint['fulfillmentMode'];
+  bookingFlowMode: ServiceBlueprint['bookingFlowMode'];
+  supportsUnitInventory: boolean;
+  supportsTimeSlots: boolean;
+  supportsCapacity: boolean;
+  usesDateRange: boolean;
+  isQuoteOnly: boolean;
+  usesRouteDispatch: boolean;
+  usesQuantityOrder: boolean;
+}
+
+export interface CatalogServiceTypeOption {
+  slug: string;
+  id?: string;
+  label: string;
+  description?: string;
+  defaultUnit?: string;
+  isActive: boolean;
+  blueprintSlug: string | null;
+  capabilities: ServiceCapabilities | null;
+}
+
+export interface CatalogPriceUnitOption {
+  slug: string;
+  id?: string;
+  value: string;
+  label: string;
+  description?: string;
+  isActive: boolean;
+  serviceTypes: string[];
+  categories?: string[];
+}
+
+export interface CatalogFacilityOption {
+  slug: string;
+  id?: string;
+  label: string;
+  categorySlug: string;
+  isActive: boolean;
+  isDefault?: boolean;
+  serviceTypes?: string[];
+}
+
+export interface ResolvedServiceCatalog {
+  regionCode: string;
+  version: string;
+  source: 'database' | 'defaults';
+  businessCategory: {
+    slug: string;
+    id?: string;
+    name?: string;
+    isActive?: boolean;
+    mappingStatus: 'mapped' | 'unmapped' | 'unknown' | 'retired';
+  };
+  serviceTypes: CatalogServiceTypeOption[];
+  priceUnits: CatalogPriceUnitOption[];
+  facilities: CatalogFacilityOption[];
+  selectedService?: {
+    serviceType: string;
+    canonicalServiceType: string | null;
+    isLegacyAlias: boolean;
+    isKnown: boolean;
+    isActive: boolean;
+    isAllowedForCategory: boolean;
+    mappingStatus: CatalogMappingStatus;
+    warning?: string;
+    blueprint: ServiceBlueprint | null;
+    capabilities: ServiceCapabilities | null;
+  };
 }
 
 export interface ServiceTimeSlot {
