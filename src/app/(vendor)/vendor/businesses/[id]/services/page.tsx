@@ -4,6 +4,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Image from 'next/image';
 import { masterApi } from '@/api/master';
+import { queryKeys } from '@/hooks/queryKeys';
 import {
   useCreateVendorService,
   useDeleteVendorService,
@@ -269,19 +270,37 @@ export default function ServicesPage() {
     });
   };
 
+  const isPhotography = resolveServiceBlueprintSlug(serviceType, businessCategory) === 'photographer';
+  const categorySlug = businessCategory || '';
+  const { data: config } = useQuery({
+    queryKey: queryKeys.masterAdmin.categoryConfig(categorySlug),
+    queryFn: () => masterApi.getCategoryConfig(categorySlug),
+    enabled: isPhotography && Boolean(categorySlug),
+  });
+  const suggestions = useMemo<string[]>(() => {
+    if (!business) return [];
+    if (!isPhotography) return CATEGORY_FACILITIES_MAP[serviceType] || CATEGORY_FACILITIES_MAP.other;
+    const data = config?.data;
+    if (!data || typeof data !== 'object' || !('masterGroups' in data)) return [];
+    const groups = data.masterGroups;
+    if (!Array.isArray(groups)) return [];
+    const items = groups.find(group => group?.type === 'amenities')?.items;
+    if (!Array.isArray(items)) return [];
+    return items.map(item => item?.name).filter(name => typeof name === 'string' && name.trim());
+  }, [business, config, isPhotography, serviceType]);
+  const availableFacilities = Array.from(new Set([...suggestions, ...selectedFacilities]));
   const handleTypeChange = (newType: string) => {
     setSelectedServiceType(newType);
     setPriceUnit('');
     setBlueprintAttrs({});
     setSchemaErrors({});
-    setSelectedFacilities([]);
+    if (!isPhotography) {
+      setSelectedFacilities(prev => prev.filter(name => !suggestions.includes(name)));
+    }
     clearFieldError('priceUnit');
     clearFieldError('serviceType');
   };
 
-  const availableFacilities = useMemo(() => {
-    return CATEGORY_FACILITIES_MAP[serviceType] || CATEGORY_FACILITIES_MAP.other;
-  }, [serviceType]);
   const displayServices = services.length > 0 ? services : managedServices;
   const loading = loadingServices && loadingManaged && displayServices.length === 0;
   const selectedService = displayServices.find(
@@ -644,12 +663,16 @@ export default function ServicesPage() {
           </div>
 
           <div className="flex flex-wrap gap-1.5">
+            {isPhotography && !suggestions.length && (
+              <p className="text-xs text-secondary">Add your own inclusions below.</p>
+            )}
             {availableFacilities.map((facility) => {
               const isSelected = selectedFacilities.includes(facility);
               return (
                 <button
                   type="button"
                   key={facility}
+                  aria-pressed={isSelected}
                   onClick={() => toggleFacility(facility)}
                   className={`text-xs px-3 py-1.5 rounded-full transition-all border font-medium flex items-center gap-1 ${
                     isSelected
@@ -669,6 +692,7 @@ export default function ServicesPage() {
               type="text"
               value={customFacility}
               onChange={e => setCustomFacility(e.target.value)}
+              aria-label="Custom amenity"
               placeholder="Add other custom amenity..."
               className="text-xs px-3 py-1.5 border border-default rounded-lg bg-surface text-primary flex-1 max-w-xs"
               onKeyDown={e => {

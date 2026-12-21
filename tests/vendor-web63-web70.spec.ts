@@ -301,8 +301,55 @@ for (const width of [390, 1440]) {
   }
 }
 
+for (const width of [390, 1440]) {
+  for (const theme of ['light', 'dark']) {
+    test(`photo inclusions ${width} ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(mode => {
+        localStorage.setItem('themeMode', mode);
+        localStorage.setItem('themePreset', mode);
+      }, theme);
+      await page.route(/\/api\/v1\/vendor\/businesses\/biz_qa(?:\?.*)?$/, route => ok(route, {
+        id: 'biz_qa', businessName: 'Hotel Studio', category: 'photographer', status: 'draft',
+      }));
+      await page.route('**/master/business-categories/photographer/config', route => ok(route, {
+        category: { slug: 'photographer' },
+        masterGroups: [
+          { type: 'amenities', items: [{ slug: 'edited_gallery', name: 'Edited gallery' }] },
+          { type: 'cuisines', items: [{ name: 'Daily Meals' }] },
+        ],
+      }));
+      await page.goto(base + '/services?create=1');
+      const type = page.locator('#create-service-type');
+      await expect(type).toHaveValue('package');
+      const gallery = page.getByRole('button', { name: /Edited gallery/ });
+      await gallery.press('Space', { timeout: 20000 });
+      await expect(gallery).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByText(/All-Inclusive Stays|Daily Meals/)).toHaveCount(0);
+      const custom = page.getByLabel('Custom amenity');
+      await custom.fill('Signed prints');
+      await custom.press('Enter');
+      await type.selectOption('activity');
+      const prints = page.getByRole('button', { name: /Signed prints/ });
+      await expect(prints).toHaveAttribute('aria-pressed', 'true');
+      await prints.press('Enter');
+      await expect(prints).toHaveCount(0);
+    });
+  }
+}
+
+test('lodging package retains stay suggestions', async ({ page }) => {
+  await page.route(/\/api\/v1\/vendor\/businesses\/biz_qa(?:\?.*)?$/, route => ok(route, {
+    id: 'biz_qa', businessName: 'Fixture', category: 'hotel', status: 'draft',
+  }));
+  await page.goto(base + '/services?create=1');
+  await page.locator('#create-service-type').selectOption('package');
+  await expect(page.getByRole('button', { name: /All-Inclusive Stays/ })).toBeVisible();
+});
+
+
 test('private draft preview explains unavailable booking', async ({ page }) => {
-  await page.route('**/api/v1/vendor/businesses/biz_qa', route => ok(route, {
+  await page.route(/\/api\/v1\/vendor\/businesses\/biz_qa(?:\?.*)?$/, route => ok(route, {
     id: 'biz_qa', businessName: 'QA Studio', category: 'photographer', status: 'draft', city: 'Goa',
   }));
   await page.route('**/api/v1/services/businesses/biz_qa/manage', route => ok(route, [
