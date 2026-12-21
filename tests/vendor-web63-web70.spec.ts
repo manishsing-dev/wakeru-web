@@ -358,6 +358,52 @@ test('community wallpaper stays visible behind both template tabs and preview la
   await expect(page.getByText('Day 3: Beach walk', { exact: true })).toBeVisible();
 });
 
+test('vendor listing launch shows server blockers and requires an explicit mode', async ({ page }) => {
+  let mode: 'DIRECT' | 'WAKERU_COLLECTED' | null = null;
+  let payoutVerified = false;
+  let payoutDocumentVerified = false;
+  await page.route(/\/api\/v1\/vendor\/businesses\/biz_qa(?:\?.*)?$/, route => {
+    if (route.request().method() === 'PATCH') mode = route.request().postDataJSON().listingPaymentMode;
+    return ok(route, { id: 'biz_qa', businessName: 'Fixture listing', status: 'draft', kycState: 'DRAFT' });
+  });
+  await page.route('**/api/v1/vendor/businesses/biz_qa/verification', route => ok(route, {
+    listingLaunch: {
+      paymentMode: mode,
+      requiresPayoutVerification: mode === null ? null : mode === 'WAKERU_COLLECTED',
+      blocker: mode === null ? 'Select a listing payment mode before submitting for review.'
+        : mode === 'WAKERU_COLLECTED' && !payoutVerified ? 'Complete payout account verification.' : null,
+    },
+    requiredDocuments: [
+      { key: 'id_proof', label: 'Government Photo ID', isRequired: true },
+      ...(mode !== 'DIRECT' ? [{ key: 'payout_kyc', label: 'Bank / Payout KYC', isRequired: true }] : []),
+    ],
+    verificationRecord: { documents: [
+      { id: 'identity', documentType: 'id_proof', status: 'verified' },
+      ...(payoutDocumentVerified ? [{ id: 'payout', documentType: 'payout_kyc', status: 'verified' }] : []),
+    ] },
+  }));
+  await page.goto(base + '/verification');
+  const select = page.getByLabel('Listing payment mode');
+  const submit = page.getByRole('button', { name: 'Submit for Verification' });
+  await expect(select).toHaveValue('');
+  await expect(submit).toBeDisabled();
+  await select.selectOption('DIRECT');
+  await expect(select).toHaveValue('DIRECT');
+  const payoutDocument = page.getByRole('heading', { name: /Bank \/ Payout KYC/ });
+  await expect(payoutDocument).toHaveCount(0);
+  await expect(submit).toBeEnabled();
+  await select.selectOption('WAKERU_COLLECTED');
+  await expect(page.getByText('Complete payout account verification.', { exact: true })).toBeVisible();
+  await expect(submit).toBeDisabled();
+  payoutVerified = true;
+  await page.reload();
+  await expect(payoutDocument).toBeVisible();
+  await expect(submit).toBeDisabled();
+  payoutDocumentVerified = true;
+  await page.reload();
+  await expect(submit).toBeEnabled();
+});
+
 test('WEB-67 protects amenities on failed read and saves explicit removal', async ({ page }) => {
   const pool = { id: '3b70b368-11fc-4d46-8c78-25f8144348f5', name: 'Pool' };
   let items = [pool];

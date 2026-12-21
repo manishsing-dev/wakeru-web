@@ -309,9 +309,10 @@ test('WAK-19 mixed contacts: keeps empty templates suggested while surfacing 1 v
   await expect(page.getByText('Suggested contacts (6 incomplete templates)')).toBeVisible();
 });
 
-test('Connect QA retries one operation and clears history after removal', async ({ context, page }) => {
+test('Connect QA retries one operation and clears history after removal', async ({ context, page, baseURL }) => {
   test.skip(process.env.NEXT_PUBLIC_CONNECT_QA !== 'true', 'Requires QA flag');
   await setupGoaPlannerMocks(context, page, []);
+  await context.addCookies([{ name: 'wakeru_access_token', value: 'qa_demo_token', url: baseURL! }]);
   let removed = false;
   const ids: string[] = [];
   await page.route('**/api/v1/connect/**', async route => {
@@ -339,8 +340,13 @@ test('Connect QA retries one operation and clears history after removal', async 
   await expect(chat.getByText('Meet at noon', { exact: true })).toBeVisible();
   expect(ids).toHaveLength(2);
   expect(ids[0]).toBe(ids[1]);
+  await chat.getByRole('textbox').fill('Private unsent draft');
   removed = true;
   await chat.getByRole('button', { name: 'Refresh' }).click();
   await expect(chat.getByRole('alert')).toContainText('unavailable');
   await expect(chat.getByText('Meet at noon')).toHaveCount(0);
+  await expect(chat.getByRole('textbox')).toHaveCount(0);
+  removed = false;
+  await chat.getByRole('button', { name: 'Refresh' }).click();
+  await expect(chat.getByRole('textbox')).toHaveValue('');
 });

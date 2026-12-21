@@ -19,6 +19,7 @@ interface ApprovalRecord {
   targetTripId: string | null;
   clientId: string;
   clientName: string;
+  connectionNickname?: string | null;
   status: string;
   expired: boolean;
   expiresAt: string;
@@ -222,7 +223,7 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
                 <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
                   AI Client:
                 </strong>{' '}
-                {record.clientName}
+                {record.connectionNickname ? `${record.connectionNickname} · ${record.clientName}` : record.clientName}
               </p>
               <p>
                 <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>

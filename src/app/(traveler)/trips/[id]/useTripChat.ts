@@ -18,23 +18,28 @@ export function useTripChat(tripId: string, operationId: () => string) {
   const generation = useRef(0);
   const url = '/connect/trips/' + encodeURIComponent(tripId) + '/messages';
 
-  const load = useCallback(async (before?: string) => {
-    const current = ++generation.current;
-    setBusy(true);
-    setError('');
+  const fetchPage = useCallback(async (current: number, before?: string) => {
     try {
       if (!before) {
         const { data } = await apiClient.post<Reply<Session>>('/connect/session', { tripId });
         if (generation.current !== current) return;
         setSession({ uid: data.uid, canSend: data.canSend });
+        if (!data.canSend) {
+          pending.current = null;
+          setDraft('');
+        }
       }
       const { data } = await apiClient.get<Reply<Page>>(url + (before ? '?before=' + encodeURIComponent(before) : ''));
       if (generation.current !== current) return;
       const page = [...data.messages].reverse();
       setMessages(old => before ? [...page, ...old] : page);
       setCursor(data.nextCursor);
-    } catch {
+    } catch (loadError) {
       if (generation.current !== current) return;
+      if ([401, 403, 404].includes((loadError as { statusCode?: number })?.statusCode ?? 0)) {
+        pending.current = null;
+        setDraft('');
+      }
       setSession(undefined);
       setMessages([]);
       setCursor(null);
@@ -44,10 +49,17 @@ export function useTripChat(tripId: string, operationId: () => string) {
     }
   }, [tripId, url]);
 
+  const load = useCallback((before?: string) => {
+    setBusy(true);
+    setError('');
+    return fetchPage(++generation.current, before);
+  }, [fetchPage]);
+
   useEffect(() => {
-    void load();
-    return () => { generation.current++; };
-  }, [load]);
+    const requestGeneration = generation;
+    void fetchPage(++requestGeneration.current);
+    return () => { requestGeneration.current++; };
+  }, [fetchPage]);
 
   const send = async () => {
     const text = draft.trim();

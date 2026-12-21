@@ -54,6 +54,7 @@ export interface McpConnectionItem {
   grantId: string;
   clientId: string;
   clientName: string;
+  nickname?: string | null;
   status: 'active' | 'expired' | 'revoked';
   scopes: string[];
   resource: string;
@@ -127,6 +128,9 @@ export interface McpAuditLogsPayload {
 }
 
 export const mcpPermissionsApi = {
+  setConnectionNickname: (grantId: string, nickname: string | null): Promise<ApiResponse<{ nickname: string | null }>> =>
+    apiClient.patch(`/mcp/connections/${encodeURIComponent(grantId)}/nickname`, { nickname }, { skipRetry: true }),
+
   listConnections: (): Promise<ApiResponse<McpConnectionsPayload>> =>
     apiClient.get('/mcp/connections', { skipRetry: true }),
 

@@ -21,6 +21,7 @@ import {
   useDeleteMcpAuditLog,
   useMcpAuditLogs,
   useMcpConnections,
+  useMcpConnectionNickname,
   usePreviewMcpPolicy,
   useRevokeMcpConnection,
   useUpdateMcpPolicy,
@@ -33,10 +34,35 @@ import { Badge, type BadgeVariant } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { GlassCard } from '@/design-system/components/GlassCard';
+import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { PageHeroBanner } from '@/design-system/components/PageHeroBanner';
 import { SegmentedTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
+
+function ConnectionNickname({ connection }: { connection: McpConnectionItem }) {
+  const [value, setValue] = useState(connection.nickname ?? '');
+  const save = useMcpConnectionNickname();
+  const nickname = value.trim() || null;
+  return (
+    <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
+      event.preventDefault();
+      save.mutate({ grantId: connection.grantId, nickname });
+    }}>
+      <Input
+        label="Connection nickname"
+        value={value}
+        onChangeText={setValue}
+        maxLength={60}
+        placeholder="Optional device or connection label"
+        error={save.isError ? 'Could not save the nickname. Please retry.' : undefined}
+      />
+      <Button type="submit" size="sm" isLoading={save.isPending} disabled={nickname === (connection.nickname ?? null)}>
+        Save nickname
+      </Button>
+    </form>
+  );
+}
 
 const PRESET_DEFINITIONS: Array<{
   id: McpPolicyPreset;
@@ -689,7 +715,7 @@ export function McpAccessClient() {
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <Typography variant="bodySm" weight="bold" color="textPrimary" className="truncate">
-                            {conn.clientName}
+                            {conn.nickname || conn.clientName}
                           </Typography>
                           <span
                             className="font-mono text-[11px]"
@@ -771,7 +797,7 @@ export function McpAccessClient() {
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Typography variant="h3" weight="bold" color="textPrimary">
-                        {selectedConn.clientName}
+                        {selectedConn.nickname ? `${selectedConn.nickname} · ${selectedConn.clientName}` : selectedConn.clientName}
                       </Typography>
                       <span
                         className="font-mono text-xs"
@@ -805,6 +831,9 @@ export function McpAccessClient() {
                     </Button>
                   ) : null}
                 </div>
+                {selectedConn.status === 'active' ? (
+                  <ConnectionNickname key={`${selectedConn.grantId}:${selectedConn.nickname ?? ''}`} connection={selectedConn} />
+                ) : null}
 
                 {selectedConn.status !== 'active' ? (
                   <div

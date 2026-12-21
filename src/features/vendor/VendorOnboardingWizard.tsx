@@ -109,7 +109,7 @@ export function VendorOnboardingWizard() {
     { page: 1, limit: 20 },
     hasVendor,
   );
-  const { data: payoutsData, isError: payoutsError } = useVendorPayouts(hasVendor);
+  const { data: payoutsData } = useVendorPayouts(hasVendor);
 
   const activateBusinessMode = useActivateBusinessMode();
   const registerVendor = useRegisterVendor();
@@ -228,6 +228,7 @@ export function VendorOnboardingWizard() {
     status?: string;
     kycState?: string | null;
     requiredDocuments?: Array<{ key: string; label: string }>;
+    listingLaunch?: { requiresPayoutVerification: boolean | null; blocker: string | null };
     verificationRecord?: {
       documents?: Array<{ documentType: string; status: string }>;
     } | null;
@@ -265,7 +266,7 @@ export function VendorOnboardingWizard() {
     3: contactVerified,
     4: listingDone,
     5: kycDone,
-    6: payoutDone,
+    6: Boolean(verifData.listingLaunch && !verifData.listingLaunch.blocker),
   };
 
   const firstIncompleteStep: WizardStep = !accountDone
@@ -1026,7 +1027,12 @@ export function VendorOnboardingWizard() {
               },
               {
                 title: '3. Online Payouts',
-                desc: 'Bank + PAN/GST verification required only if Wakeru collects payments for you.',
+                desc: verifData.listingLaunch?.blocker ??
+                  (verifData.listingLaunch?.requiresPayoutVerification === false
+                    ? 'Payout verification is optional for this listing.'
+                    : verifData.listingLaunch?.requiresPayoutVerification === true
+                      ? 'Wakeru-collected listings require verified payout details.'
+                      : 'Open listing verification to select a payment mode and see the required checks.'),
               },
             ].map((tier) => (
               <div
@@ -1114,11 +1120,11 @@ export function VendorOnboardingWizard() {
                 Bank / UPI Payout Account
               </p>
               <p className="text-xs text-secondary">
-                {payoutsError
-                  ? 'Status unavailable right now — open Payouts & Tax to retry.'
-                  : payoutDone
-                    ? 'Payout destination configured.'
-                    : 'You can finish creating a draft without a payout account. The launch checklist will show any remaining payout and verification steps.'}
+                {verifData.listingLaunch?.blocker ?? (verifData.listingLaunch
+                  ? verifData.listingLaunch.requiresPayoutVerification
+                    ? 'Payout verification complete.'
+                    : 'Payout verification is optional for this listing.'
+                  : 'Open listing verification to check the launch requirements.')}
               </p>
             </div>
             <Button

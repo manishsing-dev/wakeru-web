@@ -63,6 +63,7 @@ interface TripSettlementTx {
   fromName?: string;
   toName?: string;
   amountBase: number;
+  claimedAmountBase?: number;
   status?: string;
   paymentMethod?: string;
   claimId?: string;
@@ -158,6 +159,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   const [disputeReason, setDisputeReason] = useState('');
   const [selectedTxnIds, setSelectedTxnIds] = useState<string[]>([]);
   const [claimModalTxn, setClaimModalTxn] = useState<TripSettlementTx | null>(null);
+  const [claimAmount, setClaimAmount] = useState('');
   const [claimMethod, setClaimMethod] = useState<'cash' | 'bank_transfer' | 'upi' | 'other'>('cash');
   const [claimNote, setClaimNote] = useState('');
 
@@ -374,17 +376,26 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   const handleMarkSent = (tx: TripSettlementTx) => {
     setClaimMethod('cash');
     setClaimNote('');
+    setClaimAmount('');
     setClaimModalTxn(tx);
   };
 
   const handleConfirmSendClaim = () => {
     if (!claimModalTxn) return;
+    const enteredAmount = claimAmount.trim();
+    const partialAmount = enteredAmount ? Number(enteredAmount) : undefined;
+    if (partialAmount !== undefined && (!/^\d+(?:\.\d+)?$/.test(enteredAmount) ||
+        !Number.isFinite(partialAmount) || partialAmount <= 0 || partialAmount > claimModalTxn.amountBase)) {
+      showToast.error('Invalid payment amount', 'Enter a positive amount up to the outstanding balance.');
+      return;
+    }
     settleSingle(
       {
         tripId,
         transactionId: claimModalTxn._id,
         paymentMethod: claimMethod,
         notes: claimNote.trim() || undefined,
+        partialAmount,
       },
       {
         onSuccess: () => {
@@ -625,7 +636,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         ) : null}
 
         {role === 'payer' &&
-        (status === 'rejected' || status === 'disputed' || status === 'initiated') ? (
+        (status === 'rejected' || status === 'disputed' || (status === 'initiated' && tx.claimedAmountBase === undefined)) ? (
           <Button
             variant="outline"
             size={btnSize}
@@ -787,6 +798,11 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
           </Typography>
         </div>
 
+        {tx.claimedAmountBase !== undefined ? (
+          <Typography variant="caption" color="textSecondary">
+            Awaiting confirmation of {formatCurrency(tx.claimedAmountBase, baseCurrency)}
+          </Typography>
+        ) : null}
         {tx.disputeReason ? (
           <Typography variant="caption" color="danger">
             Disputed: {tx.disputeReason}
@@ -1132,6 +1148,11 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
                         size="sm"
                         label={formatStatusLabel(status, role)}
                       />
+                      {tx.claimedAmountBase !== undefined ? (
+                        <Typography variant="caption" color="textSecondary">
+                          Awaiting confirmation of {formatCurrency(tx.claimedAmountBase, baseCurrency)}
+                        </Typography>
+                      ) : null}
                     </TableCell>
                     <TableCell>
                       <button
@@ -1282,6 +1303,14 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
                 ))}
               </div>
             </div>
+
+            <Input
+              label={`Payment amount (${baseCurrency})`}
+              placeholder="Leave blank for the full balance"
+              inputMode="decimal"
+              value={claimAmount}
+              onChangeText={setClaimAmount}
+            />
 
             <Input
               label="Reference Note (Optional)"

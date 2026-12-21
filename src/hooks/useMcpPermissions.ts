@@ -29,6 +29,20 @@ export function useMcpConnections() {
   });
 }
 
+export function useMcpConnectionNickname() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ grantId, nickname }: { grantId: string; nickname: string | null }) =>
+      mcpPermissionsApi.setConnectionNickname(grantId, nickname),
+    onSuccess: async (_data, { grantId }) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.mcp.connections() }),
+        client.invalidateQueries({ queryKey: queryKeys.mcp.connectionDetail(grantId) }),
+      ]);
+    },
+  });
+}
+
 export function useMcpAuditLogs(
   filters: {
     grantId?: string;

@@ -258,6 +258,11 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
         });
       }
 
+      if (url.endsWith('/api/v1/mcp/connections/mcpg_claude_1/nickname') && method === 'PATCH') {
+        const { nickname } = route.request().postDataJSON();
+        connectionState = { ...connectionState, nickname };
+        return route.fulfill({ json: { success: true, data: { nickname } } });
+      }
       if (url.includes('/api/v1/mcp/connections')) {
         return route.fulfill({
           status: 200,
@@ -322,6 +327,13 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
 
     await expect(page.getByRole('heading', { name: 'AI & MCP Access Controls' })).toBeVisible();
     await expect(page.getByText('Claude Desktop').first()).toBeVisible();
+    const nickname = page.getByRole('textbox', { name: 'Connection nickname' });
+    await nickname.fill('Travel laptop');
+    await page.getByRole('button', { name: 'Save nickname' }).click();
+    await expect(page.getByRole('heading', { name: 'Travel laptop · Claude Desktop' })).toBeVisible();
+    await nickname.clear();
+    await page.getByRole('button', { name: 'Save nickname' }).click();
+    await expect(page.getByRole('heading', { name: 'Claude Desktop', exact: true })).toBeVisible();
     for (const width of [320, 360, 390, 430, 768, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(page.getByRole('button', { name: 'Save Permissions' })).toBeVisible();

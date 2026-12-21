@@ -71,7 +71,7 @@ export const settlementsApi = {
   settleSingle: async (
     tripId: string,
     transactionId: string,
-    options?: { paymentMethod?: 'cash' | 'bank_transfer' | 'upi' | 'other'; notes?: string },
+    options?: { paymentMethod?: 'cash' | 'bank_transfer' | 'upi' | 'other'; notes?: string; partialAmount?: number },
   ): Promise<
     ApiResponse<{ transaction: ISettlementTransaction; settlement: ISettlement }>
   > => {

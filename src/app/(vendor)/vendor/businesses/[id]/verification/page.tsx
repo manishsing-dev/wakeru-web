@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { localVendorApi } from '@/api/vendor';
 import {
   useBusinessVerification,
+  useUpdateVendorBusiness,
   useRequestBusinessVerification,
   useUploadKycDocumentFile,
   useVendorBusinessDetail,
@@ -67,6 +68,7 @@ export default function BusinessVerificationPage() {
     error: verificationErr,
     refetch,
   } = useBusinessVerification(id);
+  const updateListing = useUpdateVendorBusiness();
   const uploadDocMutation = useUploadKycDocumentFile();
   const submitVerificationMutation = useRequestBusinessVerification();
 
@@ -81,6 +83,11 @@ export default function BusinessVerificationPage() {
     kycState?: string | null;
     rejectionReason?: string | null;
     requiredDocuments?: RequiredDocItem[];
+    listingLaunch?: {
+      paymentMode: 'DIRECT' | 'WAKERU_COLLECTED' | null;
+      requiresPayoutVerification: boolean | null;
+      blocker: string | null;
+    };
     verificationRecord?: {
       id?: string;
       status?: string;
@@ -97,28 +104,18 @@ export default function BusinessVerificationPage() {
     } | null;
   };
 
-  const requiredDocs = useMemo<RequiredDocItem[]>(() => {
-    if (
-      Array.isArray(verificationData.requiredDocuments) &&
-      verificationData.requiredDocuments.length > 0
-    ) {
-      return verificationData.requiredDocuments;
+  const launch = verificationData.listingLaunch;
+  const requiredDocs = useMemo(() => verificationData.requiredDocuments ?? [], [verificationData.requiredDocuments]);
+  const launchBlocker = launch ? launch.blocker : 'Launch requirements are unavailable. Retry before submitting.';
+  const savePaymentMode = async (mode: 'DIRECT' | 'WAKERU_COLLECTED') => {
+    setFormError(null);
+    try {
+      await updateListing.mutateAsync({ id, data: { listingPaymentMode: mode } });
+      await refetch();
+    } catch (error) {
+      setFormError(normalizeApiError(error).message);
     }
-    return [
-      {
-        key: 'id_proof',
-        label: 'Government Photo ID',
-        hint: 'Passport / National ID / Masked Aadhaar / PAN',
-        isRequired: true,
-      },
-      {
-        key: 'payout_kyc',
-        label: 'Bank / Payout KYC',
-        hint: 'Cancelled cheque, bank statement or Tax/PAN verification',
-        isRequired: true,
-      },
-    ];
-  }, [verificationData.requiredDocuments]);
+  };
 
   const existingDocs = useMemo(
     () => verificationData.verificationRecord?.documents ?? [],
@@ -231,6 +228,7 @@ export default function BusinessVerificationPage() {
 
   const handleSubmitKyc = async () => {
     setFormError(null);
+    if (launchBlocker || updateListing.isPending) return;
     const docsPayload = Object.values(stagedDocs).map((d) => ({
       documentType: d.documentType,
       documentUrl: d.documentUrl,
@@ -289,7 +287,31 @@ export default function BusinessVerificationPage() {
       <BusinessNavTabs businessId={id} activeTab="verification" />
 
       <Card variant="soft" padding="md">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <Card variant="outlined" padding="md">
+        <label htmlFor="listing-payment-mode" className="block text-sm font-semibold">Listing payment mode</label>
+        <select
+          id="listing-payment-mode"
+          className="mt-2 rounded-control border border-default bg-surface px-3 py-2"
+          value={launch?.paymentMode ?? ''}
+          disabled={!launch || updateListing.isPending || isUnderReview || isVerified}
+          onChange={event => {
+            if (event.target.value === 'DIRECT' || event.target.value === 'WAKERU_COLLECTED') {
+              void savePaymentMode(event.target.value);
+            }
+          }}
+        >
+          <option value="" disabled>Select payment mode</option>
+          <option value="DIRECT">Pay at host or request a quote</option>
+          <option value="WAKERU_COLLECTED">Wakeru collects payments</option>
+        </select>
+        <p className="mt-2 text-sm text-secondary">
+          {launchBlocker ?? (launch?.requiresPayoutVerification
+            ? 'Wakeru-collected listings require verified payout details.'
+            : 'Payout verification is optional for this listing. Identity and business checks still apply.')}
+        </p>
+      </Card>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <h2 className="text-sm font-bold text-primary">
               {isVerified
@@ -434,7 +456,7 @@ export default function BusinessVerificationPage() {
         <Button
           variant="primary"
           isLoading={submitVerificationMutation.isPending}
-          disabled={missingDocKeys.length > 0 || uploadingKey !== null}
+          disabled={Boolean(launchBlocker) || updateListing.isPending || missingDocKeys.length > 0 || uploadingKey !== null}
           onClick={() => void handleSubmitKyc()}
         >
           {isRejected ? 'Resubmit Verification' : 'Submit for Verification'}

@@ -1,5 +1,44 @@
 import { expect, test } from '@playwright/test';
 
+test('community ordering, tag and pagination stay in sync with feed results', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: 'wakeru_access_token', value: 'qa_demo_token', url: baseURL! }]);
+  await page.addInitScript(() => localStorage.setItem('wakeru_consent_preferences_v1', JSON.stringify({
+    hasRecordedDecision: true, source: 'banner', updatedAt: new Date().toISOString(),
+    location: false, camera: false, contacts: false, marketing: false, analytics: false,
+  })));
+  const fixture = (title: string, slug: string) => ({
+    title, slug, durationDays: 2, recommendedGroupSize: 2, stopCount: 3,
+    destinationCity: 'Goa', destinationCountry: 'India', visibility: 'PUBLIC_COMMUNITY',
+  });
+  await page.route('**/api/v1/**', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/auth/me')) return route.fulfill({ json: { success: true, data: { user: {
+      id: 'fixture-traveler', _id: 'fixture-traveler', role: 'user', email: 'fixture@example.test',
+    } } } });
+    if (!url.pathname.endsWith('/community/blueprints')) return route.fulfill({ json: { success: true, data: { blueprints: [] } } });
+    const tag = url.searchParams.get('tag');
+    const page = Number(url.searchParams.get('page') ?? 1);
+    const popular = url.searchParams.get('sort') === 'popular';
+    const title = tag === 'coastal' ? 'Coastal fixture' : page === 2 ? 'Second page fixture'
+      : popular ? 'Most used fixture' : 'Newest fixture';
+    return route.fulfill({ json: { success: true, data: {
+      blueprints: [fixture(title, title.toLowerCase().replaceAll(' ', '-'))],
+      pagination: { page, total: tag ? 1 : 13, totalPages: tag ? 1 : 2 },
+    } } });
+  });
+  await page.goto('/community');
+  await expect(page.getByRole('heading', { name: 'Newest fixture' })).toBeVisible();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Second page fixture' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Sort templates' }).selectOption('popular');
+  await expect(page.getByRole('heading', { name: 'Most used fixture' })).toBeVisible();
+  const response = page.waitForResponse(r => r.url().includes('tag=coastal') && r.url().includes('page=1'));
+  await page.getByRole('textbox', { name: 'Filter by traveler style tag' }).fill('coastal');
+  await response;
+  await expect(page.getByRole('heading', { name: 'Coastal fixture' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Template pages' })).toHaveCount(0);
+});
+
 test('template discovery, preview and explicit retry-safe copy', async ({ page, context, baseURL }) => {
   await context.addCookies([{ name: 'wakeru_access_token', value: 'qa_demo_token', url: baseURL! }]);
   const template = {
@@ -48,8 +87,12 @@ test('template discovery, preview and explicit retry-safe copy', async ({ page, 
   if (await banner.isVisible()) await banner.click();
   const search = page.getByPlaceholder('Search destinations or themes');
   await search.fill('missing');
+  const tag = page.getByRole('textbox', { name: 'Filter by traveler style tag' });
+  await tag.fill('coastal');
   await expect(page.getByText('No matching templates')).toBeVisible();
-  await search.clear();
+  await page.getByRole('button', { name: 'Clear search and filters' }).click();
+  await expect(search).toHaveValue('');
+  await expect(tag).toHaveValue('');
   await page.getByRole('link', { name: 'Use template Coastal walk' }).click();
   await expect(page.getByText('Use this template', { exact: true })).toBeVisible();
   expect(keys).toEqual([]);

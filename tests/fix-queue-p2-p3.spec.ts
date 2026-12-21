@@ -16,12 +16,12 @@ const TEST_USER = {
   },
 };
 
-async function seedAuthCookieAndConsent(context: BrowserContext, page: Page) {
+async function seedAuthCookieAndConsent(context: BrowserContext, page: Page, baseURL = 'http://localhost:3000') {
   await context.addCookies([
     {
       name: 'wakeru_access_token',
       value: 'qa_demo_token',
-      url: 'http://localhost:3000',
+      url: baseURL,
     },
   ]);
   await page.addInitScript(() => {
@@ -30,6 +30,10 @@ async function seedAuthCookieAndConsent(context: BrowserContext, page: Page) {
         'wakeru_cookie_consent_v1',
         JSON.stringify({ necessary: true, analytics: false, updatedAt: new Date().toISOString() }),
       );
+      localStorage.setItem('wakeru_consent_preferences_v1', JSON.stringify({
+        hasRecordedDecision: true, source: 'banner', updatedAt: new Date().toISOString(),
+        location: false, camera: false, contacts: false, marketing: false, analytics: false,
+      }));
     } catch {
       // ignore storage errors
     }
@@ -487,8 +491,8 @@ test('WAK-06: sent invitation retains trip and traveler after reload, WAK-09 bra
   }
 });
 for (const method of ['cash', 'bank_transfer']) {
-  test('WAK-12 cancel and explicitly confirm ' + method, async ({context, page}) => {
-    await seedAuthCookieAndConsent(context,page);
+  test('WAK-12 cancel and explicitly confirm ' + method, async ({context, page, baseURL}) => {
+    await seedAuthCookieAndConsent(context, page, baseURL);
     const claims: unknown[] = [];
     await page.route('**/api/**', route => {
       const url = route.request().url();
@@ -523,6 +527,52 @@ for (const method of ['cash', 'bank_transfer']) {
     expect(claims).toEqual([{paymentMethod:method}]);
   });
 }
+
+test('WAK-36 submits an exact installment and displays the claim and remaining balance', async ({ context, page, baseURL }) => {
+  await seedAuthCookieAndConsent(context, page, baseURL);
+  const claims: unknown[] = [];
+  let role: 'payer' | 'receiver' = 'payer';
+  await page.route('**/api/**', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const confirmed = claims.length === 2;
+    const transaction = {
+      _id: 'tx_1', from: 'usr_manish', to: 'usr_friend', fromName: 'Manish', toName: 'Friend',
+      amountBase: confirmed ? 87.66 : 100, status: claims.length === 1 ? 'initiated' : 'pending',
+      claimId: claims.length === 1 ? 'claim_1' : undefined,
+      claimedAmountBase: claims.length === 1 ? 12.34 : undefined,
+    };
+    const settlement = { _id: 'stl', tripId: 'trip_goa', baseCurrency: 'INR', transactions: [transaction] };
+    if (url.pathname.endsWith('/transactions/tx_1/settle') || url.pathname.endsWith('/transactions/tx_1/confirm')) {
+      claims.push(request.postDataJSON());
+    }
+    const data = url.pathname.endsWith('/auth/me')
+      ? { user: role === 'payer' ? TEST_USER : { ...TEST_USER, _id: 'usr_friend', id: 'usr_friend', displayName: 'Friend' } }
+      : url.pathname.endsWith('/history') ? { history: [] }
+        : url.pathname.includes('/settlements/trip/trip_goa') ? { settlement, transaction } : {};
+    return route.fulfill({ json: { success: true, data } });
+  });
+  await page.goto('/settlements/trip_goa');
+  await page.getByRole('button', { name: 'Mark Paid' }).first().click();
+  const amount = page.getByRole('textbox', { name: 'Payment amount (INR)' });
+  const submit = page.getByRole('button', { name: 'Send payment claim' });
+  await amount.fill('101');
+  await submit.click();
+  await expect(page.getByText('Invalid payment amount')).toBeVisible();
+  expect(claims).toEqual([]);
+  await amount.fill('12.34');
+  await submit.click();
+  await expect(page.getByText('Awaiting confirmation of ₹12.34')).toBeVisible();
+  expect(claims).toEqual([{ paymentMethod: 'cash', partialAmount: 12.34 }]);
+  await page.getByRole('button', { name: 'Timeline', exact: true }).click();
+  await expect(page.getByText('Awaiting confirmation of ₹12.34')).toBeVisible();
+  role = 'receiver';
+  await page.reload();
+  await expect(page.getByText('Awaiting confirmation of ₹12.34')).toBeVisible();
+  await page.getByRole('button', { name: 'Confirm', exact: true }).first().click();
+  await expect(page.getByText('₹87.66', { exact: true }).first()).toBeVisible();
+  expect(claims[1]).toMatchObject({ claimId: 'claim_1' });
+});
 
 test('WAK-33 total spent shows a loading skeleton during a delayed first response',async ({context,page})=>{
   await seedAuthCookieAndConsent(context,page);

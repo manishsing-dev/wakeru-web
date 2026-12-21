@@ -195,6 +195,7 @@ export function CommunityPlansClient() {
 
   const pages = data?.pagination?.totalPages || 1;
   const hasCached = Boolean(data);
+  const hasFilters = Boolean(searchText.trim() || styleTag.trim() || activeFilter !== 'all');
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 rounded-2xl p-3 md:p-5" style={{ background: 'color-mix(in srgb, var(--token-semantic-colors-surface-raised) 72%, transparent)', color: 'var(--token-semantic-colors-text-primary)' }}>
@@ -314,6 +315,13 @@ export function CommunityPlansClient() {
                 icon="map"
                 title="No matching templates"
                 description="No public itineraries match your current search or filter."
+                actionLabel={hasFilters ? 'Clear search and filters' : undefined}
+                onAction={hasFilters ? () => {
+                  setSearchText('');
+                  setStyleTag('');
+                  setActiveFilter('all');
+                  setPage(1);
+                } : undefined}
               />
             </Card>
           ) : (

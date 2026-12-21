@@ -127,7 +127,7 @@ export function useConfirmPayment() {
       invalidateTripSettlementQueries(queryClient, tripId, true);
       showToast.success(
         'Payment Confirmed! 🎉',
-        'Transfer confirmed and balance settled.',
+        'Payment receipt recorded.',
       );
       if (data?.notificationStatus === 'FAILED') {
         showToast.info(
@@ -169,7 +169,7 @@ export function useConfirmTransaction() {
       invalidateTripSettlementQueries(queryClient, tripId, true);
       showToast.success(
         'Payment Confirmed! 🎉',
-        'Transfer confirmed and balance settled.',
+        'Payment receipt recorded.',
       );
       if (data?.notificationStatus === 'FAILED') {
         showToast.info(
@@ -253,15 +253,18 @@ export function useSettleSingle() {
       transactionId,
       paymentMethod,
       notes,
+      partialAmount,
     }: {
       tripId: string;
       transactionId: string;
       paymentMethod?: 'cash' | 'bank_transfer' | 'upi' | 'other';
       notes?: string;
+      partialAmount?: number;
     }) => {
       const response = await settlementsApi.settleSingle(tripId, transactionId, {
         paymentMethod,
         notes,
+        partialAmount,
       });
       return response.data as typeof response.data & SettlementNotificationMeta;
     },
