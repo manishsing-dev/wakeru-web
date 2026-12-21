@@ -1186,6 +1186,9 @@ export function useUpdateVendorBusiness() {
     }) => localVendorApi.updateBusiness(id, data),
     onSuccess: (_res, variables) => {
       void queryClient.invalidateQueries({
+        queryKey: queryKeys.local.vendorSetupChecklist(variables.id),
+      });
+      void queryClient.invalidateQueries({
         queryKey: queryKeys.local.vendorBusinesses,
       });
       void queryClient.invalidateQueries({
@@ -1510,10 +1513,17 @@ export function useCreateVendorService() {
       businessId: string;
       data: Partial<BusinessService>;
     }) => localVendorApi.createService(businessId, data),
-    onSuccess: (_res, variables) => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.local.vendorServices(variables.businessId),
-      });
+    onSuccess: async (result, variables) => {
+      const key = queryKeys.local.vendorServices(variables.businessId);
+      const created = result?.data;
+      if (created?.id && queryClient.getQueryData<BusinessService[]>(key)) {
+        await queryClient.cancelQueries({ queryKey: key, exact: true });
+        queryClient.setQueryData<BusinessService[]>(key, previous =>
+          [...(previous ?? []).filter(item => item.id !== created.id), created],
+        );
+      } else {
+        void queryClient.invalidateQueries({ queryKey: key });
+      }
       void queryClient.invalidateQueries({
         queryKey: queryKeys.local.services(variables.businessId),
       });

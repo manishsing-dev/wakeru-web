@@ -9,6 +9,8 @@ import {
   useUpdateBlueprintVisibility,
 } from '@/hooks/useCommunity';
 import { useDebounce } from '@/hooks/useDebounce';
+import { formatTemplateCount } from '@/lib/communityTemplateLabels';
+import { useRegionStore } from '@/stores/region.store';
 import { TemplateCard } from './TemplateCard';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
@@ -153,6 +155,7 @@ function MyBlueprintCard({
 }
 
 export function CommunityPlansClient() {
+  const language = useRegionStore(state => state.language);
   const router = useRouter();
   const [scope, setScope] = useState<'explore' | 'mine'>('explore');
   const [searchText, setSearchText] = useState('');
@@ -194,7 +197,7 @@ export function CommunityPlansClient() {
   const hasCached = Boolean(data);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 rounded-2xl p-3 md:p-5" style={{ background: 'var(--token-semantic-colors-surface-raised)', color: 'var(--token-semantic-colors-text-primary)' }}>
+    <div className="mx-auto max-w-6xl space-y-6 rounded-2xl p-3 md:p-5" style={{ background: 'color-mix(in srgb, var(--token-semantic-colors-surface-raised) 72%, transparent)', color: 'var(--token-semantic-colors-text-primary)' }}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Typography variant="h1" weight="bold" color="textPrimary">
@@ -284,7 +287,7 @@ export function CommunityPlansClient() {
               onChange={value => { setActiveFilter(value); setPage(1); }}
             />
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              <span aria-live="polite">{isLoading ? 'Finding templates…' : (data?.pagination?.total ?? blueprints.length) + ' templates'}</span>
+              <span aria-live="polite">{isLoading ? 'Finding templates…' : formatTemplateCount(data?.pagination?.total ?? blueprints.length, language)}</span>
               <select aria-label="Sort templates" className="min-h-11 rounded-xl border bg-transparent px-3" value={sort}
                 onChange={e => { setSort(e.target.value === 'popular' ? 'popular' : 'newest'); setPage(1); }}>
                 <option value="newest">Newest first</option>

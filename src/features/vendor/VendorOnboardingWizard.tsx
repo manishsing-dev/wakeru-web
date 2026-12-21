@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
@@ -151,6 +151,8 @@ export function VendorOnboardingWizard() {
   } | null>(null);
 
   // Step 4: First business listing
+  const listingPhoneRef = useRef<HTMLInputElement>(null);
+  const [listingPhoneError, setListingPhoneError] = useState('');
   const [showNewListingForm, setShowNewListingForm] = useState(false);
   const defaultIso = getDefaultCountryIsoForRegion(regionCode);
   const [geo, setGeo] = useState<GeoLocationSelection>(() => ({
@@ -430,7 +432,8 @@ export function VendorOnboardingWizard() {
       return;
     }
     if (listingPhone.trim().length < 5) {
-      setStepError('Contact phone number is required.');
+      setListingPhoneError('Enter a business phone number.');
+      listingPhoneRef.current?.focus();
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(listingEmail.trim())) {
@@ -947,8 +950,14 @@ export function VendorOnboardingWizard() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <PhoneInput
                   label="Business Phone"
+                  required
+                  inputRef={listingPhoneRef}
                   value={listingPhone}
-                  onChange={setListingPhoneInput}
+                  error={listingPhoneError}
+                  onChange={value => {
+                    setListingPhoneInput(value);
+                    setListingPhoneError('');
+                  }}
                   defaultIso2={geo.countryIso2 || defaultIso}
                 />
                 <Input
@@ -1109,7 +1118,7 @@ export function VendorOnboardingWizard() {
                   ? 'Status unavailable right now — open Payouts & Tax to retry.'
                   : payoutDone
                     ? 'Payout destination configured.'
-                    : 'Not configured yet (optional until you enable online payments).'}
+                    : 'You can finish creating a draft without a payout account. The launch checklist will show any remaining payout and verification steps.'}
               </p>
             </div>
             <Button

@@ -11,6 +11,7 @@ import {
 import { useRegionStore } from '@/stores/region.store';
 
 export interface PhoneInputProps {
+  inputRef?: React.Ref<HTMLInputElement>;
   label?: string;
   value: string;
   onChange: (nextE164: string) => void;
@@ -24,6 +25,7 @@ export interface PhoneInputProps {
 }
 
 export function PhoneInput({
+  inputRef,
   label = 'Phone Number',
   value,
   onChange,
@@ -102,6 +104,7 @@ export function PhoneInput({
         </select>
 
         <input
+          ref={inputRef}
           id={inputId}
           type="tel"
           inputMode="numeric"
@@ -109,6 +112,8 @@ export function PhoneInput({
           value={nationalDigits}
           disabled={disabled}
           required={required}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error || helperText ? `${inputId}-message` : undefined}
           onChange={(e) => handleDigitsChange(e.target.value)}
           placeholder={
             placeholder ||
@@ -124,6 +129,7 @@ export function PhoneInput({
 
       {error ? (
         <p
+          id={`${inputId}-message`}
           role="alert"
           className="text-xs font-medium"
           style={{ color: 'var(--token-semantic-colors-feedback-error-text)' }}
@@ -132,6 +138,7 @@ export function PhoneInput({
         </p>
       ) : helperText ? (
         <p
+          id={`${inputId}-message`}
           className="text-xs"
           style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
         >

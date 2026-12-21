@@ -25,6 +25,13 @@ export function SetupChecklistCard({ checklist, compact = false }: SetupChecklis
     nextStep,
     steps,
   } = checklist;
+  const base = `/vendor/businesses/${checklist.businessId}`;
+  const profile = steps.find(step => step.key === 'business_profile');
+  const profileActions = [
+    { requirement: 'Map pin coordinates', label: 'Set map pin', href: `${base}#map-pin` },
+    { requirement: 'At least 1 venue photo', label: 'Upload venue photo', href: `${base}/media` },
+  ].filter(action => profile?.missingItems.includes(action.requirement));
+  const nextAction = nextStep?.key === 'business_profile' ? profileActions[0] : undefined;
 
   return (
     <Card className="vendor-checklist-card" variant="outlined" padding="md">
@@ -51,9 +58,9 @@ export function SetupChecklistCard({ checklist, compact = false }: SetupChecklis
             <Button
               size="sm"
               variant="primary"
-              onClick={() => router.push(nextStep.href)}
+              onClick={() => router.push(nextAction?.href ?? nextStep.href)}
             >
-              {nextStep.ctaLabel}
+              {nextAction?.label ?? nextStep.ctaLabel}
             </Button>
           ) : (
             <Button
@@ -65,6 +72,15 @@ export function SetupChecklistCard({ checklist, compact = false }: SetupChecklis
             </Button>
           )}
         </div>
+        {profileActions.length > 0 ? (
+          <div className="flex flex-wrap gap-2" aria-label="Business profile requirements" role="group">
+            {profileActions.map(action => (
+              <Button key={action.href} size="sm" variant="outline" onClick={() => router.push(action.href)}>
+                {action.label}
+              </Button>
+            ))}
+          </div>
+        ) : null}
 
         <div
           className="vendor-checklist-progress"
@@ -87,11 +103,12 @@ export function SetupChecklistCard({ checklist, compact = false }: SetupChecklis
           {steps.map((step) => {
             const isNext = nextStep?.key === step.key;
             const needsAction = step.status === 'action_required' || step.status === 'in_review';
+            const profileAction = step.key === 'business_profile' ? profileActions[0] : undefined;
             return (
               <button
                 key={step.key}
                 type="button"
-                onClick={() => router.push(step.href)}
+                onClick={() => router.push(profileAction?.href ?? step.href)}
                 className={`vendor-checklist-step text-left rounded-xl border p-3 transition-colors hover:bg-surface-muted flex items-start justify-between gap-2.5 ${
                   step.completed ? 'is-complete' : needsAction ? 'needs-action' : 'is-pending'
                 }`}
@@ -135,7 +152,7 @@ export function SetupChecklistCard({ checklist, compact = false }: SetupChecklis
                   </div>
                 </div>
                 {needsAction ? (
-                  <span className="vendor-checklist-step-action">{step.ctaLabel}</span>
+                  <span className="vendor-checklist-step-action">{profileAction?.label ?? step.ctaLabel}</span>
                 ) : (
                   <AppIcon name="chevron-right" size={14} color="var(--token-semantic-colors-text-tertiary)" />
                 )}

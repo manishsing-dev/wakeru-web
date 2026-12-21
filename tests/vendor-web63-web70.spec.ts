@@ -28,6 +28,336 @@ test.beforeEach(async ({ page, baseURL }) => {
   });
 });
 
+for (const { currency, initial, edited, createdMinor, editedMinor } of [
+  { currency: 'INR', initial: '1250.50', edited: '1375.51', createdMinor: 125050, editedMinor: 137551 },
+  { currency: 'USD', initial: '125.25', edited: '126.31', createdMinor: 12525, editedMinor: 12631 },
+  { currency: 'VND', initial: '1250', edited: '1375', createdMinor: 1250, editedMinor: 1375 },
+]) {
+  test(`vendor service pricing round-trips exact ${currency} minor units`, async ({ page }) => {
+    let service: Record<string, unknown> | undefined;
+    const creates: unknown[] = [];
+    const edits: unknown[] = [];
+    let rejectSave = currency === 'INR';
+    await page.route('**/api/v1/master/geo/countries', route => ok(route, [
+      { currency: 'INR' }, { currency: 'USD' }, { currency: 'VND' },
+    ]));
+    await page.route('**/api/v1/vendor/businesses/biz_qa/services', route => {
+      if (route.request().method() !== 'POST') return ok(route, service ? [service] : []);
+      if (rejectSave) {
+        rejectSave = false;
+        return route.fulfill({ status: 400, json: { success: false, message: 'Fixture rejected the save.' } });
+      }
+      const payload = route.request().postDataJSON();
+      creates.push(payload);
+      service = { ...payload, id: 'svc_price' };
+      return ok(route, service);
+    });
+    await page.route('**/api/v1/services/businesses/biz_qa/manage', route => ok(route, service ? [service] : []));
+    await page.route('**/api/v1/vendor/services/svc_price', route => {
+      const payload = route.request().postDataJSON();
+      edits.push(payload);
+      service = { ...service, ...payload, status: 'draft' };
+      return ok(route, service);
+    });
+    await page.goto(base + '/services?create=1');
+    await page.getByLabel('Selling currency').selectOption(currency);
+    await page.getByLabel('Service Name').fill('Fixture service');
+    await page.locator('#create-price-unit').selectOption({ index: 1 });
+    const price = page.getByRole('spinbutton', { name: `Price (${currency})` });
+    await price.fill(currency === 'VND' ? initial + '.1' : initial + '1');
+    await page.getByRole('button', { name: 'Save Draft', exact: true }).click();
+    await expect(page.getByText(currency === 'VND' ? /a whole amount/ : /up to 2 decimal places/).last()).toBeVisible();
+    expect(creates).toHaveLength(0);
+    await price.fill(initial);
+    if (currency === 'INR') {
+      const failed = page.waitForResponse(response => response.url().includes('/api/v1/vendor/businesses/biz_qa/services') &&
+        response.request().method() === 'POST' && response.status() === 400);
+      await page.getByRole('button', { name: 'Save Draft', exact: true }).click();
+      await failed;
+      await expect(page.getByRole('row', { name: /Fixture service/ })).toHaveCount(0);
+    }
+    await page.getByRole('button', { name: 'Save Draft', exact: true }).click();
+    await expect.poll(() => creates).toEqual([
+      expect.objectContaining({ currency, basePriceMinor: createdMinor, status: 'draft' }),
+    ]);
+    await expect(page.getByRole('row', { name: /Fixture service/ })).toHaveCount(1);
+    await page.goto(base + '/services');
+    await page.getByRole('row', { name: /Fixture service/ }).click();
+    await page.getByRole('button', { name: 'Edit Service', exact: true }).click();
+    await expect(price).toHaveValue(String(Number(initial)));
+    await price.fill(edited);
+    await page.getByRole('button', { name: 'Save Service', exact: true }).click();
+    await expect.poll(() => edits).toEqual([expect.objectContaining({ basePriceMinor: editedMinor })]);
+    expect(edits[0]).not.toHaveProperty('currency');
+    await page.goto(base + '/preview');
+    await page.reload();
+    const displayed = new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : 'en-US', {
+      style: 'currency', currency,
+    }).format(Number(edited));
+    await expect(page.getByText(displayed, { exact: false })).toBeVisible();
+  });
+}
+
+test('vendor booking filters preserve server totals and separate terminal statuses', async ({ page }) => {
+  await page.route('**/api/v1/vendor/businesses/biz_qa/booking-requests**', route => {
+    const query = new URL(route.request().url()).searchParams;
+    const status = query.get('status');
+    const current = Number(query.get('page'));
+    const row = (state: string, index: number) => ({
+      id: state + index, status: state, bookingReference: state + '-' + index,
+      createdAt: '2026-12-21T08:00:00Z', currency: 'INR',
+    });
+    const data = status === 'CANCELLED'
+      ? Array.from({ length: current === 1 ? 20 : 1 }, (_, i) => row(status, i + (current - 1) * 20))
+      : status ? [row(status, 0)] : ['DECLINED', 'CANCELLED', 'EXPIRED'].map(state => row(state, 0));
+    return route.fulfill({ json: {
+      success: true, data, pagination: status === 'CANCELLED'
+        ? { total: 21, totalPages: 2 } : { total: data.length, totalPages: 1 },
+    } });
+  });
+  await page.goto(base + '/bookings');
+  for (const status of ['declined', 'expired', 'cancelled']) {
+    await page.getByRole('button', { name: new RegExp('^' + status, 'i') }).click();
+    await expect(page.getByRole('row', { name: new RegExp(status + '-0', 'i') })).toBeVisible();
+    await expect(page.getByRole('button', { name: new RegExp('^' + status, 'i'), pressed: true }))
+      .toContainText(status === 'cancelled' ? '21' : '1');
+  }
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByText('Showing 1 of 21 requests (page 2 of 2)')).toBeVisible();
+  await expect(page.getByRole('row', { name: /cancelled-20/i })).toBeVisible();
+});
+
+test('availability shows the last included date and prevents an overlapping rate', async ({ page }) => {
+  const rules = [{
+    id: 'rate-20', serviceId: 'svc1', startDate: '2027-01-20', endDate: '2027-01-21',
+    isBlocked: false, priceOverrideMinor: 289000,
+  }];
+  const writes: unknown[] = [];
+  await page.route('**/api/v1/vendor/businesses/biz_qa/availability-overrides', route => {
+    if (route.request().method() === 'GET') return ok(route, rules);
+    const body = route.request().postDataJSON();
+    writes.push(body);
+    rules.push({ ...body, id: 'rate-19', endDate: '2027-01-20' });
+    return ok(route, rules.at(-1));
+  });
+  await page.goto(base + '/availability');
+  await expect(page.getByText('2027-01-20 → 2027-01-20')).toBeVisible();
+  await page.getByLabel(/Block Dates/).uncheck();
+  await page.locator('#ov-start').fill('2027-01-19');
+  await page.locator('#ov-end').fill('2027-01-20');
+  await page.locator('#ov-price').fill('3090');
+  await page.getByRole('button', { name: 'Save Availability Rule' }).click();
+  await expect(page.getByText(/Rate conflict on 2027-01-20/)).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await page.locator('#ov-end').fill('2027-01-19');
+  await page.getByRole('button', { name: 'Save Availability Rule' }).click();
+  await expect.poll(() => writes).toEqual([expect.objectContaining({
+    endDate: '2027-01-19', inclusiveEnd: true, priceOverrideMinor: 309000,
+  })]);
+  await page.reload();
+  await expect(page.getByText('2027-01-19 → 2027-01-19')).toBeVisible();
+});
+
+test('vendor service drawer manages keyboard focus', async ({ page }) => {
+  await page.goto(base + '/services');
+  const row = page.getByRole('row', { name: /Tour/ });
+  const dialog = page.getByRole('dialog');
+  const close = dialog.getByRole('button', { name: 'Close details' });
+  await row.press('Enter');
+  await expect(close).toBeFocused();
+  for (const key of ['Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key);
+    await expect.poll(() => dialog.evaluate(element => element.contains(document.activeElement))).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(row).toBeFocused();
+  await row.press('Space');
+  await close.click();
+  await expect(row).toBeFocused();
+});
+
+test('listing fields have names and dirty Cancel preserves input until discard', async ({ page }) => {
+  await page.goto(base + '/services');
+  await page.goto('/vendor/businesses/create');
+  await expect(page.getByLabel('Category', { exact: false })).toBeVisible();
+  await expect(page.getByLabel('Description', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: /Country(?! dial)/ })).toBeVisible();
+  const name = page.getByLabel('Business / Property Name');
+  await name.fill('Synthetic draft');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
+  await expect(name).toHaveValue('Synthetic draft');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
+  await expect(page).toHaveURL(/biz_qa\/services/);
+});
+
+for (const views of [0, 20]) {
+  test(`analytics rates agree with CSV with ${views} impressions`, async ({ page }) => {
+    await page.route('**/api/v1/vendor/businesses/biz_qa/analytics**', route => ok(route, {
+      views, impressions: views, bookings: 0, ctr: 0, revenueMinor: 0, totalSpentMinor: 0, currency: 'INR',
+    }));
+    await page.goto(base + '/analytics');
+    await expect(page.getByText(views ? '0.0% conversion' : 'No conversion data')).toBeVisible();
+    const [file] = await Promise.all([
+      page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click(),
+    ]);
+    const csv = await readFile(await file.path(), 'utf8');
+    expect(csv).toContain(`"Conversion Rate (%)","${views ? '0.0' : ''}"`);
+    expect(csv).toContain(`"CTR (%)","${views ? '0.00' : ''}"`);
+  });
+}
+
+test('hotel service switches activity fields and persists sellable room inventory', async ({ page }) => {
+  let saved: Record<string, unknown> | undefined;
+  await page.route(/\/api\/v1\/vendor\/businesses\/biz_qa(?:\?.*)?$/, route => ok(route, {
+    id: 'biz_qa', businessName: 'Fixture Hotel', category: 'hotel', status: 'draft',
+  }));
+  await page.route('**/api/v1/master/blueprints', route => ok(route, [
+    {
+      id: 'hotel-bp', masterItemSlug: 'hotel', vendorFormSchema: {
+        fields: [{ key: 'totalUnits', label: 'Total Rooms / Units', type: 'number', min: 1, max: 500 }],
+      },
+    },
+    {
+      id: 'activity-bp', masterItemSlug: 'tour_guide', vendorFormSchema: {
+        fields: [{ key: 'durationMins', label: 'Duration Minutes', type: 'number' }],
+      },
+    },
+  ]));
+  await page.route('**/api/v1/vendor/businesses/biz_qa/services', route => {
+    if (route.request().method() === 'GET') return ok(route, saved ? [saved] : []);
+    saved = { id: 'fixture-room', ...route.request().postDataJSON() };
+    return ok(route, saved);
+  });
+  await page.goto(base + '/services?create=1');
+  const type = page.locator('#create-service-type');
+  const units = page.getByRole('spinbutton', { name: 'Total Rooms / Units' });
+  await expect(units).toBeVisible();
+  await type.selectOption('activity');
+  await expect(page.getByLabel('Duration Minutes')).toBeVisible();
+  await expect(units).toHaveCount(0);
+  await type.selectOption('room');
+  await units.fill('4');
+  await page.getByLabel('Service Name').fill('Fixture Twin Room');
+  await page.getByRole('spinbutton', { name: 'Price (INR)' }).fill('2400');
+  await page.locator('#create-price-unit').selectOption({ index: 1 });
+  await page.getByRole('button', { name: 'Save Draft', exact: true }).click();
+  await expect.poll(() => saved).toMatchObject({ totalInventory: 4, attributes: { totalUnits: 4 } });
+  await page.goto(base + '/services');
+  await page.getByRole('row', { name: /Fixture Twin Room/ }).click();
+  await expect(page.getByText('Sellable inventory', { exact: true }).locator('..')).toContainText('4');
+});
+
+test('launch checklist routes map and photo requirements to their own editors', async ({ page }) => {
+  let coordinates: { latitude?: number; longitude?: number } = {};
+  await page.route(/\/api\/v1\/vendor\/businesses\/biz_qa(?:\?.*)?$/, route => {
+    if (route.request().method() === 'PATCH') coordinates = route.request().postDataJSON();
+    return ok(route, { id: 'biz_qa', businessName: 'Fixture Hotel', status: 'draft', ...coordinates });
+  });
+  await page.route('**/api/v1/vendor/businesses/biz_qa/setup-checklist', route => {
+    const profile = {
+      key: 'business_profile', title: 'Business Profile & Photos', status: 'action_required',
+      completed: false, ctaLabel: 'Upload Photos', href: base,
+      missingItems: coordinates.latitude ? ['At least 1 venue photo'] : ['Map pin coordinates', 'At least 1 venue photo'],
+    };
+    return ok(route, {
+      businessId: 'biz_qa', businessName: 'Fixture Hotel', completedCount: 0, totalCount: 1,
+      progressPercent: 0, lifecycle: { tone: 'neutral', label: 'Draft' }, nextStep: profile, steps: [profile],
+    });
+  });
+  await page.route('**/api/v1/vendor/businesses/biz_qa/media', route => ok(route, []));
+  await page.goto(base + '/overview');
+  const requirements = page.getByRole('group', { name: 'Business profile requirements' });
+  await requirements.getByRole('button', { name: 'Set map pin' }).click();
+  await expect(page).toHaveURL(/#map-pin$/);
+  await page.getByLabel('Latitude').fill('15.4');
+  await page.getByLabel('Longitude').fill('73.8');
+  await page.getByRole('button', { name: 'Save map pin' }).click();
+  await expect(page).toHaveURL(/\/overview$/);
+  expect(coordinates).toEqual({ latitude: 15.4, longitude: 73.8 });
+  await expect(requirements.getByRole('button', { name: 'Set map pin' })).toHaveCount(0);
+  await requirements.getByRole('button', { name: 'Upload venue photo' }).click();
+  await expect(page).toHaveURL(/\/media$/);
+  await expect(page.getByText('No photos uploaded yet')).toBeVisible();
+});
+
+test('guided draft requires Business Phone and focuses the inline error', async ({ page }) => {
+  let writes = 0;
+  await page.route(/\/api\/v1\/vendor\/businesses(?:\?.*)?$/, route => {
+    if (route.request().method() === 'POST') writes++;
+    return ok(route, []);
+  });
+  await page.goto('/vendor/onboarding?step=4');
+  await page.getByLabel('Business / Listing Name').fill('Fixture first listing');
+  await page.getByLabel('Street Address').fill('Synthetic address');
+  const cityInput = page.getByPlaceholder(/^City$/);
+  if (await cityInput.isVisible()) {
+    await cityInput.fill('Panaji');
+  } else {
+    await page.getByRole('combobox', { name: 'State / Region' }).selectOption('GA');
+    await page.getByRole('combobox', { name: /City/ }).selectOption({ label: 'Panaji' });
+  }
+  const phone = page.getByRole('textbox', { name: /Business Phone/ });
+  await expect(phone).toHaveAttribute('required', '');
+  await phone.fill('');
+  await page.getByRole('button', { name: 'Create Draft & Continue' }).click();
+  await expect(phone).toBeFocused();
+  await expect(phone).toHaveAccessibleDescription('Enter a business phone number.');
+  await expect(page.getByLabel('Business / Listing Name')).toHaveValue('Fixture first listing');
+  expect(writes).toBe(0);
+});
+
+test('community wallpaper stays visible behind both template tabs and preview labels render once', async ({ page }) => {
+  const blueprint = {
+    id: 'template_fixture', slug: 'goa-fixture', title: 'Goa Fixture', creatorUserId: 'usr_vendor_qa',
+    visibility: 'PUBLIC_COMMUNITY', destinationCity: 'Goa', destinationCountry: 'India',
+    durationDays: 3, currency: 'INR', recommendedGroupSize: 2,
+    days: [
+      { dayNumber: 1, title: 'Day 1: Day 1: Goa', stops: [] },
+      { dayNumber: 2, title: '', stops: [] },
+      { dayNumber: 3, title: 'Beach walk', stops: [] },
+    ],
+  };
+  await page.route('**/api/v1/community/blueprints**', route => ok(route, { blueprints: [blueprint], pagination: { total: 1 } }));
+  await page.route('**/api/v1/community/blueprints/mine', route => ok(route, { blueprints: [blueprint] }));
+  await page.route('**/api/v1/community/blueprints/goa-fixture', route => ok(route, { blueprint }));
+  await page.route('https://i.pinimg.com/**', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#376975"/></svg>',
+  }));
+  await page.goto('/community');
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const theme of ['light', 'dark']) {
+      for (const wallpaper of [false, true]) {
+        await page.evaluate(({ theme, wallpaper }) => {
+          localStorage.setItem('themeMode', theme);
+          localStorage.setItem('themePreset', theme);
+          localStorage.setItem('backgroundType', wallpaper ? 'image' : 'default');
+          localStorage.setItem('backgroundImage', 'cover_1');
+        }, { theme, wallpaper });
+        await page.reload();
+        await expect(page.getByText('1 template', { exact: true })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Preview Goa Fixture' })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Use template Goa Fixture' })).toBeVisible();
+        const wrapper = page.getByRole('heading', { name: 'Explore trip templates' }).locator(
+          'xpath=ancestor::div[contains(@class, "max-w-6xl")][1]',
+        );
+        await expect(wrapper).toHaveCSS('background-color', /\/ 0\.72|, 0\.72\)/);
+        await expect(page.locator('img[src*="9ef55f04aeae4fedfb720cc428659782"]')).toHaveCount(wallpaper ? 1 : 0);
+        await page.getByText(/^My Templates/).click();
+        await expect(page.getByText('Goa Fixture', { exact: true })).toBeVisible();
+        await page.getByText('Explore Templates', { exact: true }).click();
+      }
+    }
+  }
+  await page.getByRole('link', { name: 'Preview Goa Fixture' }).click();
+  await expect(page.getByText('Day 1: Goa', { exact: true })).toBeVisible();
+  await expect(page.getByText('Day 2', { exact: true })).toBeVisible();
+  await expect(page.getByText('Day 3: Beach walk', { exact: true })).toBeVisible();
+});
+
 test('WEB-67 protects amenities on failed read and saves explicit removal', async ({ page }) => {
   const pool = { id: '3b70b368-11fc-4d46-8c78-25f8144348f5', name: 'Pool' };
   let items = [pool];
@@ -56,6 +386,29 @@ test('WEB-67 protects amenities on failed read and saves explicit removal', asyn
   await expect.poll(() => writes).toEqual([[]]);
   await page.reload();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('WAK-VENDOR-A11Y-003 exposes the active analytics date range for mouse and keyboard', async ({ page }) => {
+  await page.route('**/api/v1/vendor/businesses/biz_qa/analytics**', route =>
+    ok(route, { views: 0, revenueMinor: 0, totalSpentMinor: 0, currency: 'INR' }));
+  await page.goto(base + '/analytics');
+
+  const ranges = page.getByRole('group', { name: 'Analytics date range' });
+  const selected = ranges.getByRole('button', { pressed: true });
+  const sevenDays = ranges.getByRole('button', { name: '7 Days', exact: true });
+  const oneYear = ranges.getByRole('button', { name: '1 Year', exact: true });
+
+  await expect(selected).toHaveCount(1);
+  await expect(selected).toHaveText('30 Days');
+  await oneYear.click();
+  await expect(selected).toHaveCount(1);
+  await expect(selected).toHaveText('1 Year');
+
+  await sevenDays.press('Enter');
+  await expect(selected).toHaveCount(1);
+  await expect(selected).toHaveText('7 Days');
+  await expect(sevenDays).toBeFocused();
+  await expect(oneYear).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('WEB-63 export requires a successful current timeframe, including genuine zeros', async ({ page }) => {

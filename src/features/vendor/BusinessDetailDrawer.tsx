@@ -23,6 +23,8 @@ export function BusinessDetailDrawer({
   headerActions,
 }: BusinessDetailDrawerProps) {
   const titleId = useId();
+  const panelRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
 
   useEffect(() => {
@@ -30,16 +32,38 @@ export function BusinessDetailDrawer({
   }, [onClose]);
 
   useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const previousOverflow = document.body.style.overflow;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCloseRef.current();
+      if (event.defaultPrevented || !panel.contains(document.activeElement)) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCloseRef.current();
+      }
+      if (event.key !== 'Tab') return;
+      const controls = Array.from(panel.querySelectorAll<HTMLElement>(
+        'a[href], button, input, select, textarea, [tabindex]',
+      )).filter(element =>
+        element.tabIndex >= 0 && !element.matches(':disabled') && element.getClientRects().length > 0,
+      );
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (!first || (event.shiftKey && document.activeElement === first) ||
+          (!event.shiftKey && document.activeElement === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last ?? panel : first ?? panel).focus();
+      }
     };
 
     document.body.style.overflow = 'hidden';
+    (closeRef.current ?? panel).focus();
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
+      if (trigger?.isConnected) trigger.focus();
     };
   }, []);
 
@@ -50,11 +74,14 @@ export function BusinessDetailDrawer({
     >
       <button
         type="button"
+        tabIndex={-1}
         aria-label="Close details"
         onClick={onClose}
         className="vendor-detail-drawer-backdrop absolute inset-0 cursor-default"
       />
       <aside
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -91,6 +118,7 @@ export function BusinessDetailDrawer({
           <div className="flex shrink-0 items-center gap-2">
             {headerActions}
             <button
+              ref={closeRef}
               type="button"
               onClick={onClose}
               aria-label="Close details"

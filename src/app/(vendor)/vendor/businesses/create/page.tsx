@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   useCreateVendorBusiness,
@@ -18,6 +18,7 @@ import { useTranslation } from '@/lib/i18n';
 import { getDefaultCountryIsoForRegion } from '@/lib/phone';
 import { useRegionStore } from '@/stores/region.store';
 import { showToast } from '@/stores/toast.store';
+import { showConfirmDialog } from '@/stores/dialog.store';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
@@ -114,6 +115,47 @@ export default function VendorBusinessCreatePage() {
     (typeof userRecord?.phoneNumber === 'string' ? userRecord.phoneNumber : '');
   const email = emailInput ?? defaultEmail;
   const phone = phoneInput ?? defaultPhone;
+  const dirty = Boolean(businessName || category || description || address || googleMapsUrl ||
+    geo.city || geo.stateName || geo.countryIso2 !== defaultIso ||
+    (phoneInput !== null && phone !== defaultPhone) || (emailInput !== null && email !== defaultEmail));
+  const confirmLeave = useCallback((leave: () => void) => {
+    if (!dirty) {
+      leave();
+      return;
+    }
+    showConfirmDialog({
+      title: 'Discard listing changes?',
+      message: 'Your changes to this listing have not been saved.',
+      confirmLabel: 'Discard changes',
+      cancelLabel: 'Keep editing',
+      destructive: true,
+      onConfirm: leave,
+    });
+  }, [dirty]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    const followLink = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
+          event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
+      const anchor = event.target.closest<HTMLAnchorElement>('a[href]');
+      if (!anchor || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return;
+      const url = new URL(anchor.href);
+      if (url.origin !== location.origin || url.pathname === location.pathname) return;
+      event.preventDefault();
+      confirmLeave(() => router.push(url.pathname + url.search + url.hash));
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    document.addEventListener('click', followLink, true);
+    return () => {
+      window.removeEventListener('beforeunload', beforeUnload);
+      document.removeEventListener('click', followLink, true);
+    };
+  }, [dirty, confirmLeave, router]);
 
   const effectiveCategory =
     category && categoryOptions.some((c) => c.key === category)
@@ -221,7 +263,7 @@ export default function VendorBusinessCreatePage() {
         title="Register Business"
         subtitle="Create a venue listing to publish services, offers, and receive bookings."
         backLabel="Vendor Hub"
-        onBack={() => router.back()}
+        onBack={() => confirmLeave(() => router.back())}
         className="lg:col-span-2"
       />
 
@@ -257,10 +299,12 @@ export default function VendorBusinessCreatePage() {
         />
 
         <div className="space-y-1">
-          <label className="block text-xs font-semibold text-text-secondary">
+          <label htmlFor="listing-category" className="block text-xs font-semibold text-text-secondary">
             Category
           </label>
           <select
+            id="listing-category"
+            required
             value={effectiveCategory}
             onChange={(e) => setCategory(e.target.value)}
             className="w-full rounded-xl border px-3 py-2 text-sm"
@@ -275,10 +319,11 @@ export default function VendorBusinessCreatePage() {
         </div>
 
         <div className="space-y-1">
-          <label className="block text-xs font-semibold text-text-secondary">
+          <label htmlFor="listing-description" className="block text-xs font-semibold text-text-secondary">
             Description
           </label>
           <textarea
+            id="listing-description"
             rows={3}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
@@ -357,7 +402,7 @@ export default function VendorBusinessCreatePage() {
       </Card>
 
       <div className="flex flex-wrap justify-end gap-2 lg:col-span-2">
-        <Button type="button" variant="outline" size="sm" onClick={() => router.back()}>
+        <Button type="button" variant="outline" size="sm" onClick={() => confirmLeave(() => router.back())}>
           Cancel
         </Button>
         <Button type="submit" variant="primary" size="sm" isLoading={createBusiness.isPending}>

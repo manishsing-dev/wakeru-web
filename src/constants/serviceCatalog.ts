@@ -667,10 +667,13 @@ export function resolveServiceBlueprintSlug(
   businessCategory?: string,
 ): string {
   const catSlug = String(businessCategory || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const svcSlug = String(serviceType || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (svcSlug === 'activity' && ['hotel', 'resort', 'homestay'].includes(BUSINESS_TO_BLUEPRINT_SLUG[catSlug])) {
+    return 'tour_guide';
+  }
   if (catSlug && BUSINESS_TO_BLUEPRINT_SLUG[catSlug]) {
     return BUSINESS_TO_BLUEPRINT_SLUG[catSlug];
   }
-  const svcSlug = String(serviceType || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
   if (svcSlug && svcSlug !== 'other' && SERVICE_TO_BLUEPRINT_SLUG[svcSlug]) {
     return SERVICE_TO_BLUEPRINT_SLUG[svcSlug];
   }

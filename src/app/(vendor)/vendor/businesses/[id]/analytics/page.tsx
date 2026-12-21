@@ -88,14 +88,14 @@ export default function BusinessAnalyticsPage({
       : Number(data?.revenue ?? 0);
 
   const conversionRate =
-    views > 0 ? ((bookings / views) * 100).toFixed(1) : '0.0';
+    views > 0 ? ((bookings / views) * 100).toFixed(1) : null;
   const visitorPct = views > 0 ? Math.min(100, Math.round((visitors / views) * 100)) : 0;
   const inquiryPct = views > 0 ? Math.min(100, Math.round((inquiries / views) * 100)) : 0;
   const bookingPct = views > 0 ? Math.min(100, Math.round((bookings / views) * 100)) : 0;
   const feederList = data?.feederCities || data?.topCities || [];
   const dailyTrend = data?.dailyTrend || [];
   const maxTrendImpressions = Math.max(1, ...dailyTrend.map((d) => d.impressions || 0));
-  const ctrPct = Number(data?.ctr ?? 0);
+  const ctrPct = (data?.impressions ?? views) > 0 ? Number(data?.ctr ?? 0).toFixed(2) : null;
   const adSpendMajor = minorToMajor(data?.totalSpentMinor ?? 0, currency);
   const hasMetrics = data.views != null && (data.revenueMinor != null || data.revenue != null) &&
     data.totalSpentMinor != null;
@@ -130,8 +130,8 @@ export default function BusinessAnalyticsPage({
       ['Unique Visitors', String(visitors)],
       ['Inquiries & Leads', String(inquiries)],
       ['Confirmed Bookings', String(bookings)],
-      ['Conversion Rate (%)', conversionRate],
-      ['CTR (%)', ctrPct.toFixed(2)],
+      ['Conversion Rate (%)', conversionRate ?? ''],
+      ['CTR (%)', ctrPct ?? ''],
       [`Revenue (${currency})`, revenueMajor.toFixed(decimals)],
       [`Ad Spend (${currency})`, adSpendMajor.toFixed(decimals)],
     ];
@@ -159,13 +159,18 @@ export default function BusinessAnalyticsPage({
             <Button size="sm" variant="outline" disabled={!canExport} onClick={handleExportCsv}>
               Export CSV
             </Button>
-            <div className="flex items-center gap-1.5 rounded-control border border-default bg-surface-muted p-1">
+            <div
+              role="group"
+              aria-label="Analytics date range"
+              className="flex items-center gap-1.5 rounded-control border border-default bg-surface-muted p-1"
+            >
               {(['7d', '30d', '90d', '1y'] as const).map((tf) => (
                 <button
                   key={tf}
                   type="button"
+                  aria-pressed={timeframe === tf}
                   onClick={() => setTimeframe(tf)}
-                  className={`rounded px-3 py-1 text-xs font-semibold transition-all ${
+                  className={`rounded px-3 py-1 text-xs font-semibold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 ${
                     timeframe === tf
                       ? 'bg-primary text-inverse shadow-xs'
                       : 'text-secondary hover:text-primary'
@@ -240,7 +245,7 @@ export default function BusinessAnalyticsPage({
                 {bookings.toLocaleString()}
               </div>
               <Badge variant="success" className="text-xs">
-                {conversionRate}% conversion
+                {conversionRate === null ? 'No conversion data' : `${conversionRate}% conversion`}
               </Badge>
             </Card>
 
@@ -289,7 +294,7 @@ export default function BusinessAnalyticsPage({
                       <div className="mb-1 flex justify-between text-xs font-medium">
                         <span>2. Unique Visitors</span>
                         <span className="font-bold tabular-nums">
-                          {visitors.toLocaleString()} ({visitorPct}%)
+                          {visitors.toLocaleString()} ({views > 0 ? `${visitorPct}%` : '—'})
                         </span>
                       </div>
                       <div className="h-3 w-full overflow-hidden rounded-full bg-surface-muted">
@@ -304,7 +309,7 @@ export default function BusinessAnalyticsPage({
                       <div className="mb-1 flex justify-between text-xs font-medium">
                         <span>3. Inquiries &amp; Leads</span>
                         <span className="font-bold tabular-nums">
-                          {inquiries.toLocaleString()} ({inquiryPct}%)
+                          {inquiries.toLocaleString()} ({views > 0 ? `${inquiryPct}%` : '—'})
                         </span>
                       </div>
                       <div className="h-3 w-full overflow-hidden rounded-full bg-surface-muted">
@@ -319,7 +324,7 @@ export default function BusinessAnalyticsPage({
                       <div className="mb-1 flex justify-between text-xs font-medium">
                         <span>4. Confirmed Bookings</span>
                         <span className="font-bold text-success tabular-nums">
-                          {bookings.toLocaleString()} ({conversionRate}%)
+                          {bookings.toLocaleString()} ({conversionRate === null ? '—' : `${conversionRate}%`})
                         </span>
                       </div>
                       <div className="h-3 w-full overflow-hidden rounded-full bg-surface-muted">
@@ -380,7 +385,7 @@ export default function BusinessAnalyticsPage({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle className="text-base">Daily Visibility &amp; Ad Performance</CardTitle>
                 <div className="flex items-center gap-2 text-xs text-secondary tabular-nums">
-                  <span>CTR: <strong className="text-primary">{ctrPct.toFixed(2)}%</strong></span>
+                  <span>CTR: <strong className="text-primary">{ctrPct === null ? '—' : `${ctrPct}%`}</strong></span>
                   <span>·</span>
                   <span>Ad Spend: <strong className="text-primary">{formatCurrency(adSpendMajor, currency)}</strong></span>
                 </div>

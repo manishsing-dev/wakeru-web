@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import Image from 'next/image';
 import { masterApi } from '@/api/master';
 import {
@@ -43,6 +44,8 @@ import { AppIcon } from '@/design-system/components/AppIcon';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
 import { formatCurrency } from '@/lib/formatters';
+import { toMajorUnits } from '@/lib/money';
+import { parseServicePrice, servicePriceError } from '@/features/vendor/servicePrice';
 
 const CATEGORY_FACILITIES_MAP: Record<string, string[]> = {
   room: [
@@ -123,6 +126,14 @@ export default function ServicesPage() {
   const [serviceName, setServiceName] = useState('');
   const [selectedServiceType, setSelectedServiceType] = useState<string | null>(null);
   const [price, setPrice] = useState('');
+  const [sellingCurrency, setSellingCurrency] = useState('INR');
+  const { data: marketplaceCountries } = useQuery({
+    queryKey: ['vendor', 'selling-currency-countries'],
+    queryFn: async () => (await masterApi.getGeoCountries()).data,
+  });
+  const sellingCurrencies = [...new Set(['INR', ...(marketplaceCountries?.flatMap(country =>
+    /^[A-Z]{3}$/.test(country.currency) ? [country.currency] : [],
+  ) ?? [])])].sort();
   const [priceUnit, setPriceUnit] = useState('');
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
@@ -141,6 +152,7 @@ export default function ServicesPage() {
   const [editSvcPriceUnit, setEditSvcPriceUnit] = useState('');
   const [editSvcDesc, setEditSvcDesc] = useState('');
   const [editSvcCapacity, setEditSvcCapacity] = useState('');
+  const [editSvcInventory, setEditSvcInventory] = useState('');
   const [editSvcAvailable, setEditSvcAvailable] = useState(true);
   const [editFieldErrors, setEditFieldErrors] = useState<Record<string, string>>({});
 
@@ -245,7 +257,8 @@ export default function ServicesPage() {
     };
   }, [localBlueprint, serviceType, businessCategory]);
 
-  const blueprint = localBlueprint || fetchedBlueprint;
+  const blueprint = localBlueprint || (fetchedBlueprint?.masterItemSlug ===
+    resolveServiceBlueprintSlug(serviceType, businessCategory) ? fetchedBlueprint : null);
 
   const clearFieldError = (key: string) => {
     setFieldErrors((prev) => {
@@ -307,9 +320,10 @@ export default function ServicesPage() {
     if (serviceName.trim().length < 2) {
       nextFieldErrors.serviceName = 'Service name must be at least 2 characters.';
     }
-    const parsedPrice = Number.parseFloat(price);
-    if (!price.trim() || !Number.isFinite(parsedPrice) || parsedPrice < 0) {
-      nextFieldErrors.price = 'Enter a valid non-negative price.';
+    const priceMinor = parseServicePrice(price, sellingCurrency);
+    if (priceMinor === null) nextFieldErrors.price = servicePriceError(sellingCurrency);
+    if (!sellingCurrencies.includes(sellingCurrency)) {
+      nextFieldErrors.price = 'Select a supported selling currency.';
     }
     if (!priceUnit.trim()) {
       nextFieldErrors.priceUnit = 'Select a standardized billing unit.';
@@ -325,7 +339,7 @@ export default function ServicesPage() {
     const sErrs = validateWebSchemaForm(blueprint?.vendorFormSchema, blueprintAttrs);
     setSchemaErrors(sErrs);
 
-    if (Object.keys(nextFieldErrors).length > 0 || Object.keys(sErrs).length > 0) {
+    if (priceMinor === null || Object.keys(nextFieldErrors).length > 0 || Object.keys(sErrs).length > 0) {
       setFieldErrors(nextFieldErrors);
       const firstErr = Object.values(nextFieldErrors)[0] || Object.values(sErrs)[0];
       setError(firstErr || 'Please review the highlighted fields.');
@@ -334,12 +348,11 @@ export default function ServicesPage() {
 
     setFieldErrors({});
     try {
-      const priceMinor = Math.round(parsedPrice * 100);
       const basePayload = buildCreateServicePayload({
         serviceName,
         serviceType: serviceType || 'other',
         basePriceMinor: priceMinor,
-        currency: 'INR',
+        currency: sellingCurrency,
         priceUnit,
         description,
         maxCapacity: capNum,
@@ -347,7 +360,15 @@ export default function ServicesPage() {
         facilities: selectedFacilities,
         blueprintAttributes: blueprintAttrs,
       });
-      const payload = saveAsDraft ? { ...basePayload, status: 'draft' as const, isAvailable: false } : basePayload;
+      const configuredUnits = Number(blueprintAttrs.totalUnits);
+      if (blueprintAttrs.totalUnits != null && blueprintAttrs.totalUnits !== '' &&
+          (!Number.isInteger(configuredUnits) || configuredUnits < 1 || configuredUnits > 500)) {
+        setError('Enter a whole unit count between 1 and 500.');
+        return;
+      }
+      const inventory = configuredUnits > 0 ? { totalInventory: configuredUnits } : {};
+      const servicePayload = { ...basePayload, ...inventory };
+      const payload = saveAsDraft ? { ...servicePayload, status: 'draft' as const, isAvailable: false } : servicePayload;
 
       const createdRes = await createVendorServiceMutation.mutateAsync({
         businessId: id,
@@ -496,11 +517,26 @@ export default function ServicesPage() {
             ) : null}
           </div>
 
+          <div>
+            <label htmlFor="service-currency" className="block text-sm font-medium mb-1">Selling currency</label>
+            <select
+              id="service-currency"
+              value={sellingCurrency}
+              onChange={(event) => {
+                setSellingCurrency(event.target.value);
+                clearFieldError('price');
+                clearFieldError('basePriceMinor');
+              }}
+              className="w-full rounded-control border border-default bg-surface px-3 py-2 text-sm"
+            >
+              {sellingCurrencies.map(currency => <option key={currency}>{currency}</option>)}
+            </select>
+          </div>
           <Input
-            label="Price (INR ₹)"
+            label={`Price (${sellingCurrency})`}
             required
             type="number"
-            step="1"
+            step="any"
             min="0"
             value={price}
             error={fieldErrors.price || fieldErrors.basePriceMinor}
@@ -584,13 +620,16 @@ export default function ServicesPage() {
         )}
 
         <div>
-          <label className="block text-sm font-medium mb-1">Service Description</label>
+          <label htmlFor="create-service-description" className="block text-sm font-medium mb-1">Service Description</label>
           <textarea
+            id="create-service-description"
             value={description}
             onChange={e => setDescription(e.target.value)}
             rows={2}
             className="w-full px-3 py-2 border border-default rounded-md bg-surface text-primary text-sm"
-            placeholder="Detail what is included, check-in timings, policies, or gear provided..."
+            placeholder={serviceType === 'room'
+              ? 'Describe room amenities, check-in arrangements, and what is included.'
+              : 'Describe what is included, what guests should bring, and any restrictions.'}
           />
         </div>
 
@@ -786,7 +825,7 @@ export default function ServicesPage() {
                       </TableCell>
                       <TableCell className="whitespace-nowrap !px-3 !py-2">
                         <p className="text-xs font-semibold text-primary">
-                          {formatCurrency(pMinor / 100, service.currency || 'INR')}
+                          {formatCurrency(toMajorUnits(pMinor, service.currency), service.currency || 'INR')}
                         </p>
                         <p className="mt-0.5 text-[10px] text-tertiary">
                           {service.priceUnit || 'per unit'}
@@ -885,9 +924,10 @@ export default function ServicesPage() {
                 onClick={() => {
                   setEditSvcName(selectedService.serviceName || selectedService.name || '');
                   setEditSvcPrice(
-                    String((selectedService.basePriceMinor ?? selectedService.priceMinor ?? 0) / 100),
+                    String(toMajorUnits(selectedService.basePriceMinor ?? selectedService.priceMinor ?? 0, selectedService.currency)),
                   );
                   setEditSvcPriceUnit(selectedService.priceUnit || '');
+                  setEditSvcInventory(String(selectedService.totalInventory ?? 1));
                   setEditSvcDesc(selectedService.description || '');
                   setEditSvcCapacity(
                     String(selectedService.maxCapacity ?? selectedService.capacity ?? ''),
@@ -913,17 +953,24 @@ export default function ServicesPage() {
                 e.preventDefault();
                 setError(null);
                 const nextErrs: Record<string, string> = {};
-                const numericPrice = Number.parseFloat(editSvcPrice);
+                const currency = selectedService.currency || 'INR';
+                const priceMinor = parseServicePrice(editSvcPrice, currency);
+                const isRoom = selectedService.serviceType === 'room';
+                const inventory = Number(editSvcInventory);
+                const inventoryChanged = isRoom && inventory !== (selectedService.totalInventory ?? 1);
+                if (isRoom && (!Number.isInteger(inventory) || inventory < 1 || inventory > 500)) {
+                  nextErrs.totalInventory = 'Enter a whole unit count between 1 and 500.';
+                }
                 if (!editSvcName.trim() || editSvcName.trim().length < 2) {
                   nextErrs.serviceName = 'Service title must be at least 2 characters.';
                 }
-                if (!Number.isFinite(numericPrice) || numericPrice < 0) {
-                  nextErrs.basePriceMinor = 'Enter a valid non-negative price.';
+                if (priceMinor === null) {
+                  nextErrs.basePriceMinor = servicePriceError(currency);
                 }
                 if (!editSvcPriceUnit.trim()) {
                   nextErrs.priceUnit = 'Select a billing unit.';
                 }
-                if (Object.keys(nextErrs).length > 0) {
+                if (priceMinor === null || Object.keys(nextErrs).length > 0) {
                   setEditFieldErrors(nextErrs);
                   return;
                 }
@@ -931,7 +978,11 @@ export default function ServicesPage() {
                 const capNum = editSvcCapacity ? Number.parseInt(editSvcCapacity, 10) : undefined;
                 const payload = {
                   serviceName: editSvcName.trim(),
-                  basePriceMinor: Math.round(numericPrice * 100),
+                  basePriceMinor: priceMinor,
+                  ...(inventoryChanged ? {
+                    totalInventory: inventory,
+                    attributes: { ...selectedService.attributes, totalUnits: inventory },
+                  } : {}),
                   priceUnit: editSvcPriceUnit.trim(),
                   description: editSvcDesc.trim() || undefined,
                   maxCapacity:
@@ -939,7 +990,8 @@ export default function ServicesPage() {
                       ? capNum
                       : undefined,
                   isAvailable: editSvcAvailable,
-                  status: (editSvcAvailable ? 'published' : 'paused') as BusinessService['status'],
+                  status: (editSvcAvailable ? 'published' :
+                    selectedService.status === 'draft' ? 'draft' : 'paused') as BusinessService['status'],
                 };
                 try {
                   await updateVendorServiceMutation.mutateAsync({
@@ -966,11 +1018,11 @@ export default function ServicesPage() {
               />
               <div className="grid grid-cols-2 gap-3">
                 <Input
-                  label="Price (INR)"
+                  label={`Price (${selectedService.currency || 'INR'})`}
                   required
                   type="number"
                   min="0"
-                  step="0.01"
+                  step="any"
                   value={editSvcPrice}
                   error={editFieldErrors.basePriceMinor}
                   onChangeText={setEditSvcPrice}
@@ -1004,6 +1056,17 @@ export default function ServicesPage() {
                 value={editSvcCapacity}
                 onChangeText={setEditSvcCapacity}
               />
+              {selectedService.serviceType === 'room' ? (
+                <Input
+                  label="Sellable rooms / units"
+                  type="number"
+                  min="1"
+                  max="500"
+                  value={editSvcInventory}
+                  error={editFieldErrors.totalInventory}
+                  onChangeText={setEditSvcInventory}
+                />
+              ) : null}
               <Input
                 label="Description"
                 value={editSvcDesc}
@@ -1060,7 +1123,7 @@ export default function ServicesPage() {
                       <dt className="text-[10px] uppercase tracking-wide text-tertiary">Price</dt>
                       <dd className="mt-1 text-sm font-bold text-primary">
                         {formatCurrency(
-                          (selectedService.basePriceMinor ?? selectedService.priceMinor ?? 0) / 100,
+                          toMajorUnits(selectedService.basePriceMinor ?? selectedService.priceMinor ?? 0, selectedService.currency),
                           selectedService.currency || 'INR',
                         )}
                         <span className="ml-1 text-xs font-normal text-secondary">
@@ -1076,8 +1139,14 @@ export default function ServicesPage() {
                     </div>
                     {selectedService.totalInventory !== undefined ? (
                       <div className="rounded-lg border p-3" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
-                        <dt className="text-[10px] uppercase tracking-wide text-tertiary">Inventory</dt>
+                        <dt className="text-[10px] uppercase tracking-wide text-tertiary">Sellable inventory</dt>
                         <dd className="mt-1 text-sm font-semibold text-primary">{selectedService.totalInventory}</dd>
+                        {selectedService.serviceType === 'room' && selectedService.attributes?.totalUnits != null &&
+                          Number(selectedService.attributes.totalUnits) !== selectedService.totalInventory ? (
+                          <dd className="mt-1 text-xs text-secondary">
+                            Bookings use this count. Edit the service to reconcile it with the previously configured total units.
+                          </dd>
+                        ) : null}
                       </div>
                     ) : null}
                     <div className="rounded-lg border p-3" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>

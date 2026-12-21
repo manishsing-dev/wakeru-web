@@ -1,6 +1,6 @@
 'use client';
 
-import React, { use, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { use, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { vendorApi } from '@/api/vendor';
 import type { BookingRequest } from '@/types/api';
@@ -17,7 +17,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatDate, formatDateRange, formatMinorCurrency } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 
-type BookingFilter = 'ALL' | 'REQUESTED' | 'ACCEPTED' | 'DECLINED' | 'COMPLETED';
+const BOOKING_FILTERS = ['ALL', 'REQUESTED', 'ACCEPTED', 'DECLINED', 'CANCELLED', 'EXPIRED', 'COMPLETED'] as const;
+type BookingFilter = (typeof BOOKING_FILTERS)[number];
 
 const DECLINE_PRESETS = [
   'Fully booked for this date/time',
@@ -127,34 +128,7 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
     };
   }, [id, page, statusFilter]);
 
-  const filteredBookings = useMemo(() => {
-    if (statusFilter === 'ALL') return bookings;
-    return bookings.filter((booking) => {
-      const status = getStatus(booking);
-      if (statusFilter === 'REQUESTED') return status === 'REQUESTED' || status === 'PENDING';
-      if (statusFilter === 'ACCEPTED') return status === 'ACCEPTED' || status === 'CONFIRMED';
-      if (statusFilter === 'DECLINED') {
-        return ['DECLINED', 'REJECTED', 'CANCELLED', 'EXPIRED'].includes(status);
-      }
-      return status === 'COMPLETED';
-    });
-  }, [bookings, statusFilter]);
-  const selectedBooking = filteredBookings.find((booking) => booking.id === selectedBookingId);
-
-  const counts = useMemo(() => {
-    return bookings.reduce(
-      (result, booking) => {
-        const status = getStatus(booking);
-        result.ALL += 1;
-        if (status === 'REQUESTED' || status === 'PENDING') result.REQUESTED += 1;
-        else if (status === 'ACCEPTED' || status === 'CONFIRMED') result.ACCEPTED += 1;
-        else if (status === 'COMPLETED') result.COMPLETED += 1;
-        else if (['DECLINED', 'REJECTED', 'CANCELLED', 'EXPIRED'].includes(status)) result.DECLINED += 1;
-        return result;
-      },
-      { ALL: 0, REQUESTED: 0, ACCEPTED: 0, DECLINED: 0, COMPLETED: 0 },
-    );
-  }, [bookings]);
+  const selectedBooking = bookings.find((booking) => booking.id === selectedBookingId);
 
   const handleTransition = async (
     requestId: string,
@@ -286,7 +260,7 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
       <BusinessNavTabs businessId={id} activeTab="bookings" />
 
       <div className="flex flex-wrap items-center gap-2">
-        {(['ALL', 'REQUESTED', 'ACCEPTED', 'DECLINED', 'COMPLETED'] as const).map((filter) => (
+        {BOOKING_FILTERS.map((filter) => (
           <button
             key={filter}
             type="button"
@@ -312,10 +286,10 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
                   : 'var(--token-semantic-colors-text-secondary)',
             }}
           >
-            {filter === 'ALL' ? 'All requests' : filter.toLowerCase()}{' '}
-            <span className="ml-1 tabular-nums">
-              {statusFilter === filter ? totalBookings : filter === 'ALL' ? totalBookings : counts[filter]}
-            </span>
+            {filter === 'ALL' ? 'All requests' : filter.toLowerCase()}
+            {statusFilter === filter && !loading && !error ? (
+              <span className="ml-1 tabular-nums">{totalBookings}</span>
+            ) : null}
           </button>
         ))}
       </div>
@@ -329,7 +303,7 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
           isRetrying={loading}
           onRetry={() => void loadBookings(page, statusFilter)}
         />
-      ) : filteredBookings.length === 0 ? (
+      ) : bookings.length === 0 ? (
         <Card variant="outlined">
           <CardContent className="py-10 text-center">
             <EmptyState
@@ -354,7 +328,7 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredBookings.map((booking) => (
+              {bookings.map((booking) => (
                 <TableRow
                   key={booking.id}
                   tabIndex={0}
@@ -409,7 +383,7 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
           </Table>
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2">
             <p className="text-xs text-tertiary tabular-nums">
-              Showing {filteredBookings.length} of {totalBookings} requests (page {page} of {totalPages})
+              Showing {bookings.length} of {totalBookings} requests (page {page} of {totalPages})
             </p>
             {totalPages > 1 ? (
               <div className="flex items-center gap-2">

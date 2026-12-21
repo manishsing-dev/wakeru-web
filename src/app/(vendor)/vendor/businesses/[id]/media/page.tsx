@@ -18,6 +18,8 @@ import { showConfirmDialog } from '@/stores/dialog.store';
 import { Badge } from '@/design-system/components/Badge';
 import { Input } from '@/design-system/components/Input';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
+import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '@/hooks/queryKeys';
 
 function extractErrMessage(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message) return err.message;
@@ -32,6 +34,7 @@ export default function BusinessMediaPage() {
   const params = useParams();
   const id = params.id as string;
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   const [media, setMedia] = useState<BusinessMedia[]>([]);
   const [loading, setLoading] = useState(true);
@@ -133,6 +136,7 @@ export default function BusinessMediaPage() {
       setIsCover(false);
       setMediaType('image');
       setShowAddForm(false);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.local.vendorSetupChecklist(id) });
       await reloadMedia();
     } catch (err: unknown) {
       console.error(err);
@@ -151,6 +155,7 @@ export default function BusinessMediaPage() {
       onConfirm: async () => {
         try {
           await vendorApi.deleteMedia(mediaId);
+          void queryClient.invalidateQueries({ queryKey: queryKeys.local.vendorSetupChecklist(id) });
           await reloadMedia();
         } catch (err: unknown) {
           console.error(err);
@@ -197,8 +202,8 @@ export default function BusinessMediaPage() {
         eyebrow="Gallery & Cover"
         title="Media Management"
         subtitle="Upload cover photos, interior shots, and clips. Reorder or pick your primary hero."
-        backLabel="Businesses"
-        onBack={() => router.push('/vendor')}
+        backLabel="Listing overview"
+        onBack={() => router.push(`/vendor/businesses/${id}/overview`)}
         actions={
           <Button variant="primary" size="sm" onClick={() => setShowAddForm(!showAddForm)}>
             {showAddForm ? 'Close Form' : '+ Add Photo / Media'}

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import {
   useMasterCities,
   useMasterCountries,
@@ -38,6 +38,7 @@ export function GeoCascadingSelects({
   value,
   onChange,
 }: GeoCascadingSelectsProps) {
+  const id = useId();
   const [useCustomCity, setUseCustomCity] = useState(false);
 
   const countriesQuery = useMasterCountries();
@@ -83,11 +84,13 @@ export function GeoCascadingSelects({
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       <div className="space-y-1">
-        <label className="block text-xs font-semibold text-text-secondary">
+        <label htmlFor={`${id}-country`} className="block text-xs font-semibold text-text-secondary">
           Country *
         </label>
         {countries.length > 0 ? (
           <select
+            id={`${id}-country`}
+            required
             value={resolvedIso2}
             onChange={(e) => {
               const nextIso = e.target.value;
@@ -115,6 +118,8 @@ export function GeoCascadingSelects({
           </select>
         ) : (
           <Input
+            id={`${id}-country`}
+            required
             value={value.countryName}
             onChangeText={(countryName) =>
               onChange({ ...value, countryName })
@@ -124,11 +129,12 @@ export function GeoCascadingSelects({
       </div>
 
       <div className="space-y-1">
-        <label className="block text-xs font-semibold text-text-secondary">
+        <label htmlFor={`${id}-state`} className="block text-xs font-semibold text-text-secondary">
           State / Region
         </label>
         {states.length > 0 ? (
           <select
+            id={`${id}-state`}
             value={resolvedStateCode}
             onChange={(e) => {
               const code = e.target.value;
@@ -156,6 +162,7 @@ export function GeoCascadingSelects({
           </select>
         ) : (
           <Input
+            id={`${id}-state`}
             placeholder="State / Province"
             value={value.stateName}
             onChangeText={(stateName) =>
@@ -168,10 +175,12 @@ export function GeoCascadingSelects({
       <div className="space-y-1">
         {cities.length > 0 ? (
           <>
-            <label className="block text-xs font-semibold text-text-secondary">
+            <label htmlFor={`${id}-city`} className="block text-xs font-semibold text-text-secondary">
               City *
             </label>
             <select
+              id={`${id}-city`}
+              required
               value={showingCustomCityInput ? '__custom__' : cityMatchesPreset ? value.city : ''}
               onChange={(e) => {
                 const v = e.target.value;
@@ -209,6 +218,8 @@ export function GeoCascadingSelects({
             </select>
             {showingCustomCityInput ? (
               <Input
+                label="City name"
+                required
                 placeholder="Enter city name"
                 value={value.city}
                 onChangeText={(city) =>
@@ -219,7 +230,8 @@ export function GeoCascadingSelects({
           </>
         ) : (
           <Input
-            label="City *"
+            label="City"
+            required
             placeholder="City"
             value={value.city}
             onChangeText={(city) =>

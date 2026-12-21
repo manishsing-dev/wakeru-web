@@ -11,6 +11,7 @@ import {
 } from '@/hooks/useCommunity';
 import { useAuth } from '@/features/auth/AuthContext';
 import { formatCurrency } from '@/lib/formatters';
+import { formatItineraryDay } from '@/lib/communityTemplateLabels';
 import { shareContent } from '@/lib/share';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
@@ -349,7 +350,7 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
             <Card key={day.dayNumber} variant="outlined" padding="md" className="space-y-3">
               <div className="flex items-center justify-between">
                 <Typography variant="h3" weight="bold" color="textPrimary">
-                  Day {day.dayNumber}: {day.title}
+                  {formatItineraryDay(day.dayNumber, day.title)}
                 </Typography>
                 <Badge variant="default" size="sm">
                   {day.stops.length} stops

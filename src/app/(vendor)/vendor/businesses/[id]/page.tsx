@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { LeafletMap } from '@/components/map/LeafletMap';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
 import {
   GeoCascadingSelects,
@@ -296,6 +297,15 @@ export default function VendorBusinessManagePage() {
         </div>
       </div>
 
+      <section id="map-pin" className="scroll-mt-20">
+        <ListingMapPin
+          key={`${business.id}:${business.latitude}:${business.longitude}`}
+          businessId={business.id}
+          latitude={business.latitude}
+          longitude={business.longitude}
+        />
+      </section>
+
       <Modal
         isOpen={editDetailsOpen}
         onClose={() => setEditDetailsOpen(false)}
@@ -330,5 +340,58 @@ export default function VendorBusinessManagePage() {
         </form>
       </Modal>
     </div>
+  );
+}
+
+function ListingMapPin({ businessId, latitude, longitude }: {
+  businessId: string;
+  latitude?: number | null;
+  longitude?: number | null;
+}) {
+  const router = useRouter();
+  const update = useUpdateVendorBusiness();
+  const [lat, setLat] = useState(latitude || longitude ? String(latitude ?? '') : '');
+  const [lng, setLng] = useState(latitude || longitude ? String(longitude ?? '') : '');
+  const [error, setError] = useState('');
+  const coordinates = { latitude: Number(lat), longitude: Number(lng) };
+  const valid = Boolean(lat.trim() && lng.trim())
+    && Math.abs(coordinates.latitude) <= 90 && Math.abs(coordinates.longitude) <= 180
+    && (coordinates.latitude !== 0 || coordinates.longitude !== 0);
+  const overview = `/vendor/businesses/${businessId}/overview`;
+
+  return (
+    <Card padding="md">
+      <form className="space-y-3" onSubmit={async event => {
+        event.preventDefault();
+        if (!valid) {
+          setError('Choose a map pin or enter valid latitude and longitude.');
+          return;
+        }
+        try {
+          await update.mutateAsync({ id: businessId, data: coordinates });
+          router.push(overview);
+        } catch (saveError) {
+          showToast.fromError(saveError, 'Unable to save the map pin');
+        }
+      }}>
+        <h2 className="text-sm font-semibold">Set map pin</h2>
+        <LeafletMap
+          height={240}
+          initialRegion={{ latitude: latitude || 20.59, longitude: longitude || 78.96 }}
+          markers={valid ? [{ id: businessId, ...coordinates, name: 'Listing location', type: 'stop' }] : []}
+          onMapPress={point => {
+            setLat(String(point.latitude));
+            setLng(String(point.longitude));
+            setError('');
+          }}
+        />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Input label="Latitude" type="number" step="any" value={lat} onChangeText={setLat} />
+          <Input label="Longitude" type="number" step="any" value={lng} onChangeText={setLng} />
+        </div>
+        {error ? <p role="alert" className="text-sm text-error">{error}</p> : null}
+        <Button type="submit" isLoading={update.isPending}>Save map pin</Button>
+      </form>
+    </Card>
   );
 }

@@ -12,6 +12,7 @@ import {
 } from '@/hooks/useLocal';
 import { extractServiceDisplayFields } from '@/constants/serviceCatalog';
 import { formatCurrency } from '@/lib/formatters';
+import { toMajorUnits } from '@/lib/money';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
 import {
   lifecycleToneToBadgeVariant,
@@ -349,7 +350,7 @@ export default function BusinessListingPreviewPage() {
                   <div className="flex items-center justify-between pt-1 border-t border-default">
                     <span className="font-bold text-sm text-primary tabular-nums">
                       {formatCurrency(
-                        (svc.basePriceMinor ?? svc.priceMinor ?? 0) / 100,
+                        toMajorUnits(svc.basePriceMinor ?? svc.priceMinor ?? 0, svc.currency),
                         svc.currency || 'INR',
                       )}
                       <span className="ml-1 text-xs font-normal text-secondary">

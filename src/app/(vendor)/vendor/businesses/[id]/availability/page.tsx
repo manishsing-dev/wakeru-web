@@ -3,7 +3,7 @@
 import React, { use, useCallback, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { vendorApi, formatMinorBigIntToMajor } from '@/api/vendor';
+import { vendorApi } from '@/api/vendor';
 import type {
   BusinessService,
   ServiceAvailabilityOverride,
@@ -15,6 +15,14 @@ import { Button } from '@/design-system/components/Button';
 import { Badge } from '@/design-system/components/Badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/design-system/components/Table';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
+import { parseServicePrice, servicePriceError } from '@/features/vendor/servicePrice';
+import { formatMinorCurrency } from '@/lib/formatters';
+
+function lastIncludedDate(exclusiveEnd: string): string {
+  const end = new Date(`${exclusiveEnd.slice(0, 10)}T00:00:00.000Z`);
+  end.setUTCDate(end.getUTCDate() - 1);
+  return end.toISOString().slice(0, 10);
+}
 
 export default function BusinessAvailabilityPage({
   params,
@@ -100,24 +108,52 @@ export default function BusinessAvailabilityPage({
     },
   });
   const slots = slotQuery.data ?? [];
+  const sellingCurrency = services.find(service => service.id === selectedServiceId)?.currency || 'INR';
   const canPublish = Boolean(selectedServiceId) && slotQuery.isSuccess && !slotQuery.isFetching && !submitting;
 
   const handleSaveOverride = async (e: React.FormEvent) => {
     e.preventDefault();
+    const lastDate = endDate || startDate;
+    const hasPrice = !isBlocked && Boolean(priceOverrideMajor.trim());
+    const priceMinor = hasPrice ? parseServicePrice(priceOverrideMajor, sellingCurrency) : null;
+    setFeedback(null);
+    if (lastDate < startDate) {
+      setError('End date must be on or after start date.');
+      return;
+    }
+    if (hasPrice && priceMinor === null) {
+      setError(servicePriceError(sellingCurrency));
+      return;
+    }
     setSubmitting(true);
     setError(null);
     setFeedback(null);
     try {
+      if (priceMinor !== null) {
+        const current = await vendorApi.getAvailabilityOverrides(id);
+        const conflict = (current.data || []).find(rule => {
+          if (rule.priceOverrideMinor == null) return false;
+          const sameScope = (rule.serviceId || '') === selectedServiceId;
+          if (!sameScope && rule.serviceId && selectedServiceId) return false;
+          const ruleStart = rule.startDate.slice(0, 10);
+          const ruleLast = lastIncludedDate(rule.endDate);
+          if (sameScope && ruleStart === startDate && ruleLast === lastDate) return false;
+          return ruleStart <= lastDate && ruleLast >= startDate;
+        });
+        if (conflict) {
+          const firstOverlap = [startDate, conflict.startDate.slice(0, 10)].sort()[1];
+          const currency = services.find(service => service.id === conflict.serviceId)?.currency || sellingCurrency;
+          setError(`Rate conflict on ${firstOverlap}. Existing rate ${formatMinorCurrency(conflict.priceOverrideMinor, currency)}, new rate ${formatMinorCurrency(priceMinor, sellingCurrency)}. Adjust the dates or remove the existing rule.`);
+          return;
+        }
+      }
       await vendorApi.upsertAvailabilityOverride(id, {
         serviceId: selectedServiceId || null,
         startDate,
-        endDate: endDate || startDate,
+        endDate: lastDate,
         inclusiveEnd: true,
         isBlocked,
-        priceOverrideMinor:
-          !isBlocked && priceOverrideMajor
-            ? Math.round(Number(priceOverrideMajor) * 100)
-            : null,
+        priceOverrideMinor: priceMinor,
         unitsAvailableOverride:
           !isBlocked && unitsOverride ? Number(unitsOverride) : null,
         note: note.trim() || null,
@@ -254,10 +290,12 @@ export default function BusinessAvailabilityPage({
                 {!isBlocked ? (
                   <div className="grid grid-cols-2 gap-3">
                     <div className="flex flex-col gap-1">
-                      <label htmlFor="ov-price" className="text-xs font-semibold">Override Rate (INR)</label>
+                      <label htmlFor="ov-price" className="text-xs font-semibold">Override Rate ({sellingCurrency})</label>
                       <input
                         id="ov-price"
                         type="number"
+                        min="0"
+                        step="any"
                         value={priceOverrideMajor}
                         onChange={e => setPriceOverrideMajor(e.target.value)}
                         className={fieldCls}
@@ -301,7 +339,7 @@ export default function BusinessAvailabilityPage({
                   {overrides.map(ov => (
                     <TableRow key={ov.id}>
                       <TableCell className="text-xs">
-                        {ov.startDate.slice(0, 10)} → {ov.endDate.slice(0, 10)}
+                        {ov.startDate.slice(0, 10)} → {lastIncludedDate(ov.endDate)}
                       </TableCell>
                       <TableCell className="text-xs">
                         {ov.isBlocked ? (
@@ -309,7 +347,7 @@ export default function BusinessAvailabilityPage({
                         ) : (
                           <span>
                             {ov.priceOverrideMinor !== null && ov.priceOverrideMinor !== undefined
-                              ? `₹${formatMinorBigIntToMajor(ov.priceOverrideMinor)} `
+                              ? `${formatMinorCurrency(ov.priceOverrideMinor, services.find(service => service.id === ov.serviceId)?.currency || 'INR')} `
                               : ''}
                             {ov.unitsAvailableOverride !== null && ov.unitsAvailableOverride !== undefined
                               ? `(${ov.unitsAvailableOverride} units)`
