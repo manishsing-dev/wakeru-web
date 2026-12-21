@@ -7,12 +7,12 @@ test('QA startup rejects missing origins, public targets and non-origin URLs', (
   try {
     for (const key of ['QA_API_ORIGIN', 'QA_SITE_ORIGIN']) {
       for (const value of ['', 'invalid', 'https://wakeru.net', 'https://wakeru.onrender.com.', 'https://qa.invalid/path']) {
-        process.env = { WAKERU_QA_MODE: 'true', QA_SITE_ORIGIN: 'https://qa.invalid',
+        process.env = { NODE_ENV: 'development', WAKERU_QA_MODE: 'true', QA_SITE_ORIGIN: 'https://qa.invalid',
           QA_API_ORIGIN: 'https://api.qa.invalid', [key]: value };
         assert.throws(configureQa, new RegExp(key));
       }
     }
-    process.env = { WAKERU_QA_MODE: 'true', QA_SITE_ORIGIN: 'http://localhost:3000',
+    process.env = { NODE_ENV: 'development', WAKERU_QA_MODE: 'true', QA_SITE_ORIGIN: 'http://localhost:3000',
       QA_API_ORIGIN: 'http://127.0.0.1:4000' };
     configureQa();
     assert.equal(process.env.WAKERU_API_BASE_URL, 'http://127.0.0.1:4000/api/v1');
