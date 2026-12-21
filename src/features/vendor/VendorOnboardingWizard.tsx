@@ -57,19 +57,6 @@ const STEP_META: Array<{
   { step: 6, title: 'Payouts & Launch', shortTitle: 'Launch', optional: true },
 ];
 
-const FALLBACK_CATEGORIES = [
-  { key: 'hotel', label: 'Hotel / Boutique Stay' },
-  { key: 'resort', label: 'Resort' },
-  { key: 'homestay', label: 'Homestay / Villa' },
-  { key: 'hostel', label: 'Hostel' },
-  { key: 'restaurant', label: 'Restaurant' },
-  { key: 'cafe', label: 'Cafe / Bakery' },
-  { key: 'cab', label: 'Cab / Transfers' },
-  { key: 'bike_rental', label: 'Bike / Scooter Rental' },
-  { key: 'car_rental', label: 'Car Rental' },
-  { key: 'tour_operator', label: 'Guided Tour / Experience' },
-  { key: 'activity_provider', label: 'Activity Provider' },
-];
 
 function parseStep(raw: string | null): WizardStep | null {
   const n = Number(raw);
@@ -202,12 +189,15 @@ export function VendorOnboardingWizard() {
         label: tMaster(item, item.name),
       }));
     }
-    return FALLBACK_CATEGORIES;
+    return [];
   }, [activeBusinessCategories, tMaster]);
   const effectiveCategory =
     category && categoryOptions.some((c) => c.key === category)
       ? category
-      : categoryOptions[0]?.key || 'hotel';
+      : '';
+  const categoryRef = useRef<HTMLSelectElement>(null);
+  const [categoryError, setCategoryError] = useState('');
+  const savingDraft = useRef(false);
 
   const resolvedCountryObj = useMemo(
     () => countries.find((c) => c.iso2 === geo.countryIso2),
@@ -424,8 +414,9 @@ export function VendorOnboardingWizard() {
       setStepError('Listing name must be at least 2 characters.');
       return;
     }
-    if (!address.trim()) {
-      setStepError('Street address is required.');
+    if (!effectiveCategory) {
+      setCategoryError('Select a listing category.');
+      categoryRef.current?.focus();
       return;
     }
     if (!geo.city.trim()) {
@@ -442,6 +433,9 @@ export function VendorOnboardingWizard() {
       return;
     }
 
+    if (savingDraft.current) return;
+    savingDraft.current = true;
+    const exit = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'exit';
     try {
       const res = await createBusiness.mutateAsync({
         businessName: businessName.trim(),
@@ -465,11 +459,14 @@ export function VendorOnboardingWizard() {
       }
       setShowNewListingForm(false);
       showToast.success('Draft Listing Created', 'Continue to optional KYC and payouts setup.');
-      goToStep(5, createdId);
+      if (exit) router.push('/vendor');
+      else goToStep(5, createdId);
     } catch (err) {
       const msg = normalizeApiError(err).message;
       setStepError(msg);
       showToast.error('Could Not Create Listing', msg);
+    } finally {
+      savingDraft.current = false;
     }
   };
 
@@ -922,16 +919,25 @@ export function VendorOnboardingWizard() {
                   </label>
                   <select
                     id="onboarding-category"
+                    ref={categoryRef}
+                    required
+                    aria-invalid={!!categoryError}
+                    aria-describedby={categoryError ? 'category-error' : undefined}
                     value={effectiveCategory}
-                    onChange={(e) => setCategory(e.target.value)}
+                    onChange={(e) => {
+                      setCategory(e.target.value);
+                      setCategoryError('');
+                    }}
                     className="min-h-11 rounded-control border border-default bg-surface px-3 text-sm text-primary focus:outline-none focus:ring-2"
                   >
+                    <option value="" disabled>{categoryOptions.length ? 'Choose a category' : 'Categories unavailable'}</option>
                     {categoryOptions.map((opt) => (
                       <option key={opt.key} value={opt.key}>
                         {opt.label}
                       </option>
                     ))}
                   </select>
+                  {categoryError && <span id="category-error" role="alert" className="text-sm text-danger">{categoryError}</span>}
                 </div>
               </div>
 
@@ -945,7 +951,7 @@ export function VendorOnboardingWizard() {
                 placeholder="Street, area, landmark"
                 value={address}
                 onChangeText={setAddress}
-                required
+                helpText="Optional for a private draft."
               />
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -990,6 +996,9 @@ export function VendorOnboardingWizard() {
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <Button type="button" variant="outline" size="sm" onClick={() => goToStep(3)}>
                   Back
+                </Button>
+                <Button type="submit" value="exit" variant="outline" disabled={createBusiness.isPending}>
+                  Save draft &amp; exit
                 </Button>
                 <Button type="submit" variant="primary" isLoading={createBusiness.isPending}>
                   Create Draft &amp; Continue

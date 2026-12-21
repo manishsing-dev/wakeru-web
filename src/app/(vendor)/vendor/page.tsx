@@ -9,7 +9,6 @@ import { localVendorApi } from '@/api/vendor';
 import { queryKeys } from '@/hooks/queryKeys';
 import { useDebouncedValue } from '@/hooks/useDebounce';
 import {
-  useActivateBusinessMode,
   useAllVendorBookingRequests,
   useRegisterVendor,
   useUpdateBookingRequestStatus,
@@ -119,12 +118,12 @@ export default function VendorDashboardPage() {
     enabled: hasVendor,
   });
 
-  const activateBusinessMode = useActivateBusinessMode();
   const registerVendor = useRegisterVendor();
   const updateStatus = useUpdateBookingRequestStatus();
 
   const businesses = useMemo(() => bizPage?.items ?? [], [bizPage?.items]);
   const sortedBusinesses = businesses;
+  const draft = businesses.find(b => b.status?.toLowerCase() === 'draft');
   const primaryIncompleteBusiness = useMemo(
     () =>
       businesses.find(
@@ -225,28 +224,15 @@ export default function VendorDashboardPage() {
                 variant="primary"
                 onClick={() => router.push('/vendor/onboarding')}
               >
-                Start Guided Registration
+                Create your first listing
               </Button>
-              <Button
-                variant="outline"
-                isLoading={activateBusinessMode.isPending}
-                onClick={() =>
-                  activateBusinessMode.mutate(undefined, {
-                    onSuccess: () => {
-                      showToast.success('Activated', 'Partner account activated.');
-                      void refetchSession();
-                      router.push('/vendor/onboarding?step=2');
-                    },
-                  })
-                }
-              >
-                Quick Activate
-              </Button>
+            </div>
+            <div>
               <Button
                 variant="ghost"
                 onClick={() => setShowRegisterForm((v) => !v)}
               >
-                {showRegisterForm ? 'Hide Registration Form' : 'Register Partner Login'}
+                {showRegisterForm ? 'Hide account options' : 'Account options · Separate partner login'}
               </Button>
             </div>
             {showRegisterForm && (
@@ -570,24 +556,24 @@ export default function VendorDashboardPage() {
           }
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              {totalCount === 0 ? (
+              {draft ? (
                 <Button
-                  variant="outline"
+                  variant="primary"
                   size="sm"
-                  onClick={() => router.push('/vendor/onboarding')}
+                  onClick={() => router.push(`/vendor/businesses/${draft.id}`)}
                   style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
                 >
-                  Guided setup
+                  Continue setup
                 </Button>
               ) : null}
               <Button
-                variant="primary"
+                variant={draft ? 'outline' : 'primary'}
                 size="sm"
-                onClick={() => router.push('/vendor/businesses/create')}
+                onClick={() => router.push(totalCount === 0 ? '/vendor/onboarding?step=4' : '/vendor/businesses/create')}
                 leftIcon={<AppIcon name="plus" size={15} />}
                 style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
               >
-                Add listing
+                {totalCount === 0 ? 'Create your first listing' : 'Add listing'}
               </Button>
             </div>
           }
@@ -757,8 +743,6 @@ export default function VendorDashboardPage() {
               totalCount === 0
                 ? 'Create your first stay, dining venue, or tour business to begin accepting bookings.'
                 : 'Try a different search or verification filter.',
-            actionLabel: totalCount === 0 ? 'Add listing' : undefined,
-            onAction: totalCount === 0 ? () => router.push('/vendor/businesses/create') : undefined,
           }}
           renderMobileRow={(business) => {
             const life = resolveUnifiedBusinessLifecycle(business);

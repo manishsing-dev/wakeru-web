@@ -282,15 +282,60 @@ test('launch checklist routes map and photo requirements to their own editors', 
   await expect(page.getByText('No photos uploaded yet')).toBeVisible();
 });
 
+for (const width of [390, 1440]) {
+  for (const theme of ['light', 'dark']) {
+    test(`draft category keyboard validation ${width} ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(mode => {
+        localStorage.setItem('themeMode', mode);
+        localStorage.setItem('themePreset', mode);
+      }, theme);
+      await page.goto('/vendor/onboarding?step=4');
+      await page.getByLabel('Business / Listing Name').fill('Private fixture');
+      await page.getByRole('button', { name: 'Save draft & exit' }).press('Enter');
+      const category = page.locator('#onboarding-category');
+      await expect(category).toBeFocused();
+      await expect(category).toHaveAccessibleDescription('Select a listing category.');
+      await expect(category).toHaveValue('');
+    });
+  }
+}
+
+test('private draft preview explains unavailable booking', async ({ page }) => {
+  await page.route('**/api/v1/vendor/businesses/biz_qa', route => ok(route, {
+    id: 'biz_qa', businessName: 'QA Studio', category: 'photographer', status: 'draft', city: 'Goa',
+  }));
+  await page.route('**/api/v1/services/businesses/biz_qa/manage', route => ok(route, [
+    { id: 'photo', name: 'Private session', status: 'draft', serviceType: 'package', basePriceMinor: 1234, currency: 'INR' },
+  ]));
+  await page.goto(base + '/preview');
+  await expect(page.getByText('Draft · Not visible to travelers')).toBeVisible();
+  await expect(page.getByText('Preview only · Booking unavailable')).toBeVisible();
+});
+
 test('guided draft requires Business Phone and focuses the inline error', async ({ page }) => {
+  await page.route('**/api/v1/master/bootstrap**', route => ok(route, {
+    regionCode: 'IN', categories: [], amenities: [], destinations: [], blueprints: [], priceUnits: [],
+    businessCategories: [{ slug: 'photographer', name: 'Event photography', isActive: true }],
+  }));
   let writes = 0;
   await page.route(/\/api\/v1\/vendor\/businesses(?:\?.*)?$/, route => {
-    if (route.request().method() === 'POST') writes++;
+    if (route.request().method() === 'POST') {
+      writes++;
+      expect(route.request().postDataJSON()).toMatchObject({ category: 'photographer', address: '' });
+      if (writes === 1) return route.fulfill({ status: 400, json: { success: false, message: 'Draft rejected' } });
+      return ok(route, { id: 'draft_qa' });
+    }
     return ok(route, []);
   });
   await page.goto('/vendor/onboarding?step=4');
   await page.getByLabel('Business / Listing Name').fill('Fixture first listing');
-  await page.getByLabel('Street Address').fill('Synthetic address');
+  const category = page.locator('#onboarding-category');
+  await expect(category).toHaveValue('');
+  await page.getByRole('button', { name: 'Save draft & exit' }).click();
+  await expect(category).toBeFocused();
+  await category.selectOption('photographer', { timeout: 10000 });
+  await expect(page.getByLabel('Street Address')).not.toHaveAttribute('required', '');
   const cityInput = page.getByPlaceholder(/^City$/);
   if (await cityInput.isVisible()) {
     await cityInput.fill('Panaji');
@@ -306,6 +351,15 @@ test('guided draft requires Business Phone and focuses the inline error', async 
   await expect(phone).toHaveAccessibleDescription('Enter a business phone number.');
   await expect(page.getByLabel('Business / Listing Name')).toHaveValue('Fixture first listing');
   expect(writes).toBe(0);
+  await phone.fill('9876543210');
+  const exit = page.getByRole('button', { name: 'Save draft & exit' });
+  await exit.press('Enter');
+  await expect.poll(() => writes).toBe(1);
+  await expect(exit).toBeEnabled();
+  await expect(category).toHaveValue('photographer');
+  await exit.click();
+  await expect(page).toHaveURL(/\/vendor$/);
+  expect(writes).toBe(2);
 });
 
 test('community wallpaper stays visible behind both template tabs and preview labels render once', async ({ page }) => {

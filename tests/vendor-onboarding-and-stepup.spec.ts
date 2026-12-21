@@ -490,7 +490,7 @@ test('Vendor onboarding wizard guides partner from account activation through br
 
   // Entry CTA from /vendor for non-vendor
   await page.goto('/vendor');
-  await page.getByRole('button', { name: 'Start Guided Registration' }).click();
+  await page.getByRole('button', { name: 'Create your first listing' }).click();
   await expect(page).toHaveURL(/\/vendor\/onboarding/);
 
   // 6-step stepper rendered
@@ -528,6 +528,7 @@ test('Vendor onboarding wizard guides partner from account activation through br
     await expect(citySelect).toBeVisible();
     await citySelect.selectOption('Panaji');
   }
+  await page.locator('#onboarding-category').selectOption('hotel');
   await page.getByLabel('Street Address').fill('12 Beach Road');
   await page.getByRole('button', { name: 'Create Draft & Continue' }).click();
   await expect(page.getByRole('heading', { name: 'Identity & Verification (KYC)' })).toBeVisible();

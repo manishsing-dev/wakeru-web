@@ -88,7 +88,7 @@ export default function BusinessListingPreviewPage() {
         onBack={() => router.push(`/vendor/businesses/${businessId}`)}
         actions={
           <div className="flex flex-wrap gap-2">
-            {lifecycle.isLiveOrApproved ? (
+            {lifecycle.isPubliclyVisible ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -113,6 +113,11 @@ export default function BusinessListingPreviewPage() {
       />
 
       <BusinessNavTabs businessId={businessId} activeTab="preview" />
+      {lifecycle.stage === 'draft' && (
+        <p role="status" className="rounded-control border border-default bg-surface p-3 text-sm font-semibold text-primary">
+          Draft · Not visible to travelers
+        </p>
+      )}
 
       <div
         className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
@@ -358,7 +363,9 @@ export default function BusinessListingPreviewPage() {
                       </span>
                     </span>
                     <span className="text-[11px] text-tertiary">
-                      {svc.instantBook ? 'Instant Book' : 'Request to Book'}
+                      {lifecycle.stage === 'draft' || svc.status === 'draft'
+                        ? 'Preview only · Booking unavailable'
+                        : svc.instantBook ? 'Instant Book' : 'Request to Book'}
                     </span>
                   </div>
                 </div>
