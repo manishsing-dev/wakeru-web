@@ -118,13 +118,13 @@ test('WEB-47: vendor offer creation rejects zero/blank discount for percentage a
 
   // Blank value must not POST
   await valueInput.fill('');
-  await submit.click();
+  await expect(submit).toBeDisabled();
   expect(posted).toHaveLength(0);
 
   // Zero and out-of-range percentage must not POST (never substituted to 10)
   for (const invalidPct of ['0', '-1', '101']) {
     await valueInput.fill(invalidPct);
-    await submit.click();
+    await expect(submit).toBeDisabled();
     expect(posted).toHaveLength(0);
   }
 
@@ -132,7 +132,7 @@ test('WEB-47: vendor offer creation rejects zero/blank discount for percentage a
   await typeSelect.selectOption('FIXED_AMOUNT');
   for (const invalidFixed of ['0', '-5']) {
     await valueInput.fill(invalidFixed);
-    await submit.click();
+    await expect(submit).toBeDisabled();
     expect(posted).toHaveLength(0);
   }
 

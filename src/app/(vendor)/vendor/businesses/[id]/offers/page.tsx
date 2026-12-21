@@ -30,15 +30,15 @@ function validateOfferDiscount(
   const trimmed = rawValue.trim();
   const parsed = Number(trimmed);
 
-  if (!trimmed || !Number.isFinite(parsed) || parsed <= 0) {
+  if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(trimmed) || !Number.isFinite(parsed) || parsed < 0.01) {
     return {
       error: isPercentage
-        ? 'Enter a discount percentage greater than 0 and up to 100.'
-        : 'Enter a fixed discount amount greater than 0.',
+        ? 'Enter 0.01% to 100% with up to two decimal places.'
+        : 'Enter at least ₹0.01 with up to two decimal places.',
     };
   }
   if (isPercentage && parsed > 100) {
-    return { error: 'Discount percentage cannot exceed 100%.' };
+    return { error: 'Enter a discount between 0.01% and 100%.' };
   }
   return { value: parsed };
 }
@@ -74,6 +74,8 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
   const [editDescription, setEditDescription] = useState('');
   const [editDiscountType, setEditDiscountType] = useState('PERCENTAGE');
   const [editDiscountValue, setEditDiscountValue] = useState('');
+  const createDiscount = validateOfferDiscount(discountType, discountValue);
+  const editDiscount = validateOfferDiscount(editDiscountType, editDiscountValue);
   const [editError, setEditError] = useState<string | null>(null);
 
   const { data: fetchedOfferDetail } = useVendorOfferDetail(selectedOfferId);
@@ -120,7 +122,7 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
     e.preventDefault();
     if (!title.trim()) return;
 
-    const discountCheck = validateOfferDiscount(discountType, discountValue);
+    const discountCheck = createDiscount;
     if (discountCheck.error || discountCheck.value === undefined) {
       setError(discountCheck.error || 'Enter a valid discount value.');
       return;
@@ -249,6 +251,8 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                   </div>
                   <Input
                     label="Value"
+                    error={createDiscount.error}
+                    helpText={discountType === 'PERCENTAGE' ? '0.01% to 100%' : 'Minimum ₹0.01'}
                     type="number"
                     min="0.01"
                     step="0.01"
@@ -279,7 +283,7 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                 <Button type="button" variant="outline" onClick={() => setShowForm(false)}>
                   Cancel
                 </Button>
-                <Button type="submit" variant="primary" disabled={isCreating}>
+                <Button type="submit" variant="primary" disabled={isCreating || Boolean(createDiscount.error)}>
                   {isCreating ? 'Publishing...' : 'Publish Offer'}
                 </Button>
               </div>
@@ -427,7 +431,7 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                   setEditError('Offer headline must be at least 2 characters.');
                   return;
                 }
-                const discountCheck = validateOfferDiscount(editDiscountType, editDiscountValue);
+                const discountCheck = editDiscount;
                 if (discountCheck.error || discountCheck.value === undefined) {
                   setEditError(discountCheck.error || 'Enter a valid discount value.');
                   return;
@@ -504,6 +508,8 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                 </div>
                 <Input
                   label="Discount Value"
+                  error={editDiscount.error}
+                  helpText={editDiscountType === 'PERCENTAGE' ? '0.01% to 100%' : 'Minimum ₹0.01'}
                   type="number"
                   min="0.01"
                   step="0.01"
@@ -527,6 +533,7 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                   variant="primary"
                   size="sm"
                   loading={updateOfferMutation.isPending}
+                  disabled={Boolean(editDiscount.error)}
                 >
                   Save Offer
                 </Button>

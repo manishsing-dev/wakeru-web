@@ -348,6 +348,61 @@ test('lodging package retains stay suggestions', async ({ page }) => {
 });
 
 
+for (const width of [390, 1440]) {
+  for (const theme of ['light', 'dark']) {
+    test(`offer bounds ${width} ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(mode => {
+        localStorage.setItem('themeMode', mode);
+        localStorage.setItem('themePreset', mode);
+      }, theme);
+      await page.route(/\/api\/v1\/vendor\/businesses\/biz_qa(?:\?.*)?$/, route => ok(route, {
+        id: 'biz_qa', businessName: 'Fixture', category: 'hotel', status: 'draft',
+      }));
+      await page.goto(base + '/offers');
+      await page.getByRole('button', { name: /Add Special Offer/ }).press('Enter');
+      const input = page.getByRole('spinbutton', { name: /Value/ });
+      const submit = page.getByRole('button', { name: 'Publish Offer' });
+      await expect(input).toHaveAccessibleDescription('0.01% to 100%');
+      for (const value of ['150', '-10', '0.001', '100.01']) {
+        await input.fill(value);
+        await input.press('Tab');
+        await expect(input).toHaveAttribute('aria-invalid', 'true');
+        await expect(input).toHaveAccessibleDescription(/0.01%.*100%/);
+        await expect(submit).toBeDisabled();
+      }
+      for (const value of ['0.01', '100']) {
+        await input.fill(value);
+        await expect(submit).toBeEnabled();
+      }
+      await page.getByLabel('Discount Type').selectOption('FIXED_AMOUNT');
+      await input.fill('150.99');
+      await expect(submit).toBeEnabled();
+      await input.fill('1.001');
+      await expect(submit).toBeDisabled();
+      await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+      await expect(submit).toHaveCount(0);
+    });
+  }
+}
+
+test('offer bounds apply when editing an existing discount', async ({ page }) => {
+  const offer = { id: 'offer_qa', businessId: 'biz_qa', title: 'Synthetic offer', status: 'inactive', discountType: 'PERCENTAGE', discountValue: 10 };
+  await page.route('**/api/v1/vendor/businesses/biz_qa/offers**', route => ok(route, [offer]));
+  await page.route('**/api/v1/vendor/offers/offer_qa', route => ok(route, offer));
+  await page.goto(base + '/offers');
+  await page.getByRole('row', { name: /Synthetic offer/ }).press('Enter');
+  await page.getByRole('button', { name: 'Edit Offer' }).click();
+  const input = page.getByRole('spinbutton', { name: /Discount Value/ });
+  await input.fill('150');
+  await expect(input).toHaveAccessibleDescription(/100%/);
+  const save = page.getByRole('button', { name: 'Save Offer' });
+  await expect(save).toBeDisabled();
+  await input.fill('99.99');
+  await expect(save).toBeEnabled();
+});
+
+
 test('private draft preview explains unavailable booking', async ({ page }) => {
   await page.route(/\/api\/v1\/vendor\/businesses\/biz_qa(?:\?.*)?$/, route => ok(route, {
     id: 'biz_qa', businessName: 'QA Studio', category: 'photographer', status: 'draft', city: 'Goa',
