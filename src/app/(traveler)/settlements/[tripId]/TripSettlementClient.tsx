@@ -175,7 +175,12 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   const { data: expensesData, refetch: refetchExpenses } = useInfiniteTripExpenses(tripId, {
     view: 'full',
   });
-  const { data: historyRaw, isLoading: historyLoading } = useSettlementHistory(tripId);
+  const {
+    data: historyRaw,
+    isLoading: historyLoading,
+    isError: historyError,
+    refetch: retryHistory,
+  } = useSettlementHistory(tripId);
 
   const { mutate: calculateSettlement, isPending: isCalculating } = useCalculateSettlement();
   const { mutate: initiatePayment, isPending: isInitiating } = useInitiatePayment();
@@ -1422,6 +1427,11 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
       >
         {historyLoading ? (
           <Skeleton height={160} />
+        ) : historyError ? (
+          <div className="space-y-3">
+            <p role="alert">Could not load settlement history.</p>
+            <Button variant="outline" onClick={() => retryHistory()}>Retry</Button>
+          </div>
         ) : historyItems.length === 0 ? (
           <Typography variant="body" color="textSecondary">
             No settlement history events recorded yet for this trip.

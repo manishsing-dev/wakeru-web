@@ -528,6 +528,32 @@ for (const method of ['cash', 'bank_transfer']) {
   });
 }
 
+test('WAK-36 history distinguishes a failed request from empty results and retries', async ({ context, page, baseURL }) => {
+  await seedAuthCookieAndConsent(context, page, baseURL);
+  let available = false;
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/history')) {
+      if (!available) return route.fulfill({ status: 503, json: { success: false } });
+      return route.fulfill({ json: { success: true, data: { history: [
+        { action: 'partial_payment_confirmed', amount: 12.34, actorName: 'Friend' },
+      ] } } });
+    }
+    const data = path.endsWith('/auth/me') ? { user: TEST_USER }
+      : path.includes('/settlements/trip/') ? { settlement: { transactions: [], baseCurrency: 'INR' } } : {};
+    return route.fulfill({ json: { success: true, data } });
+  });
+  await page.goto('/settlements/trip_goa');
+  await page.getByRole('button', { name: 'History', exact: true }).click({ timeout: 30000 });
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Settlement Audit History' });
+  await expect(dialog.getByText('Could not load settlement history.')).toBeVisible();
+  await expect(dialog.getByText(/No settlement history/)).toHaveCount(0);
+  available = true;
+  await dialog.getByRole('button', { name: 'Retry' }).click();
+  await expect(dialog.getByText(/PARTIAL PAYMENT CONFIRMED/)).toBeVisible();
+  await expect(dialog.getByText('₹12.34')).toBeVisible();
+});
+
 test('WAK-36 submits an exact installment and displays the claim and remaining balance', async ({ context, page, baseURL }) => {
   await seedAuthCookieAndConsent(context, page, baseURL);
   const claims: unknown[] = [];
