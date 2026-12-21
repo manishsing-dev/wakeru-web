@@ -1,4 +1,7 @@
 import type { NextConfig } from "next";
+import { configureQa } from "./src/env/qa";
+
+configureQa();
 
 const nextConfig: NextConfig = {
   ...(process.env.WAKERU_TEST_DIST_DIR === ".next/appearance-test" ? { distDir: ".next/appearance-test" } : {}),
