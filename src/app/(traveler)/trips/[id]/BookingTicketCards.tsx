@@ -314,12 +314,16 @@ function TicketActionRow({
   onEdit,
   onDelete,
   isDeleting,
+  isLinked,
+  isLinking,
 }: {
   onLinkItinerary: () => void;
   onLinkExpense: () => void;
   onEdit: () => void;
   onDelete: () => void;
   isDeleting?: boolean;
+  isLinked?: boolean;
+  isLinking?: boolean;
 }) {
   return (
     <div
@@ -329,10 +333,12 @@ function TicketActionRow({
       <Button
         variant="outline"
         size="sm"
+        isLoading={isLinking}
+        disabled={isLinking}
         onClick={onLinkItinerary}
-        leftIcon={<AppIcon name="calendar" size={13} />}
+        leftIcon={<AppIcon name={isLinked ? 'link' : 'calendar'} size={13} />}
       >
-        Show in itinerary
+        {isLinked ? 'Open in itinerary' : 'Show in itinerary'}
       </Button>
       <Button
         variant="ghost"
@@ -370,6 +376,8 @@ export function FlightTicketCard({
   baseCurrency,
   canEdit,
   isDeleting,
+  isLinked,
+  isLinking,
   onShowQr,
   onLinkItinerary,
   onLinkExpense,
@@ -380,6 +388,8 @@ export function FlightTicketCard({
   baseCurrency: string;
   canEdit: boolean;
   isDeleting?: boolean;
+  isLinked?: boolean;
+  isLinking?: boolean;
   onShowQr: (target: QrPassTarget) => void;
   onLinkItinerary: () => void;
   onLinkExpense: () => void;
@@ -637,6 +647,8 @@ export function FlightTicketCard({
             onEdit={onEdit}
             onDelete={onDelete}
             isDeleting={isDeleting}
+            isLinked={isLinked}
+            isLinking={isLinking}
           />
         ) : null}
       </div>
@@ -651,6 +663,8 @@ export function StayTicketCard({
   baseCurrency,
   canEdit,
   isDeleting,
+  isLinked,
+  isLinking,
   onShowQr,
   onLinkItinerary,
   onLinkExpense,
@@ -661,6 +675,8 @@ export function StayTicketCard({
   baseCurrency: string;
   canEdit: boolean;
   isDeleting?: boolean;
+  isLinked?: boolean;
+  isLinking?: boolean;
   onShowQr: (target: QrPassTarget) => void;
   onLinkItinerary: () => void;
   onLinkExpense: () => void;
@@ -824,6 +840,8 @@ export function StayTicketCard({
             onEdit={onEdit}
             onDelete={onDelete}
             isDeleting={isDeleting}
+            isLinked={isLinked}
+            isLinking={isLinking}
           />
         ) : null}
       </div>
@@ -838,6 +856,8 @@ export function TransportTicketCard({
   baseCurrency,
   canEdit,
   isDeleting,
+  isLinked,
+  isLinking,
   onShowQr,
   onLinkItinerary,
   onLinkExpense,
@@ -848,6 +868,8 @@ export function TransportTicketCard({
   baseCurrency: string;
   canEdit: boolean;
   isDeleting?: boolean;
+  isLinked?: boolean;
+  isLinking?: boolean;
   onShowQr: (target: QrPassTarget) => void;
   onLinkItinerary: () => void;
   onLinkExpense: () => void;
@@ -1044,6 +1066,8 @@ export function TransportTicketCard({
             onEdit={onEdit}
             onDelete={onDelete}
             isDeleting={isDeleting}
+            isLinked={isLinked}
+            isLinking={isLinking}
           />
         ) : null}
       </div>

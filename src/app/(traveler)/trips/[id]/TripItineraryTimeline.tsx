@@ -13,6 +13,7 @@ import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type {
   IAccommodationDetail,
+  IFlightDetail,
   IItineraryActivity,
   IItineraryDay,
   ITransportDetail,
@@ -48,6 +49,7 @@ interface TripItineraryTimelineProps {
   tripEndDate?: string;
   stops: IStop[];
   days: IItineraryDay[];
+  flights?: IFlightDetail[];
   accommodations?: IAccommodationDetail[];
   transportDetails: ITransportDetail[];
   baseCurrency: string;
@@ -220,6 +222,7 @@ export function TripItineraryTimeline({
   tripEndDate,
   stops,
   days,
+  flights = [],
   accommodations = [],
   baseCurrency,
   canEdit = true,
@@ -496,20 +499,21 @@ export function TripItineraryTimeline({
 
     try {
       if (modalMode?.type === 'edit-day') {
+        const realActiveStop =
+          activeStop && !isPlaceholderStop(activeStop, tripTitle) ? activeStop : undefined;
         const destValue =
-          activeStop?.city ||
-          activeStop?.name ||
+          realActiveStop?.city ||
+          realActiveStop?.name ||
           destination.trim() ||
           modalMode.entry.destination;
+        const nextStopId = realActiveStop?._id || realActiveStop?.id;
         if (modalMode.entry.day?._id) {
           await updateDayMutation.mutateAsync({
             dayId: modalMode.entry.day._id,
             data: {
               date: date || modalMode.entry.date,
               destination: destValue || '',
-              ...(activeStop?._id || activeStop?.id
-                ? { stopId: activeStop._id || activeStop.id }
-                : {}),
+              ...(nextStopId ? { stopId: nextStopId } : { stopId: selectedStopId || null }),
               theme: theme.trim(),
             },
           });
@@ -518,9 +522,7 @@ export function TripItineraryTimeline({
             dayNumber: modalMode.entry.dayNumber,
             date: date || modalMode.entry.date,
             destination: destValue || '',
-            ...(activeStop?._id || activeStop?.id
-              ? { stopId: activeStop._id || activeStop.id }
-              : {}),
+            ...(nextStopId ? { stopId: nextStopId } : selectedStopId ? { stopId: selectedStopId } : {}),
             ...(theme.trim() ? { theme: theme.trim() } : {}),
             activities: [],
           });
@@ -571,11 +573,22 @@ export function TripItineraryTimeline({
     const { item: activity, originalIndex } = indexed;
     const formattedTime = formatTime24OrDisplay(activity.time);
     const linkedStay = matchStayForActivity(activity);
+    const matchedFlight =
+      activity.linkedBookingType === 'flight' && activity.linkedBookingId
+        ? flights.find((f) => f._id === activity.linkedBookingId)
+        : undefined;
+    const isCancelledBooking =
+      String(activity.linkedBookingStatus || matchedFlight?.status || '').toLowerCase() ===
+      'cancelled';
+    const isNonStayLinkedBooking =
+      !linkedStay &&
+      Boolean(activity.linkedBookingType && activity.linkedBookingId) &&
+      activity.linkedBookingType !== 'stay';
 
     return (
       <div
         key={activity._id || `${activity.activity}-${originalIndex}`}
-        className="relative flex items-start gap-3 pb-4 last:pb-0"
+        className={`relative flex items-start gap-3 pb-4 last:pb-0 ${isCancelledBooking ? 'opacity-70' : ''}`}
       >
         {/* Emerald vertical spine */}
         {!isLastInGroup ? (
@@ -635,12 +648,19 @@ export function TripItineraryTimeline({
             </span>
 
             <div className="min-w-0 flex-1 space-y-1">
-              <p
-                className="truncate text-sm font-bold"
-                style={{ color: 'var(--token-semantic-colors-text-primary)' }}
-              >
-                {activity.activity}
-              </p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p
+                  className={`truncate text-sm font-bold ${isCancelledBooking ? 'line-through' : ''}`}
+                  style={{ color: 'var(--token-semantic-colors-text-primary)' }}
+                >
+                  {activity.activity}
+                </p>
+                {isCancelledBooking ? (
+                  <Badge variant="danger" size="sm">
+                    Cancelled
+                  </Badge>
+                ) : null}
+              </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
                 {linkedStay ? (
@@ -657,6 +677,20 @@ export function TripItineraryTimeline({
                     <AppIcon name="link" size={11} />
                     <span>Linked stay</span>
                   </button>
+                ) : isNonStayLinkedBooking ? (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold"
+                    style={{
+                      borderColor: 'var(--token-semantic-colors-border-default)',
+                      backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+                      color: 'var(--token-semantic-colors-text-secondary)',
+                    }}
+                  >
+                    <AppIcon name="link" size={11} />
+                    <span>
+                      {activity.linkedBookingType === 'flight' ? 'Linked flight' : 'Linked transit'}
+                    </span>
+                  </span>
                 ) : null}
 
                 {activity.location ? (
@@ -1187,46 +1221,63 @@ export function TripItineraryTimeline({
 
           {modalMode?.type === 'day' || modalMode?.type === 'edit-day' ? (
             <>
-              {orderedStops.length > 0 ? (
-                <label
-                  className="flex flex-col gap-1.5 text-xs font-semibold"
-                  style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
-                >
-                  Destination stop
-                  <select
-                    value={selectedStopId}
-                    onChange={(event) => {
-                      setSelectedStopId(event.target.value);
-                      const selected = orderedStops.find(
-                        (s) => (s._id || s.id) === event.target.value,
-                      );
-                      if (selected) {
-                        setDestination(
-                          isPlaceholderStop(selected, tripTitle)
-                            ? ''
-                            : getStopDisplayLabel(selected, tripTitle),
-                        );
-                      }
-                    }}
-                    className="w-full border px-3 py-2 font-medium"
-                    style={TOKEN_SELECT_STYLE}
-                  >
-                    <option value="">No destination yet</option>
-                    {orderedStops.map((stop) => (
-                      <option key={stop._id || stop.id} value={stop._id || stop.id}>
-                        {getStopDisplayLabel(stop, tripTitle)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : (
-                <Input
-                  label="Destination"
-                  placeholder="e.g. Panjim, Goa"
-                  value={destination}
-                  onChangeText={setDestination}
-                />
-              )}
+              {(() => {
+                const realStops = orderedStops.filter((s) => !isPlaceholderStop(s, tripTitle));
+                const selectedIsPlaceholder = Boolean(
+                  selectedStopId &&
+                    orderedStops.some(
+                      (s) => (s._id || s.id) === selectedStopId && isPlaceholderStop(s, tripTitle),
+                    ),
+                );
+                if (realStops.length > 0) {
+                  return (
+                    <label
+                      className="flex flex-col gap-1.5 text-xs font-semibold"
+                      style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
+                    >
+                      Destination stop
+                      <select
+                        value={selectedStopId}
+                        onChange={(event) => {
+                          setSelectedStopId(event.target.value);
+                          const selected = orderedStops.find(
+                            (s) => (s._id || s.id) === event.target.value,
+                          );
+                          if (selected) {
+                            setDestination(
+                              isPlaceholderStop(selected, tripTitle)
+                                ? ''
+                                : getStopDisplayLabel(selected, tripTitle),
+                            );
+                          } else {
+                            setDestination('');
+                          }
+                        }}
+                        className="w-full border px-3 py-2 font-medium"
+                        style={TOKEN_SELECT_STYLE}
+                      >
+                        <option value="">No destination yet</option>
+                        {selectedIsPlaceholder ? (
+                          <option value={selectedStopId}>General (default)</option>
+                        ) : null}
+                        {realStops.map((stop) => (
+                          <option key={stop._id || stop.id} value={stop._id || stop.id}>
+                            {getStopDisplayLabel(stop, tripTitle)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  );
+                }
+                return (
+                  <Input
+                    label="Destination"
+                    placeholder="e.g. Panjim, Goa"
+                    value={destination}
+                    onChangeText={setDestination}
+                  />
+                );
+              })()}
 
               <Input
                 label="Day focus / tip (optional)"

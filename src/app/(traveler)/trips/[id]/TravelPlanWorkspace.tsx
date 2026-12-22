@@ -285,6 +285,7 @@ export function TravelPlanWorkspace({
               tripEndDate={tripEndDate}
               stops={stops}
               days={itineraryDays}
+              flights={flights}
               accommodations={accommodations}
               transportDetails={transports}
               baseCurrency={baseCurrency}
@@ -441,6 +442,10 @@ export function TravelPlanWorkspace({
           baseCurrency={baseCurrency}
           plan={plan}
           canEdit={canEdit}
+          onOpenItineraryDate={(isoDate) => {
+            setSelectedDateKey(isoDate);
+            setSection('overview');
+          }}
         />
       ) : null}
 

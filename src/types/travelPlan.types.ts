@@ -58,6 +58,7 @@ export interface IItineraryActivity {
   notes?: string;
   linkedBookingType?: 'stay' | 'flight' | 'transport';
   linkedBookingId?: string;
+  linkedBookingStatus?: string;
   vendorRef?: IItineraryVendorRef;
 }
 

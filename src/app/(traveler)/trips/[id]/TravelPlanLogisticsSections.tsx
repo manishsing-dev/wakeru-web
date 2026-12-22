@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   useAddAccommodation,
@@ -45,6 +45,7 @@ interface TravelPlanLogisticsSectionsProps {
   baseCurrency: string;
   plan: ITravelPlan;
   canEdit: boolean;
+  onOpenItineraryDate?: (isoDate: string) => void;
 }
 
 type LogisticsTab = 'all' | 'flights' | 'stays' | 'transport';
@@ -162,9 +163,16 @@ export function TravelPlanLogisticsSections({
   baseCurrency,
   plan,
   canEdit,
+  onOpenItineraryDate,
 }: TravelPlanLogisticsSectionsProps) {
   const router = useRouter();
   const { data: upcomingFlights = [] } = useUpcomingFlights(tripId);
+  const activeUpcomingFlights = useMemo(
+    () => upcomingFlights.filter((f) => String(f.status || '').toLowerCase() !== 'cancelled'),
+    [upcomingFlights],
+  );
+  const linkingKeysRef = useRef<Set<string>>(new Set());
+  const [linkingKey, setLinkingKey] = useState<string | null>(null);
   const addFlightMutation = useAddFlight(tripId);
   const updateFlightMutation = useUpdateFlight(tripId);
   const deleteFlightMutation = useDeleteFlight(tripId);
@@ -248,6 +256,19 @@ export function TravelPlanLogisticsSections({
     return flightSum + staySum + transportSum;
   }, [flights, stays, transports]);
 
+  const linkedBookingDates = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const day of plan.itinerary ?? []) {
+      const dayIso = (day.date || '').slice(0, 10);
+      for (const act of day.activities ?? []) {
+        if (act.linkedBookingType && act.linkedBookingId) {
+          map.set(`${act.linkedBookingType}:${act.linkedBookingId}`, dayIso);
+        }
+      }
+    }
+    return map;
+  }, [plan.itinerary]);
+
   const linkToItinerary = async (opts: {
     date?: string;
     time?: string;
@@ -256,14 +277,54 @@ export function TravelPlanLogisticsSections({
     location?: string;
     bookingType: 'stay' | 'flight' | 'transport';
     bookingId?: string;
+    bookingStatus?: string;
   }) => {
+    const key = opts.bookingId ? `${opts.bookingType}:${opts.bookingId}` : '';
+    const alreadyLinkedDate = key ? linkedBookingDates.get(key) : undefined;
+    if (alreadyLinkedDate !== undefined) {
+      const navDate = alreadyLinkedDate || (opts.date || '').slice(0, 10);
+      if (navDate) onOpenItineraryDate?.(navDate);
+      showToast.info(
+        'Already in itinerary',
+        navDate
+          ? `${opts.title} is already shown on ${formatShortDate(navDate)}.`
+          : `${opts.title} is already linked in your itinerary.`,
+      );
+      return;
+    }
+
     const isoDate = (opts.date || '').slice(0, 10);
     if (!isoDate) {
       showToast.warning('Date required', 'Add a check-in or travel date first.');
       return;
     }
+    if (key && linkingKeysRef.current.has(key)) return;
+    if (key) {
+      linkingKeysRef.current.add(key);
+      setLinkingKey(key);
+    }
+
     const existingDays = plan.itinerary ?? [];
     const targetDay = existingDays.find((d) => (d.date || '').slice(0, 10) === isoDate);
+    const alreadyOnTarget = Boolean(
+      opts.bookingId &&
+        (targetDay?.activities ?? []).some(
+          (a) => a.linkedBookingType === opts.bookingType && a.linkedBookingId === opts.bookingId,
+        ),
+    );
+    if (alreadyOnTarget) {
+      if (key) {
+        linkingKeysRef.current.delete(key);
+        setLinkingKey((prev) => (prev === key ? null : prev));
+      }
+      onOpenItineraryDate?.(isoDate);
+      showToast.info(
+        'Already in itinerary',
+        `${opts.title} is already shown on ${formatShortDate(isoDate)}.`,
+      );
+      return;
+    }
+
     const activityItem = {
       time: opts.time || (opts.bookingType === 'stay' ? '15:00' : '10:00'),
       activity: opts.title,
@@ -271,6 +332,7 @@ export function TravelPlanLogisticsSections({
       ...(opts.location ? { location: opts.location } : {}),
       linkedBookingType: opts.bookingType,
       ...(opts.bookingId ? { linkedBookingId: opts.bookingId } : {}),
+      ...(opts.bookingStatus ? { linkedBookingStatus: opts.bookingStatus } : {}),
     };
 
     try {
@@ -292,8 +354,14 @@ export function TravelPlanLogisticsSections({
         'Shown in itinerary',
         `${opts.title} linked to ${formatShortDate(isoDate)} without adding an expense.`,
       );
+      onOpenItineraryDate?.(isoDate);
     } catch (err) {
       showToast.fromError(err, 'Could not link booking to itinerary');
+    } finally {
+      if (key) {
+        linkingKeysRef.current.delete(key);
+        setLinkingKey((prev) => (prev === key ? null : prev));
+      }
     }
   };
 
@@ -675,7 +743,7 @@ export function TravelPlanLogisticsSections({
 
       <div className="space-y-6 p-4 sm:p-6">
         {/* Upcoming Flight Callout */}
-        {upcomingFlights.length > 0 ? (
+        {activeUpcomingFlights.length > 0 ? (
           <div
             className="flex flex-wrap items-center justify-between gap-2.5 border border-l-4 px-3.5 py-2.5 text-xs"
             style={{
@@ -691,16 +759,16 @@ export function TravelPlanLogisticsSections({
                 className="font-bold"
                 style={{ color: 'var(--token-semantic-colors-text-primary)' }}
               >
-                Next flight: {upcomingFlights[0].from || 'Origin'} →{' '}
-                {upcomingFlights[0].to || 'Destination'}
+                Next flight: {activeUpcomingFlights[0].from || 'Origin'} →{' '}
+                {activeUpcomingFlights[0].to || 'Destination'}
               </span>
               <span style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                {upcomingFlights[0].date ? formatShortDate(upcomingFlights[0].date) : ''}
-                {upcomingFlights[0].time ? ` at ${upcomingFlights[0].time}` : ''}
+                {activeUpcomingFlights[0].date ? formatShortDate(activeUpcomingFlights[0].date) : ''}
+                {activeUpcomingFlights[0].time ? ` at ${activeUpcomingFlights[0].time}` : ''}
               </span>
             </div>
             <Badge variant="info" size="sm">
-              {upcomingFlights.length} upcoming
+              {activeUpcomingFlights.length} upcoming
             </Badge>
           </div>
         ) : null}
@@ -811,6 +879,8 @@ export function TravelPlanLogisticsSections({
                   baseCurrency={baseCurrency}
                   canEdit={canEdit}
                   isDeleting={deleteFlightMutation.isPending}
+                  isLinked={Boolean(flight._id && linkedBookingDates.has(`flight:${flight._id}`))}
+                  isLinking={Boolean(flight._id && linkingKey === `flight:${flight._id}`)}
                   onShowQr={setQrTarget}
                   onLinkItinerary={() =>
                     void linkToItinerary({
@@ -821,6 +891,7 @@ export function TravelPlanLogisticsSections({
                       location: flight.to,
                       bookingType: 'flight',
                       bookingId: flight._id,
+                      bookingStatus: flight.status,
                     })
                   }
                   onLinkExpense={() =>
@@ -881,6 +952,8 @@ export function TravelPlanLogisticsSections({
                   baseCurrency={baseCurrency}
                   canEdit={canEdit}
                   isDeleting={deleteAccommodationMutation.isPending}
+                  isLinked={Boolean(stay._id && linkedBookingDates.has(`stay:${stay._id}`))}
+                  isLinking={Boolean(stay._id && linkingKey === `stay:${stay._id}`)}
                   onShowQr={setQrTarget}
                   onLinkItinerary={() =>
                     void linkToItinerary({
@@ -947,6 +1020,8 @@ export function TravelPlanLogisticsSections({
                   baseCurrency={baseCurrency}
                   canEdit={canEdit}
                   isDeleting={deleteTransportMutation.isPending}
+                  isLinked={Boolean(item._id && linkedBookingDates.has(`transport:${item._id}`))}
+                  isLinking={Boolean(item._id && linkingKey === `transport:${item._id}`)}
                   onShowQr={setQrTarget}
                   onLinkItinerary={() =>
                     void linkToItinerary({
