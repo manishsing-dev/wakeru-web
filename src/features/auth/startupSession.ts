@@ -31,7 +31,7 @@ export const DEFAULT_STARTUP_TIMEOUTS: StartupTimeouts = {
 export const MANUAL_RETRY_TIMEOUTS: StartupTimeouts = {
   profileTimeoutMs: 8_000,
   readinessTimeoutMs: 4_000,
-  readinessWindowMs: 10_000,
+  readinessWindowMs: 20_000,
   readinessPollIntervalMs: 1_000,
 };
 
@@ -186,12 +186,16 @@ export async function resolveStartupSession(
 
   while (!signal?.aborted) {
     const elapsed = Date.now() - windowStart;
-    if (elapsed >= timeouts.readinessWindowMs) {
+    const remaining = timeouts.readinessWindowMs - elapsed;
+    if (remaining < 1_000 && lastReadinessDetail) {
+      break;
+    }
+    if (remaining <= 0) {
       break;
     }
     const probeTimeout = Math.min(
       timeouts.readinessTimeoutMs,
-      Math.max(250, timeouts.readinessWindowMs - elapsed),
+      Math.max(1_000, remaining),
     );
     try {
       const probe = await runWithTimeout(probeReadiness, signal, probeTimeout);
@@ -205,18 +209,18 @@ export async function resolveStartupSession(
       if (signal?.aborted) {
         return { kind: 'aborted' };
       }
-      lastReadinessDetail = extractErrorMessage(
-        probeErr,
-        'Backend readiness check failed.',
-      );
+      const errMsg = extractErrorMessage(probeErr, 'Backend readiness check failed.');
+      lastReadinessDetail = /timed out/i.test(errMsg)
+        ? `Server readiness timed out after ${Math.round(timeouts.readinessWindowMs / 1000)}s.`
+        : errMsg;
     }
 
-    const remaining = timeouts.readinessWindowMs - (Date.now() - windowStart);
-    if (remaining <= 0) {
+    const postRemaining = timeouts.readinessWindowMs - (Date.now() - windowStart);
+    if (postRemaining <= 0) {
       break;
     }
     const slept = await abortableSleep(
-      Math.min(timeouts.readinessPollIntervalMs, remaining),
+      Math.min(timeouts.readinessPollIntervalMs, postRemaining),
       signal,
     );
     if (!slept) {
@@ -263,7 +267,7 @@ export async function resolveStartupSession(
       }
       lastSessionErr = sessionErr;
       if (attempt === 0) {
-        const slept = await abortableSleep(350, signal);
+        const slept = await abortableSleep(750, signal);
         if (!slept) {
           return { kind: 'aborted' };
         }
