@@ -9,6 +9,7 @@ import {
   useExpense,
 } from '@/hooks/useExpenses';
 import { useMyTrips, useTrip } from '@/hooks/useTrips';
+import { formatExpenseStopOptions } from '@/app/(traveler)/trips/[id]/tripDestinationUtils';
 import { formatCurrency, getInitials } from '@/lib/formatters';
 import { useExpenseSave } from './useExpenseSave';
 import { useExpenseSplitDraft } from './useExpenseSplitDraft';
@@ -38,9 +39,11 @@ type IconName = React.ComponentProps<typeof AppIcon>['name'];
 
 interface TripStopItem {
   _id: string;
+  name?: string;
   title?: string;
   city?: string;
   country?: string;
+  location?: { formattedAddress?: string; lat?: number; lng?: number };
   order?: number;
   currency?: string;
   currentExchangeRate?: number;
@@ -371,7 +374,12 @@ function ExpenseFormInner({
     };
   }, [locationName, latitude, longitude]);
 
+  const stopOptions = useMemo(
+    () => formatExpenseStopOptions(stops, trip?.title, trip?.baseCurrency || 'INR'),
+    [stops, trip?.title, trip?.baseCurrency],
+  );
   const selectedStop = stops.find((s) => s._id === effectiveStopId) || stops[0];
+  const selectedStopOption = stopOptions.find((o) => o.id === selectedStop?._id);
   const currency = selectedStop?.currency || trip?.baseCurrency || 'INR';
   const baseCurrency = trip?.baseCurrency || 'INR';
   const exchangeRate = selectedStop?.currentExchangeRate || 1;
@@ -1256,9 +1264,9 @@ function ExpenseFormInner({
                         className="w-full border px-3 py-2"
                         style={TOKEN_SELECT_STYLE}
                       >
-                        {stops.map((stop) => (
-                          <option key={stop._id} value={stop._id}>
-                            {stop.title || stop.city || 'General'} ({stop.currency || baseCurrency})
+                        {stopOptions.map((option) => (
+                          <option key={option.id} value={option.id}>
+                            {option.label}
                           </option>
                         ))}
                       </select>
@@ -2456,7 +2464,7 @@ function ExpenseFormInner({
                   {[
                     {
                       label: 'TRIP & STOP',
-                      value: `${trip?.title || 'Trip'} · ${selectedStop?.title || selectedStop?.city || 'General'}`,
+                      value: `${trip?.title || 'Trip'} · ${selectedStopOption?.displayName || 'General'}`,
                     },
                     { label: 'PAID BY', value: payerName },
                     { label: 'DATE', value: dateStr },

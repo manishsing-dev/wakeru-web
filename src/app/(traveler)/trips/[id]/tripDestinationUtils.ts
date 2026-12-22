@@ -75,3 +75,64 @@ export function formatTripHeaderDestinations(
   }
   return tripDestination?.trim() || 'Add a destination';
 }
+
+export type ExpenseStopLike = Pick<IStop, '_id'> &
+  Partial<Omit<IStop, '_id' | 'location'>> & {
+    title?: string;
+    location?: {
+      lat?: number;
+      lng?: number;
+      formattedAddress?: string;
+    };
+  };
+
+export function formatExpenseStopLabel(stop: ExpenseStopLike, tripTitle?: string): string {
+  const normalized = { ...stop, name: stop.name ?? '' } as IStop;
+  if (isPlaceholderStop(normalized, tripTitle)) {
+    return 'General';
+  }
+  const explicitName = stop.name?.trim() || stop.title?.trim();
+  if (explicitName) return explicitName;
+  const city = stop.city?.trim();
+  if (city) return city;
+  const address = stop.location?.formattedAddress?.trim();
+  if (address) return address;
+  return 'General';
+}
+
+export function formatExpenseStopOptions(
+  stops: ExpenseStopLike[],
+  tripTitle?: string,
+  baseCurrency = 'INR',
+): Array<{ id: string; label: string; displayName: string; currency: string }> {
+  const raw = stops.map((stop) => {
+    const displayName = formatExpenseStopLabel(stop, tripTitle);
+    const currency = stop.currency || baseCurrency;
+    return {
+      id: stop._id,
+      displayName,
+      currency,
+      baseLabel: `${displayName} (${currency})`,
+    };
+  });
+
+  const counts = new Map<string, number>();
+  for (const item of raw) {
+    counts.set(item.baseLabel, (counts.get(item.baseLabel) ?? 0) + 1);
+  }
+  const seen = new Map<string, number>();
+  return raw.map((item) => {
+    const total = counts.get(item.baseLabel) ?? 0;
+    if (total <= 1) {
+      return { id: item.id, label: item.baseLabel, displayName: item.displayName, currency: item.currency };
+    }
+    const idx = (seen.get(item.baseLabel) ?? 0) + 1;
+    seen.set(item.baseLabel, idx);
+    return {
+      id: item.id,
+      label: idx === 1 ? item.baseLabel : `${item.displayName} #${idx} (${item.currency})`,
+      displayName: idx === 1 ? item.displayName : `${item.displayName} #${idx}`,
+      currency: item.currency,
+    };
+  });
+}
