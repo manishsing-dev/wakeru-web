@@ -19,11 +19,11 @@ import {
 } from '@/hooks/useTrips';
 import { formatCurrency } from '@/lib/formatters';
 import {
+  getTripDeleteEligibility,
   hasMemberOpenBalance,
   isUserTripAdmin,
   isUserTripOwner,
   resolveMemberEffectiveRole,
-  tripHasFinancialHistory,
 } from '@/lib/tripPermissions';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
@@ -84,7 +84,7 @@ function TripSettingsInner({
   const { user } = useAuth();
   const isOwner = useMemo(() => isUserTripOwner(trip, user), [trip, user]);
   const isAdmin = useMemo(() => isUserTripAdmin(trip, user), [trip, user]);
-  const hasFinancialHistory = useMemo(() => tripHasFinancialHistory(trip), [trip]);
+  const deleteEligibility = useMemo(() => getTripDeleteEligibility(trip), [trip]);
 
   const currentUserIds = useMemo(
     () =>
@@ -199,17 +199,18 @@ function TripSettingsInner({
   };
 
   const handlePermanentDelete = () => {
-    if (hasFinancialHistory) {
+    if (!deleteEligibility.canDelete) {
       showToast.warning(
         'Archive Required',
-        'Trips with expenses or settlements cannot be permanently deleted. Archive instead.',
+        deleteEligibility.reason ||
+          'Only empty, unpopulated drafts can be permanently deleted. Archive instead.',
       );
       return;
     }
     showConfirmDialog({
       title: 'Delete Empty Draft Permanently',
       message:
-        'This draft has no expenses or settlements. Deleting it permanently removes all stops and invites.',
+        'This draft has no expenses, destinations, or plan data. Deleting it permanently removes all invites.',
       confirmLabel: 'Delete Permanently',
       destructive: true,
       onConfirm: () => {
@@ -651,9 +652,10 @@ function TripSettingsInner({
                 Archive &amp; Trip Lifecycle
               </Typography>
               <Typography variant="caption" color="textSecondary">
-                {hasFinancialHistory
-                  ? 'This trip has financial history. Archiving preserves all expenses and confirmed settlements; permanent deletion is reserved for empty drafts.'
-                  : 'Empty drafts with no expenses or settlements can be archived or permanently deleted by the Owner.'}
+                {deleteEligibility.canDelete
+                  ? 'Empty drafts with no expenses, other travelers, destinations, or plan data can be archived or permanently deleted by the Owner.'
+                  : (deleteEligibility.reason ||
+                      'Archiving preserves all trip data safely; permanent deletion is reserved for empty drafts.')}
               </Typography>
             </div>
 
@@ -661,7 +663,7 @@ function TripSettingsInner({
               <div className="flex flex-wrap items-center gap-2.5">
                 <Button
                   type="button"
-                  variant={hasFinancialHistory ? 'primary' : 'outline'}
+                  variant={deleteEligibility.canDelete ? 'outline' : 'primary'}
                   loading={archiveMutation.isPending || unarchiveMutation.isPending}
                   onClick={() =>
                     trip.isArchived
@@ -673,7 +675,7 @@ function TripSettingsInner({
                   {trip.isArchived ? 'Restore Trip' : 'Archive Trip'}
                 </Button>
 
-                {!hasFinancialHistory ? (
+                {deleteEligibility.canDelete ? (
                   <Button
                     type="button"
                     variant="danger"
@@ -688,9 +690,12 @@ function TripSettingsInner({
                     type="button"
                     variant="outline"
                     disabled
-                    title="Permanent deletion is locked once a trip has expenses or settlements. Archive instead."
+                    title={
+                      deleteEligibility.reason ||
+                      'Permanent deletion is reserved for empty drafts. Archive instead.'
+                    }
                   >
-                    Delete Locked (Financial History)
+                    {deleteEligibility.shortLabel || 'Delete Locked'}
                   </Button>
                 )}
               </div>

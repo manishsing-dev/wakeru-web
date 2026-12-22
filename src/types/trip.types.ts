@@ -76,6 +76,8 @@ export interface ITrip {
   stopCount?: number;
   expenseCount?: number;
   hasFinancialHistory?: boolean;
+  canDeletePermanent?: boolean;
+  deleteBlockedReason?: string;
   totalSpentBase: number;
   spentBase?: number;
   inviteCode?: string | { code?: string; expiresAt?: string } | null;
