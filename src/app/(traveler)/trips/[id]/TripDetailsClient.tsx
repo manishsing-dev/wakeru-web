@@ -168,7 +168,14 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   } = useTripMembers(tripId, {
     enabled: activeTab === 'Members',
   });
-  const { data: searchedUsers = [] } = useSearchUsers(debouncedQuery, 0);
+  const {
+    data: searchedUsers = [],
+    isLoading: searchLoading,
+    isFetching: searchFetching,
+    isError: searchError,
+    error: searchErrObj,
+    refetch: refetchSearchUsers,
+  } = useSearchUsers(debouncedQuery, 0);
 
   // Keep trip summary + header Travelers count synchronized when Members list changes
   const membersPayloadCount = membersPayload?.members?.length;
@@ -1416,41 +1423,127 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             value={memberQuery}
             onChangeText={setMemberQuery}
           />
-          <div className="space-y-2 max-h-64 overflow-y-auto">
-            {searchedUsers.map((u) => {
-              const uid = u._id || u.id || '';
-              const alreadyAdded = members.some((m) => m.userId === uid);
-              return (
-                <Card
-                  key={uid}
-                  variant="outlined"
-                  padding="sm"
-                  className="flex items-center justify-between gap-2"
-                >
-                  <div>
-                    <Typography variant="bodySm" weight="semibold" color="textPrimary">
-                      {u.displayName || u.name}
-                    </Typography>
-                    <Typography variant="caption" color="textSecondary">
-                      {u.email || ''}
-                    </Typography>
-                  </div>
-                  <Button
-                    variant={alreadyAdded ? 'outline' : 'primary'}
-                    size="sm"
-                    disabled={alreadyAdded || addMemberMutation.isPending}
-                    onClick={() =>
-                      uid &&
-                      void addMemberMutation
-                        .mutateAsync({ tripId, userId: uid })
-                        .then(() => setAddMemberModal(false))
-                    }
+          <div className="space-y-2 max-h-64 overflow-y-auto" aria-live="polite">
+            {(() => {
+              const trimmedQuery = memberQuery.trim();
+              if (trimmedQuery.length === 0) {
+                return (
+                  <p
+                    role="status"
+                    className="rounded-xl border border-dashed px-3 py-4 text-center text-xs"
+                    style={{
+                      borderColor: 'var(--token-semantic-colors-border-subtle)',
+                      color: 'var(--token-semantic-colors-text-secondary)',
+                    }}
                   >
-                    {alreadyAdded ? 'Joined' : 'Add'}
-                  </Button>
-                </Card>
-              );
-            })}
+                    Type at least 2 characters to search Wakeru accounts by name or email.
+                  </p>
+                );
+              }
+              if (trimmedQuery.length < 2) {
+                return (
+                  <p
+                    role="status"
+                    className="rounded-xl border border-dashed px-3 py-4 text-center text-xs"
+                    style={{
+                      borderColor: 'var(--token-semantic-colors-border-subtle)',
+                      color: 'var(--token-semantic-colors-text-secondary)',
+                    }}
+                  >
+                    Enter at least 2 characters to search.
+                  </p>
+                );
+              }
+              if (searchLoading || searchFetching || debouncedQuery.trim() !== trimmedQuery) {
+                return (
+                  <p
+                    role="status"
+                    className="rounded-xl border border-dashed px-3 py-4 text-center text-xs"
+                    style={{
+                      borderColor: 'var(--token-semantic-colors-border-subtle)',
+                      color: 'var(--token-semantic-colors-text-secondary)',
+                    }}
+                  >
+                    Searching users…
+                  </p>
+                );
+              }
+              if (searchError) {
+                return (
+                  <div
+                    role="alert"
+                    className="space-y-2 rounded-xl border px-3 py-4 text-center text-xs"
+                    style={{
+                      borderColor: 'var(--token-semantic-colors-feedback-error-border)',
+                      backgroundColor: 'var(--token-semantic-colors-feedback-error-background)',
+                      color: 'var(--token-semantic-colors-feedback-error-text)',
+                    }}
+                  >
+                    <p>
+                      {searchErrObj instanceof Error
+                        ? searchErrObj.message
+                        : 'Could not search users right now.'}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void refetchSearchUsers()}
+                    >
+                      Retry search
+                    </Button>
+                  </div>
+                );
+              }
+              if (searchedUsers.length === 0) {
+                return (
+                  <p
+                    role="status"
+                    className="rounded-xl border border-dashed px-3 py-4 text-center text-xs"
+                    style={{
+                      borderColor: 'var(--token-semantic-colors-border-subtle)',
+                      color: 'var(--token-semantic-colors-text-secondary)',
+                    }}
+                  >
+                    No matching users found for &ldquo;{trimmedQuery}&rdquo;. You can share the invite link instead.
+                  </p>
+                );
+              }
+              return searchedUsers.map((u) => {
+                const uid = u._id || u.id || '';
+                const alreadyAdded = members.some((m) => m.userId === uid);
+                return (
+                  <Card
+                    key={uid}
+                    variant="outlined"
+                    padding="sm"
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <Typography variant="bodySm" weight="semibold" color="textPrimary">
+                        {u.displayName || u.name}
+                      </Typography>
+                      <Typography variant="caption" color="textSecondary">
+                        {u.email || ''}
+                      </Typography>
+                    </div>
+                    <Button
+                      variant={alreadyAdded ? 'outline' : 'primary'}
+                      size="sm"
+                      disabled={alreadyAdded || addMemberMutation.isPending}
+                      onClick={() =>
+                        uid &&
+                        void addMemberMutation
+                          .mutateAsync({ tripId, userId: uid })
+                          .then(() => setAddMemberModal(false))
+                      }
+                    >
+                      {alreadyAdded ? 'Joined' : 'Add'}
+                    </Button>
+                  </Card>
+                );
+              });
+            })()}
           </div>
         </div>
       </Modal>
