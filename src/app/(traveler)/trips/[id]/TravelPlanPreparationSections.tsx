@@ -1374,10 +1374,19 @@ export function TravelPlanContactsPanel({
                 ) : null}
                 {cleanAddress ? (
                   <p
-                    className="text-xs"
+                    className="flex items-start gap-1.5 text-xs"
                     style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
                   >
-                    {cleanAddress}
+                    <AppIcon name="map-pin" size={12} className="mt-0.5 shrink-0" />
+                    <span>{cleanAddress}</span>
+                  </p>
+                ) : null}
+                {cleanContactField(contact.notes) ? (
+                  <p
+                    className="text-xs italic"
+                    style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
+                  >
+                    {cleanContactField(contact.notes)}
                   </p>
                 ) : null}
 
@@ -1584,7 +1593,14 @@ export function TravelPlanContactsPanel({
             />
           </div>
           <Input
-            label="Address / Notes"
+            label="Address"
+            placeholder="e.g. MG Road, Panaji, Goa, India"
+            value={draft.address}
+            onChangeText={(val) => setDraft((p) => ({ ...p, address: val }))}
+          />
+          <Input
+            label="Notes (optional)"
+            placeholder="Check-in instructions, desk hours, or reminders"
             value={draft.notes}
             onChangeText={(val) => setDraft((p) => ({ ...p, notes: val }))}
           />
