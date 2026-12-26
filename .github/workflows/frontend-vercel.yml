@@ -79,8 +79,8 @@ jobs:
           NEXT_PUBLIC_FIREBASE_APP_ID: ${{ secrets.NEXT_PUBLIC_FIREBASE_APP_ID }}
           NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ secrets.NEXT_PUBLIC_GOOGLE_WEB_CLIENT_ID }}
           WAKERU_API_BASE_URL: ${{ secrets.WAKERU_API_BASE_URL || 'https://wakeru.onrender.com/api/v1' }}
-          WAKERU_BFF_SECRET: ${{ secrets.WAKERU_BFF_SECRET || 'ci-build-only-placeholder' }}
-          AUTH_SECRET: ${{ secrets.AUTH_SECRET || 'ci-build-only-placeholder' }}
+          WAKERU_BFF_SECRET: ${{ secrets.WAKERU_BFF_SECRET || 'ci-build-only-bff-placeholder-not-a-real-secret' }}
+          AUTH_SECRET: ${{ secrets.AUTH_SECRET || 'ci-build-only-auth-placeholder-not-a-real-secret' }}
         run: npm run build
 
   deploy-vercel-production:
