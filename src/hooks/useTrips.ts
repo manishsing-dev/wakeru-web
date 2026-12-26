@@ -136,16 +136,16 @@ export function useTripSummary(tripId: string) {
 }
 
 export function useTripStory(tripId: string) {
+  const { isAuthenticated, isInitialized } = useAuth();
   return useQuery({
     queryKey: queryKeys.trips.story(tripId),
     queryFn: async () => {
       const response = await tripsApi.getTripStory(tripId);
       return response.data?.story ?? null;
     },
-    enabled: Boolean(tripId),
+    enabled: isAuthenticated && isInitialized && Boolean(tripId),
     staleTime: 60_000,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
   });
 }
 
