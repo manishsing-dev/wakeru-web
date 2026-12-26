@@ -25,6 +25,7 @@ export interface ExpenseValidationInput {
   splitMethod: ExpenseSplitMethod;
   equalMemberIds: string[];
   totalPercent: number;
+  percentageInputsValid?: boolean;
   totalExact: number;
   exactIsValid?: boolean;
   exactDecimals?: number;
@@ -41,6 +42,19 @@ export function parseShareWeight(value: string): number | null {
 
 export function areShareWeightsValid(members: SplitMemberRef[], weights: Record<string, string>): boolean {
   return members.every(member => parseShareWeight(weights[member.userId] ?? '1') !== null);
+}
+
+/** Empty input remains editable; all populated amounts must be finite percentages. */
+export function parsePercentageInput(value: string): number | null {
+  const trimmed = value.trim();
+  if (trimmed === '') return 0;
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(trimmed)) return null;
+  const percentage = Number(trimmed);
+  return Number.isFinite(percentage) && percentage >= 0 && percentage <= 100 ? percentage : null;
+}
+
+export function arePercentageInputsValid(members: SplitMemberRef[], percentages: Record<string, string>): boolean {
+  return members.every(member => parsePercentageInput(percentages[member.userId] ?? '') !== null);
 }
 
 export const SPLIT_TOTAL_TOLERANCE = 0.01;
@@ -109,12 +123,14 @@ export function validateExpenseFormState(
     });
   } else if (
     input.splitMethod === 'percentage' &&
-    !isPercentageSplitBalanced(input.totalPercent)
+    (input.percentageInputsValid === false || !isPercentageSplitBalanced(input.totalPercent))
   ) {
     blockers.push({
       step: 1,
       field: 'split',
-      message: `Adjust percentages to total 100% (currently ${input.totalPercent.toFixed(2)}%).`,
+      message: input.percentageInputsValid === false
+        ? 'Enter a percentage from 0 to 100 for each member.'
+        : `Adjust percentages to total 100% (currently ${input.totalPercent.toFixed(2)}%).`,
     });
   } else if (
     input.splitMethod === 'exact' &&
@@ -164,13 +180,16 @@ export function buildExpenseSplitPayload(params: {
     return { method: 'personal' };
   }
   if (splitMethod === 'percentage') {
+    if (!arePercentageInputsValid(activeMembers, percentageByMember)) {
+      throw new RangeError('Each percentage must be between 0 and 100.');
+    }
     return {
       method: 'percentage',
       members: activeMembers
         .map((m) => ({
           userId: m.userId,
           displayName: m.displayName,
-          percentage: Number.parseFloat(percentageByMember[m.userId] || '0') || 0,
+          percentage: parsePercentageInput(percentageByMember[m.userId] ?? '') ?? 0,
         }))
         .filter((m) => m.percentage > 0),
     };

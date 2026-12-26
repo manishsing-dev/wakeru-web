@@ -25,3 +25,34 @@ test('IMP-01 base rounding is allocated once and zero-share members stay exclude
   const selected = previewExpenseSplits({...input, splitMethod:'shares', sharesByMember:{a:'0', b:'2'}});
   assert.deepEqual(selected.map(r => r.userId), ['b']);
 });
+
+test('WAK-11 incomplete or excessive percentages retain entered allocations, not normalized shares', async () => {
+  const { isPercentageSplitBalanced } = await import('../../src/components/expenses/expenseFormValidation.ts');
+  for (const [a, b] of [[70, 20], [90, 90], [33.33, 66.67]]) {
+    const rows = previewExpenseSplits({
+      ...draft, splitMethod: 'percentage', parsedAmount:100, currency:'USD', baseCurrency:'USD', exchangeRate:1,
+      percentageByMember:{a:String(a), b:String(b)},
+    });
+    assert.deepEqual(rows.map(row => row.amountLocal), [a,b]);
+    assert.equal(isPercentageSplitBalanced(a+b), a+b === 100);
+  }
+});
+
+test('WAK-11 invalid member percentages cannot offset each other or produce a preview', async () => {
+  const { arePercentageInputsValid, parsePercentageInput, buildExpenseSplitPayload, validateExpenseFormState } =
+    await import('../../src/components/expenses/expenseFormValidation.ts');
+  assert.equal(parsePercentageInput(''),0);
+  assert.equal(parsePercentageInput('33.33'),33.33);
+  for (const values of [{a:'-10',b:'110'},{a:'70garbage',b:'30'},{a:'Infinity',b:'0'}]) {
+    const input = {...draft, splitMethod:'percentage' as const, percentageByMember:values};
+    assert.equal(arePercentageInputsValid(draft.activeMembers,values),false);
+    assert.deepEqual(previewExpenseSplits(input),[]);
+    assert.throws(() => buildExpenseSplitPayload(input),RangeError);
+  }
+  const blockers = validateExpenseFormState({
+    selectedTripId:'trip-a', parsedAmount:100, title:'Meal', stopsCount:0, effectiveStopId:'',
+    splitMethod:'percentage', equalMemberIds:[], totalPercent:100, percentageInputsValid:false,
+    totalExact:0, totalShares:0,
+  });
+  assert.ok(blockers.some(blocker => blocker.field === 'split'));
+});

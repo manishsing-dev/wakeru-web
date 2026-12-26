@@ -30,6 +30,8 @@ import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
 import {
+  arePercentageInputsValid,
+  parsePercentageInput,
   areShareWeightsValid,
   parseShareWeight,
   buildExpenseSplitPayload,
@@ -439,13 +441,14 @@ function ExpenseFormInner({
   const totalPercent = useMemo(
     () =>
       activeMembers.reduce(
-        (sum, m) => sum + (Number.parseFloat(percentageByMember[m.userId] || '0') || 0),
+        (sum, m) => sum + (parsePercentageInput(percentageByMember[m.userId] ?? '') ?? 0),
         0,
       ),
     [activeMembers, percentageByMember],
   );
   const remainingPercent = 100 - totalPercent;
-  const percentIsValid = isPercentageSplitBalanced(totalPercent);
+  const percentageInputsValid = arePercentageInputsValid(activeMembers, percentageByMember);
+  const percentIsValid = percentageInputsValid && isPercentageSplitBalanced(totalPercent);
 
   const totalExact = useMemo(
     () =>
@@ -493,6 +496,7 @@ function ExpenseFormInner({
         splitMethod,
         equalMemberIds,
         totalPercent,
+        percentageInputsValid,
         totalExact,
         exactIsValid,
         exactDecimals,
@@ -508,6 +512,7 @@ function ExpenseFormInner({
       splitMethod,
       equalMemberIds,
       totalPercent,
+      percentageInputsValid,
       totalExact,
       exactIsValid,
       exactDecimals,
@@ -855,7 +860,7 @@ function ExpenseFormInner({
       if (splitMethod === 'percentage' && !percentIsValid) {
         showToast.warning(
           'Invalid Percentage',
-          `Percentages must add up to 100%. (Current total: ${totalPercent.toFixed(2)}%)`,
+          !percentageInputsValid ? 'Enter a percentage from 0 to 100 for each member.' : `Percentages must add up to 100%. (Current total: ${totalPercent.toFixed(2)}%)`,
         );
         return;
       }
@@ -2116,7 +2121,7 @@ function ExpenseFormInner({
                             variant={
                               percentIsValid
                                 ? 'success'
-                                : remainingPercent < 0
+                                : !percentageInputsValid || remainingPercent < 0
                                   ? 'danger'
                                   : 'warning'
                             }
@@ -2124,7 +2129,7 @@ function ExpenseFormInner({
                           >
                             {percentIsValid
                               ? '100% Balanced'
-                              : remainingPercent > 0
+                              : !percentageInputsValid ? 'Invalid percentage' : remainingPercent > 0
                                 ? `${remainingPercent.toFixed(2)}% left`
                                 : `Over by ${Math.abs(remainingPercent).toFixed(2)}%`}
                           </Badge>
@@ -2148,7 +2153,9 @@ function ExpenseFormInner({
                             color: 'var(--token-semantic-colors-feedback-warning-text)',
                           }}
                         >
-                          {remainingPercent > 0
+                          {!percentageInputsValid
+                            ? 'Enter a percentage from 0 to 100 for each member.'
+                            : remainingPercent > 0
                             ? `${formatCurrency((parsedAmount * remainingPercent) / 100, currency)} unallocated (${remainingPercent.toFixed(2)}% remaining). Percentages must total 100% before continuing.`
                             : `Allocated total exceeds ${formatCurrency(parsedAmount, currency)} by ${formatCurrency((parsedAmount * Math.abs(remainingPercent)) / 100, currency)} (${Math.abs(remainingPercent).toFixed(2)}% over). Percentages must total 100%.`}
                         </div>
@@ -2169,7 +2176,7 @@ function ExpenseFormInner({
                               {member.displayName}
                             </Typography>
                             <Typography variant="caption" color="textTertiary" className="tabular-nums">
-                              {formatCurrency(previewAmountByUserId[member.userId] ?? 0, currency)}
+                              {percentageInputsValid ? formatCurrency(previewAmountByUserId[member.userId] ?? 0, currency) : '—'}
                             </Typography>
                           </div>
                           <div className="w-28 shrink-0">
@@ -2179,6 +2186,8 @@ function ExpenseFormInner({
                               min="0"
                               max="100"
                               value={percentageByMember[member.userId] ?? '0'}
+                              aria-label={`Percentage for ${member.displayName}`}
+                              error={parsePercentageInput(percentageByMember[member.userId] ?? '') === null ? 'Use 0–100' : undefined}
                               onChangeText={(val) =>
                                 setPercentageByMember((prev) => ({
                                   ...prev,
