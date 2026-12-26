@@ -302,6 +302,11 @@ export function useDeleteTripPermanent() {
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       showToast.info('Trip Deleted', 'Trip permanently deleted.');
     },
+    onError: (err, tripId) => {
+      showToast.fromError(err, 'Could not delete trip');
+      void queryClient.invalidateQueries({ queryKey: queryKeys.trips.detail(tripId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.trips.all });
+    },
   });
 }
 

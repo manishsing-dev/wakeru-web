@@ -239,12 +239,31 @@ export default function LeafletMapInner({
   const [manualStyle, setManualStyle] = useState<LeafletMapStyle | null>(null);
   const [fallbackForStyle, setFallbackForStyle] = useState<LeafletMapStyle | null>(null);
   const [fitTrigger, setFitTrigger] = useState(0);
-  const tileErrorCountRef = useRef(0);
+  const [tileRetry, setTileRetry] = useState(0);
+  const [unavailableAttempt, setUnavailableAttempt] = useState<string | null>(null);
+  const tileHealthRef = useRef({ attempt: '', errors: 0, loaded: 0 });
   const wrapperRef = useRef<HTMLDivElement>(null);
 
   const effectiveStyle = manualStyle || mapStyle || (isDark ? 'dark' : 'positron');
   const tileFallback = fallbackForStyle === effectiveStyle;
   const tile = tileFallback ? TILE_URLS.voyager : TILE_URLS[effectiveStyle] || TILE_URLS.positron;
+  const tileAttempt = `${effectiveStyle}-${tileFallback ? 'fallback' : 'primary'}-${tileRetry}`;
+  const tileUnavailable = unavailableAttempt === tileAttempt;
+  const currentTileHealth = () => {
+    if (tileHealthRef.current.attempt !== tileAttempt) {
+      tileHealthRef.current = { attempt: tileAttempt, errors: 0, loaded: 0 };
+    }
+    return tileHealthRef.current;
+  };
+  const handleTileFailure = (complete = false) => {
+    const health = currentTileHealth();
+    if (health.errors < 2 && !(complete && health.errors > 0 && health.loaded === 0)) return;
+    if (!tileFallback && effectiveStyle !== 'voyager') {
+      setFallbackForStyle(effectiveStyle);
+    } else if (health.loaded === 0) {
+      setUnavailableAttempt(tileAttempt);
+    }
+  };
 
   const validMarkers = useMemo(
     () =>
@@ -309,18 +328,25 @@ export default function LeafletMapInner({
         style={{ zIndex: 1 }}
       >
         <TileLayer
-          key={`${effectiveStyle}-${tileFallback ? 'fallback' : 'primary'}`}
+          key={tileAttempt}
           url={tile.url}
           attribution={tile.attribution}
           maxNativeZoom={tile.maxNativeZoom ?? 18}
           maxZoom={19}
           eventHandlers={{
-            tileerror: () => {
-              tileErrorCountRef.current += 1;
-              if (!tileFallback && tileErrorCountRef.current >= 2) {
-                setFallbackForStyle(effectiveStyle);
-              }
+            loading: () => {
+              // Track each visible tile batch, including after panning and zooming.
+              tileHealthRef.current = { attempt: tileAttempt, errors: 0, loaded: 0 };
             },
+            tileload: () => {
+              currentTileHealth().loaded += 1;
+              setUnavailableAttempt((previous) => previous === tileAttempt ? null : previous);
+            },
+            tileerror: () => {
+              currentTileHealth().errors += 1;
+              handleTileFailure();
+            },
+            load: () => handleTileFailure(true),
           }}
         />
         {!tileFallback && tile.overlayUrl ? (
@@ -341,7 +367,7 @@ export default function LeafletMapInner({
           containerRef={wrapperRef}
         />
 
-        {onMapPress ? <MapClickHandler onMapPress={onMapPress} /> : null}
+        {onMapPress && !tileUnavailable ? <MapClickHandler onMapPress={onMapPress} /> : null}
 
         {routePositions.length > 1 ? (
           <Polyline
@@ -395,6 +421,24 @@ export default function LeafletMapInner({
         })}
       </MapContainer>
 
+      {tileUnavailable ? (
+        <div role="status" aria-live="polite" className="absolute bottom-4 left-3 right-3 rounded-lg border p-3 text-xs shadow-sm"
+          style={{ zIndex: 440, backgroundColor: 'var(--token-semantic-colors-surface-raised)', color: 'var(--token-semantic-colors-text-primary)', borderColor: 'var(--token-semantic-colors-border-default)' }}>
+          <p className="font-semibold">Map unavailable</p>
+          <p>Map tiles could not load. Existing pins are preserved.{onMapPress ? ' Continue with manual destination details without a map pin.' : ''}</p>
+          <button type="button" className="mt-2 font-semibold underline" onClick={() => {
+            setFallbackForStyle(null);
+            setUnavailableAttempt(null);
+            setTileRetry(value => value + 1);
+          }}>Retry map</button>
+        </div>
+      ) : tileFallback ? (
+        <p role="status" className="pointer-events-none absolute bottom-4 left-3 rounded-lg border px-2 py-1 text-xs"
+          style={{ zIndex: 440, backgroundColor: 'var(--token-semantic-colors-surface-raised)', color: 'var(--token-semantic-colors-text-primary)', borderColor: 'var(--token-semantic-colors-border-default)' }}>
+          Using alternate street map tiles.
+        </p>
+      ) : null}
+
       {/* Top-Right Controls: Layer Switcher + Fit-All Recenter */}
       {showLayerToggle || (showRecenter && validMarkers.length > 0) ? (
         <div
@@ -438,8 +482,9 @@ export default function LeafletMapInner({
                     key={styleKey}
                     type="button"
                     onClick={() => {
-                      tileErrorCountRef.current = 0;
                       setFallbackForStyle(null);
+                      setUnavailableAttempt(null);
+                      setTileRetry(value => value + 1);
                       setManualStyle(styleKey);
                     }}
                     aria-pressed={selected}

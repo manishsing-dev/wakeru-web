@@ -374,7 +374,7 @@ function StopFormInner({
       }
     } catch {
       setSearchResults([]);
-      showToast.warning('Search Unavailable', 'Click directly on the map to place a pin.');
+      showToast.warning('Search Unavailable', 'Enter destination details manually, or place a pin if the map is available.');
     } finally {
       setSearching(false);
     }
@@ -422,6 +422,7 @@ function StopFormInner({
       return;
     }
 
+    const savedNotes = [!hasPin && address.trim() ? `Manual address: ${address.trim()}` : '', notes.trim()].filter(Boolean).join('\n');
     const payload: Record<string, unknown> = {
       name: name.trim(),
       city: city.trim() || name.trim(),
@@ -435,7 +436,7 @@ function StopFormInner({
           : undefined,
       startDate: startDate || undefined,
       endDate: endDate || undefined,
-      notes: notes.trim() || undefined,
+      notes: savedNotes || undefined,
       ...(hasPin
         ? {
             location: {
@@ -702,7 +703,7 @@ function StopFormInner({
                   Map Pin &amp; Address
                 </Typography>
                 <Typography variant="caption" color="textSecondary">
-                  Search a place or click directly on the map.
+                  Search a place or click directly on the map. A map pin is optional.
                 </Typography>
               </div>
               {hasPin ? (
@@ -903,10 +904,11 @@ function StopFormInner({
 
             <Input
               label="Formatted Address"
-              placeholder="Pinned map address"
+              placeholder="Enter an address"
               value={address}
               onChangeText={setAddress}
             />
+            {!hasPin ? <p className="text-xs" role="status">Without a pin, the address is saved in Notes. No map coordinates are assigned.</p> : null}
           </Card>
         </div>
 
