@@ -7,6 +7,8 @@ import { localVendorApi } from '@/api/vendor';
 import { localAdminApi } from '@/api/admin';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useRegionStore } from '@/stores/region.store';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { sameClaimScope } from '@/lib/settlementClaimNotifications';
 import {
   buildMasterLookupIndex,
   filterActiveSorted,
@@ -106,10 +108,6 @@ function getCachedBookings(): BookingRequest[] {
   return map ? Object.values(map) : [];
 }
 
-function getCachedBookingDetail(id: string): BookingRequest | undefined {
-  const map = readStorageJson<Record<string, BookingRequest>>(BOOKINGS_VAULT_KEY);
-  return map?.[id];
-}
 
 function saveCachedVoucher(resv: Reservation): void {
   if (!resv?.id) return;
@@ -276,25 +274,22 @@ export function useTravelerBookings() {
   });
 }
 
+/** Checkout detail is live owned data only, never a stale vault cache after denial. */
 export function useTravelerBookingDetail(id?: string) {
+  const scope=getActiveQueryScope();
   return useQuery({
-    queryKey: queryKeys.local.travelerBookingDetail(id || ''),
-    queryFn: async () => {
-      if (!id) return null;
-      try {
-        const res = await localDiscoverApi.getTravelerBookingDetail(id);
-        const data = res?.data ?? null;
-        if (data) saveCachedBookings([data]);
-        return data;
-      } catch (err) {
-        const cached = getCachedBookingDetail(id);
-        if (cached) return cached;
-        throw err;
-      }
+    queryKey:queryKeys.local.travelerBookingDetail(id||''),
+    queryFn:async()=>{
+      if(!id)return null;
+      const res=await localDiscoverApi.getTravelerBookingDetail(id);
+      if(!sameClaimScope(scope,getActiveQueryScope()))throw Error('Booking account changed');
+      const data=res?.data??null;
+      if(data&&data.id!==id)throw Error('Booking identity unavailable');
+      return data;
     },
-    initialData: () => (id ? getCachedBookingDetail(id) : undefined),
-    initialDataUpdatedAt: 0,
-    enabled: Boolean(id),
+    enabled:Boolean(id)&&scope.userId!=='anon',
+    staleTime:0,
+    retry:false,
   });
 }
 
@@ -2365,31 +2360,19 @@ export function useReleaseServiceHold() {
 }
 
 export function useCheckoutBooking() {
-  const queryClient = useQueryClient();
+  const queryClient=useQueryClient();
   return useMutation({
-    mutationFn: ({
-      bookingRequestId,
-      paymentMode,
-      idempotencyKey,
-    }: {
-      bookingRequestId: string;
-      paymentMode: 'ONLINE_ESCROW' | 'PAY_AT_HOST';
-      idempotencyKey?: string;
-    }) =>
-      localDiscoverApi.checkoutBooking(bookingRequestId, {
-        paymentMode,
-        idempotencyKey,
-      }),
-    onSuccess: (res, vars) => {
-      if (res?.data?.reservation) {
-        saveCachedVoucher(res.data.reservation);
-      }
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.local.travelerBookings,
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.local.travelerBookingDetail(vars.bookingRequestId),
-      });
+    mutationFn:({bookingRequestId,paymentMode,idempotencyKey,scope}:{
+      bookingRequestId:string;paymentMode:'PAY_AT_HOST';idempotencyKey:string;scope:QueryScope;
+    })=>{
+      if(paymentMode!=='PAY_AT_HOST'||!sameClaimScope(scope,getActiveQueryScope()))throw Error('Checkout is unavailable for this account or payment mode.');
+      return localDiscoverApi.checkoutBooking(bookingRequestId,{paymentMode,idempotencyKey});
+    },
+    onSettled:(_res,_error,vars)=>{
+      if(!sameClaimScope(vars.scope,getActiveQueryScope()))return;
+      // Never write an unverified checkout response into the offline voucher cache.
+      void queryClient.invalidateQueries({queryKey:queryKeys.local.travelerBookings});
+      void queryClient.invalidateQueries({queryKey:queryKeys.local.travelerBookingDetail(vars.bookingRequestId)});
     },
   });
 }

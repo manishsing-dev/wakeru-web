@@ -144,3 +144,98 @@ test('WAK-PLAN-BOOK-SYNC-001 linked notes preserve schedule; exact booking edito
   expect(itineraryWrites).toBe(1);
   expect(otherWrites).toBe(0);
 });
+
+async function checkoutFixture(context:import('@playwright/test').BrowserContext){
+  const owner={_id:'fixture-checkout-owner',id:'fixture-checkout-owner',name:'Fixture Checkout Owner',displayName:'Fixture Checkout Owner',email:'fixture@example.test',role:'user',activeMode:'customer',preferences:{theme:'light',defaultCurrency:'INR',language:'en',timezone:'UTC'}};
+  const booking=(id:string,extra:Record<string,unknown>={})=>({id,travelerUserId:owner.id,travelerHash:'fixture-hash',businessId:'fixture-business',serviceId:'fixture-service',businessName:'Fixture '+id,bookingReference:'QA-'+id,status:'ACCEPTED',priceSnapshotMinor:500,currency:'JPY',bookingDate:'2026-12-28',paymentMode:'PAY_AT_HOST',createdAt:'2026-12-26T12:00:00Z',...extra});
+  const rows=new Map<string,Record<string,unknown>>([
+    ['pending',booking('pending',{paymentMode:'ONLINE_ESCROW'})],
+    ['stale',booking('stale')],
+    ['bad',booking('bad')],
+    ['good',booking('good',{priceSnapshotMinor:0})],
+    ['denied',booking('denied')],
+  ]);
+  const state={rows,writes:[] as {id:string;body:Record<string,unknown>;key:string}[],unexpectedWrites:[] as string[],external:[] as string[],deny:new Set<string>(),reservationReads:0};
+  let reservation:Record<string,unknown>|null=null;
+  await context.addCookies([{name:'wakeru_access_token',value:'qa_checkout_fixture',url:LOCAL}]);
+  await context.addInitScript(()=>{localStorage.setItem('wakeru_consent_preferences_v1',JSON.stringify({hasRecordedDecision:true,source:'banner',updatedAt:new Date().toISOString(),location:false,camera:false,contacts:false,marketing:false,analytics:false}));localStorage.setItem('wakeru:voucher_bookings_v1',JSON.stringify({denied:{id:'denied',businessName:'Stale private cached booking',status:'ACCEPTED'}}));});
+  await context.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url()),path=url.pathname,method=req.method();
+    if(url.origin!==LOCAL){if(url.hostname==='fixture-gateway.example.test')state.external.push(url.hostname);return route.abort();}
+    if(!path.startsWith('/api/'))return route.continue();
+    const ok=(data:unknown)=>route.fulfill({json:{success:true,data}});
+    if(path.includes('/auth/me'))return ok({user:owner,vendor:null,hasVendorAccount:false,regionCode:'IN'});
+    if(path.includes('/readiness'))return route.fulfill({json:{status:'ready'}});
+    const match=path.match(/^\/api\/v1\/discover\/traveler\/bookings\/(\w+)$/);
+    if(match&&method==='GET')return state.deny.has(match[1])?route.fulfill({status:403,json:{success:false,message:'Synthetic owner denied'}}):ok(rows.get(match[1])??null);
+    const checkout=path.match(/^\/api\/v1\/discover\/bookings\/(\w+)\/checkout$/);
+    if(checkout&&method==='POST'){
+      const id=checkout[1],body=req.postDataJSON(),key=req.headers()['idempotency-key'];state.writes.push({id,body,key});
+      const current=rows.get(id)!;
+      const r={id:'fixture-reservation-'+id,bookingRequestId:id,travelerUserId:owner.id,businessId:current.businessId,serviceId:current.serviceId,paymentMode:'PAY_AT_HOST',status:'confirmed',priceSnapshotMinor:current.priceSnapshotMinor,currency:current.currency,bookingReference:current.bookingReference,businessName:current.businessName,startAt:'2026-12-28T00:00:00Z',endAt:'2026-12-29T00:00:00Z'};
+      const pay={id:'fixture-payment-'+id,bookingRequestId:id,travelerUserId:owner.id,businessId:current.businessId,serviceId:current.serviceId,paymentMode:'PAY_AT_HOST',provider:'pay_at_host',providerOrderId:null,status:'PAY_AT_HOST_CONFIRMED',reservationId:r.id,grossAmountMinor:current.priceSnapshotMinor,currency:current.currency};
+      if(id==='bad')return ok({bookingPayment:pay,reservation:r,paymentMode:'PAY_AT_HOST',requiresGatewayCheckout:true,checkoutUrl:'https://fixture-gateway.example.test/unsafe'});
+      if(id!=='good'||body.paymentMode!=='PAY_AT_HOST')return route.fulfill({status:409,json:{success:false,message:'Synthetic mode conflict'}});
+      reservation=r;rows.set(id,{...current,status:'CONFIRMED',reservation:r});
+      return ok({bookingPayment:pay,reservation:r,paymentMode:'PAY_AT_HOST',requiresGatewayCheckout:false});
+    }
+    if(path.startsWith('/api/v1/discover/traveler/reservations/')&&method==='GET'){state.reservationReads++;return ok(reservation);}
+    if(method!=='GET'){state.unexpectedWrites.push(method+' '+path);return route.fulfill({status:405,json:{success:false,message:'Synthetic fixture only'}});}
+    if(path.includes('/discover/businesses/'))return ok({id:'fixture-business',businessName:'Fixture Business',currency:'JPY'});
+    if(path.includes('/trips'))return ok({trips:[],pagination:{page:1,total:0,totalPages:0}});
+    return ok({});
+  });
+  return state;
+}
+
+test('WAK checkout P0 no online launch or replacement from known/stale order, malformed gateway ack never confirms',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Synthetic loopback only');
+  const state=await checkoutFixture(context);
+  const complete=page.getByRole('button',{name:'Complete Checkout'}),modal=page.getByRole('dialog',{name:'Confirm Reservation Checkout'});
+  const host=modal.getByRole('button',{name:/Reserve Now · Pay at Venue/});
+  await page.goto('/bookings/pending');
+  await expect(page.getByText('Checkout status needs review',{exact:true})).toBeVisible();
+  await expect(complete).toHaveCount(0);expect(state.writes).toEqual([]);
+  await page.goto('/bookings/stale');
+  await expect(complete).toBeEnabled();await expect(page.getByText(/JPY.*500/).first()).toBeVisible();
+  await complete.click();await expect(modal.getByText('Online payment unavailable',{exact:true})).toBeVisible();
+  await expect(modal.getByRole('button',{name:/Pay Online/})).toHaveCount(0);
+  state.rows.set('stale',{...state.rows.get('stale')!,paymentMode:'ONLINE_ESCROW'});
+  await host.click();
+  await expect(page.getByText('Review current booking',{exact:true})).toBeVisible();
+  await expect(page.getByText('Checkout status needs review',{exact:true})).toBeVisible();
+  expect(state.writes).toEqual([]);
+  await page.goto('/bookings/bad');await complete.click();await host.click();
+  await expect.poll(()=>state.writes.length).toBe(1);
+  await expect(page.getByText('Reservation not confirmed',{exact:true})).toBeVisible();
+  await expect(page.getByText('Checkout status needs review',{exact:true})).toBeVisible();
+  expect(state.writes[0].body).toEqual({paymentMode:'PAY_AT_HOST',idempotencyKey:state.writes[0].key});
+  expect(state.writes[0].key).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
+  await expect(page).toHaveURL(/\/bookings\/bad$/);
+  await expect(page.getByRole('button',{name:'Open Voucher Pass'})).toHaveCount(0);
+  expect(context.pages()).toHaveLength(1);expect(state.external).toEqual([]);
+  expect(await page.evaluate(()=>localStorage.getItem('wakeru:vouchers_v1'))).toBeNull();
+  state.deny.add('denied');await page.goto('/bookings/denied');
+  await expect(page.getByText('Unable to Load Booking',{exact:true})).toBeVisible();
+  await expect(page.getByText('Stale private cached booking',{exact:true})).toHaveCount(0);
+  await expect(complete).toHaveCount(0);
+  expect(await page.evaluate(()=>localStorage.getItem('wakeru:voucher_bookings_v1'))).toContain('Stale private cached booking');
+  expect(state.unexpectedWrites).toEqual([]);
+});
+
+test('WAK checkout P0 exact explicit PAY_AT_HOST zero JPY quote and verified owned reservation, no provider launch',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Synthetic loopback only');
+  const state=await checkoutFixture(context);
+  await page.goto('/bookings/good');
+  await expect(page.getByText(/JPY.*0/).first()).toBeVisible();
+  await page.getByRole('button',{name:'Complete Checkout'}).click();
+  const modal=page.getByRole('dialog',{name:'Confirm Reservation Checkout'});
+  await expect(modal.getByText('Online payment unavailable',{exact:true})).toBeVisible();
+  await modal.getByRole('button',{name:/Reserve Now · Pay at Venue/}).click();
+  await expect.poll(()=>state.writes.length).toBe(1);
+  await expect(page).toHaveURL(/\/reservations\/fixture-reservation-good$/);
+  expect(state.writes[0].body).toEqual({paymentMode:'PAY_AT_HOST',idempotencyKey:state.writes[0].key});
+  expect(state.reservationReads).toBeGreaterThanOrEqual(1);
+  expect(context.pages()).toHaveLength(1);
+  expect(state.external).toEqual([]);expect(state.unexpectedWrites).toEqual([]);
+});
