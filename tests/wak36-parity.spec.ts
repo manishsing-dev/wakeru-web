@@ -87,7 +87,7 @@ test('WAK-36: Insights renders backend totalSpent trends and trip comparison cur
       body: JSON.stringify({
         success: true,
         data: {
-          summary: { totalSpent: 1200, totalExpenses: 5, averagePerDay: 400 },
+          summary: { baseCurrency: 'USD', totalSpent: 1200, totalExpenses: 5, averagePerDay: 400 },
           categories: [{ category: 'food', totalAmount: 700, count: 3 }],
           dayOfWeekPattern: [{ day: 'Friday', amount: 500 }],
         },

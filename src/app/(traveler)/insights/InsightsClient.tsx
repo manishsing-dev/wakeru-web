@@ -10,6 +10,7 @@ import {
 } from '@/hooks/useInsights';
 import { useMyTrips } from '@/hooks/useTrips';
 import { formatCurrency } from '@/lib/formatters';
+import { selectAnalyticsPeriod } from '@/lib/analyticsCurrency';
 import { useRegionStore } from '@/stores/region.store';
 import { SimpleBarChart } from '@/components/charts/Charts';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -103,19 +104,20 @@ function fillContinuousMonthTrends(points: TrendPoint[]): Array<{ label: string;
 
 export function InsightsClient({ initialTripId }: { initialTripId?: string }) {
   const router = useRouter();
-  const currency = useRegionStore((s) => s.currency) || 'INR';
+  const regionCurrency = useRegionStore((s) => s.currency) || 'INR';
   const { data: tripsPages } = useMyTrips();
   const firstTripId = tripsPages?.pages[0]?.trips?.[0]?._id || '';
   const activeTripId = initialTripId || firstTripId;
 
-  const { data: insightsRaw, isLoading: insightsLoading } = useInsightsData();
+  const { data: insightsRaw, isLoading: insightsLoading, isError: insightsError } = useInsightsData();
   const { data: trendsRaw, isLoading: trendsLoading } = useSpendingTrends();
   const { data: tripCompRaw } = useTripComparison(activeTripId);
   const { data: groupCompRaw } = useGroupComparison(activeTripId);
 
   const analytics = (insightsRaw as {
     analytics?: {
-      summary?: { totalSpent?: number; averagePerDay?: number; totalExpenses?: number };
+      summary?: { totalSpent?: number | null; averagePerDay?: number | null; totalExpenses?: number; baseCurrency?: string | null };
+      byCurrency?: unknown;
       categories?: InsightsCategory[];
       monthlySpending?: TrendPoint[];
       dailySpending?: TrendPoint[];
@@ -123,6 +125,8 @@ export function InsightsClient({ initialTripId }: { initialTripId?: string }) {
     };
   } | undefined)?.analytics;
 
+  const period = selectAnalyticsPeriod(insightsError ? null : analytics, 'user');
+  const currency = period.currency ?? regionCurrency;
   const quickStats = (insightsRaw as {
     quickStats?: {
       topCategory?: TopCategoryValue;
@@ -238,7 +242,7 @@ export function InsightsClient({ initialTripId }: { initialTripId?: string }) {
     };
   }, [tripCompRaw]);
 
-  const smartInsights = useMemo(() => {
+  const smartInsights = (() => {
     const list: Array<{ title: string; desc: string; variant: 'info' | 'warning' | 'success' }> = [];
     const change = quickStats?.spendingChange ?? 0;
     if (change > 15) {
@@ -283,7 +287,7 @@ export function InsightsClient({ initialTripId }: { initialTripId?: string }) {
       });
     }
     return list;
-  }, [quickStats, topCategoryLabel, topCategoryTotal, currency, groupComp]);
+  })();
 
   const isLoading = (insightsLoading || trendsLoading) && !insightsRaw && !trendsRaw;
 
@@ -293,6 +297,27 @@ export function InsightsClient({ initialTripId }: { initialTripId?: string }) {
         <Skeleton height={120} />
         <Skeleton height={160} />
         <Skeleton height={260} />
+      </div>
+    );
+  }
+
+  // The older comparison and quick-stat endpoints don't provide a currency
+  // partition. They cannot be used as a fallback for mixed or unknown analytics.
+  if (period.mixed || period.status !== 'ready') {
+    return (
+      <div className="mx-auto max-w-6xl space-y-6">
+        <PageHeroBanner eyebrow="INTELLIGENCE · PRO" title="Spending Insights"
+          subtitle="Monetary insights require comparable currencies."
+          actions={<Button variant="glass" size="sm" onClick={()=>router.push('/analytics')}>Full Analytics</Button>} />
+        <Card variant="outlined" padding="md" className="space-y-3">
+          {period.mixed ? <>
+            <Typography variant="subtitle" weight="bold">Spend by currency</Typography>
+            <p role="status">Combined trends, category rankings and benchmarks are unavailable across currencies.</p>
+            <ul className="space-y-1">{period.groups.map(group=><li key={group.currency}>
+              {group.currency}: {formatCurrency(group.totalSpent,group.currency)} · {group.totalExpenses} expenses
+            </li>)}</ul>
+          </> : <p role="status">{period.status==='empty'?'No recorded spending.':'Spending insights unavailable.'}</p>}
+        </Card>
       </div>
     );
   }

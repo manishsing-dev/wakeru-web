@@ -3,7 +3,7 @@ import path from 'node:path';
 const baseURL = 'http://localhost:3220';
 export default defineConfig({
   testDir: './tests',
-  testMatch: /(?:login-wak38|startup-readiness|overview-report-wak14-wak24|planner-contacts-wak19-wak05|expense-save-wak23|booking-sync-wak|spend-reconciliation-wak)\.spec\.ts$/,
+  testMatch: /(?:login-wak38|startup-readiness|overview-report-wak14-wak24|planner-contacts-wak19-wak05|expense-save-wak23|booking-sync-wak|spend-reconciliation-wak|analytics-currency-wak)\.spec\.ts$/,
   timeout: 240_000, expect:{timeout:45_000}, workers:1, reporter:'list', outputDir:'./test-results/meeting-local',
   use:{
     ...devices['Desktop Chrome'], baseURL, serviceWorkers:'block', trace:'retain-on-failure',
