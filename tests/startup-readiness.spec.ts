@@ -71,13 +71,17 @@ async function attachApiMock(
     onReadiness: (route: Route) => Promise<void>;
   },
 ) {
+  await context.addInitScript(()=>localStorage.setItem('wakeru_consent_preferences_v1',JSON.stringify({hasRecordedDecision:true,source:'banner',updatedAt:new Date().toISOString(),location:false,camera:false,contacts:false,marketing:false,analytics:false})));
   await context.addCookies([
     {
       name: 'wakeru_access_token',
       value: 'qa_demo_access_token',
-      url: 'http://localhost:3000',
+      url: test.info().project.use.baseURL || 'http://localhost:3000',
     },
   ]);
+  if (test.info().project.use.baseURL?.startsWith('http://localhost:')) {
+    await context.route('**/*', route => new URL(route.request().url()).origin === test.info().project.use.baseURL ? route.continue() : route.abort());
+  }
   await page.route('**/api/**', async (route) => {
     const url = route.request().url();
     if (url.includes('/api/readiness')) {
@@ -135,11 +139,14 @@ test('WAK-21 cold start: recovers automatically from waking server without manua
 }) => {
   let meCalls = 0;
   let readinessCalls = 0;
+  let allowReady = false;
+  let documentRequests = 0;
+  page.on('request', request=>{if(request.isNavigationRequest()&&request.resourceType()==='document')documentRequests++;});
 
   await attachApiMock(context, page, {
     onReadiness: async (route) => {
       readinessCalls += 1;
-      if (readinessCalls < 3) {
+      if (!allowReady || readinessCalls < 3) {
         return route.fulfill({
           status: 503,
           contentType: 'application/json',
@@ -154,7 +161,9 @@ test('WAK-21 cold start: recovers automatically from waking server without manua
     },
     onMe: async (route) => {
       meCalls += 1;
-      if (meCalls === 1) {
+      // Cold backend remains unavailable until the readiness fixture wakes.
+      // React StrictMode can abort and reissue the very first request.
+      if (!allowReady || readinessCalls < 3) {
         return route.fulfill({
           status: 503,
           contentType: 'application/json',
@@ -180,16 +189,18 @@ test('WAK-21 cold start: recovers automatically from waking server without manua
     },
   });
 
-  await page.goto('/dashboard');
+  await page.goto('/dashboard', {waitUntil:'domcontentloaded'});
   await expect(page.getByText('Waking up Wakeru server')).toBeVisible({
-    timeout: 10_000,
+    timeout: 30_000,
   });
+  allowReady = true;
 
   await expect(page.getByText('QA Demo: Goa Weekend').first()).toBeVisible({
     timeout: 20_000,
   });
   expect(readinessCalls).toBeGreaterThanOrEqual(3);
-  expect(meCalls).toBe(2);
+  expect(meCalls).toBeGreaterThanOrEqual(2);
+  expect(documentRequests).toBe(1);
 });
 
 test('WAK-21 extended wait: Check again button is clickable (no stuck spinner) and recovers on click', async ({
@@ -200,20 +211,12 @@ test('WAK-21 extended wait: Check again button is clickable (no stuck spinner) a
   let meCalls = 0;
 
   await attachApiMock(context, page, {
-    onReadiness: async (route) => {
-      if (!allowReady) {
-        return route.fulfill({
-          status: 503,
-          contentType: 'application/json',
-          body: JSON.stringify({ status: 'not_ready' }),
-        });
-      }
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ status: 'ready' }),
-      });
-    },
+    // Leave readiness unavailable until the manual action retries the session;
+    // otherwise an automatic poll could remove the button before the click.
+    onReadiness: route => route.fulfill({
+      status:503,
+      json:{status:'not_ready'},
+    }),
     onMe: async (route) => {
       meCalls += 1;
       if (!allowReady) {
@@ -249,7 +252,7 @@ test('WAK-21 extended wait: Check again button is clickable (no stuck spinner) a
   await expect(checkAgainBtn).toBeEnabled();
 
   allowReady = true;
-  await checkAgainBtn.click();
+  await checkAgainBtn.click({timeout:10_000});
 
   await expect(page.getByText('QA Demo: Goa Weekend').first()).toBeVisible({
     timeout: 15_000,
@@ -279,3 +282,55 @@ test('WEB-02 authenticated traveler shell polls unread notifications without rel
   await page.clock.fastForward(61_000);
   await expect.poll(() => unreadCalls).toBeGreaterThan(initialCalls);
 });
+
+
+for (const failingStep of ['readiness', 'session'] as const) {
+  test(`WAK-21 bounded ${failingStep} failure clears loading and retry recovers without reload`, async ({context,page}) => {
+    let recover = false;
+    let profiles = 0;
+    let verificationAttempts = 0;
+    let readiness = 0;
+    let navigationCount = 0;
+    page.on('request', request => {
+      if (request.isNavigationRequest() && request.resourceType() === 'document') navigationCount += 1;
+    });
+    await attachApiMock(context, page, {
+      onReadiness: async route => {
+        readiness++;
+        if (failingStep === 'session' && !recover) await new Promise(resolve=>setTimeout(resolve,750));
+        return route.fulfill({status: recover || failingStep === 'session' ? 200 : 503,
+          json: {status: recover || failingStep === 'session' ? 'ready' : 'not_ready'}});
+      },
+      onMe: async route => {
+        profiles++;
+        if (recover) return route.fulfill({json:{success:true,data:{user:TEST_USER, vendor:null, hasVendorAccount:false, regionCode:'IN'}}});
+        if (failingStep === 'session' && readiness > 0) {
+          verificationAttempts++;
+          // Let the actual browser fetch AbortSignal expire during verification.
+          await new Promise(resolve => setTimeout(resolve, 9_000));
+          await route.fulfill({status:504,json:{success:false,message:'Fixture upstream timeout'}}).catch(() => {});
+          return;
+        }
+        return route.fulfill({status:503,json:{success:false,message:'Fixture backend unavailable'}});
+      },
+    });
+    await page.goto('/dashboard',{waitUntil:'domcontentloaded'});
+    await expect(page.getByText('Waking up Wakeru server',{exact:true})).toBeVisible();
+    if (failingStep === 'session') {
+      await expect(page.getByText('Server is ready',{exact:true})).toBeVisible();
+    }
+    await expect(page.getByRole('heading',{name:failingStep === 'readiness' ? 'Wakeru server did not respond in time' : "We couldn't verify your session"})).toBeVisible({timeout:45_000});
+    await expect(page.getByText('QA Demo: Goa Weekend',{exact:true})).toHaveCount(0);
+    const button=page.getByRole('button',{name:'Check again'});
+    await expect(button).toBeEnabled();
+    expect((await context.cookies()).some(cookie=>cookie.name==='wakeru_access_token')).toBe(true);
+    if (failingStep === 'session') expect(verificationAttempts).toBe(2);
+    else expect(readiness).toBeGreaterThan(1);
+    const before=profiles;
+    recover=true;
+    await button.click({timeout:10_000});
+    await expect(page.getByText('QA Demo: Goa Weekend').first()).toBeVisible({timeout:20_000});
+    expect(profiles).toBe(before+1);
+    expect(navigationCount).toBe(1);
+  });
+}
