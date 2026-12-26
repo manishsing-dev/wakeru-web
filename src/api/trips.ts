@@ -93,6 +93,10 @@ export const tripsApi = {
     return apiClient.delete(`/trips/${tripId}/permanent`);
   },
 
+  getSpendReconciliation: async (tripId: string): Promise<ApiResponse<{ reconciliation: unknown }>> => {
+    return apiClient.get(`/trips/${encodeURIComponent(tripId)}/spend-reconciliation`);
+  },
+
   getTripSummary: async (
     tripId: string,
   ): Promise<ApiResponse<{ summary: Record<string, unknown> }>> => {

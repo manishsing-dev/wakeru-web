@@ -8,6 +8,7 @@ import {
 import { tripsApi, type TripsQueryParams } from '@/api/trips';
 import { useAuth } from '@/features/auth/AuthContext';
 import { showToast } from '@/stores/toast.store';
+import { parseSpendReconciliation, type SpendReconciliationState } from '@/lib/spendReconciliation';
 import type { IStop, ITrip } from '@/types/trip.types';
 import { queryKeys } from './queryKeys';
 
@@ -122,17 +123,39 @@ export function useTrip(tripId: string) {
 }
 
 export function useTripSummary(tripId: string) {
+  const { isAuthenticated, isInitialized } = useAuth();
   return useQuery({
     queryKey: queryKeys.trips.summary(tripId),
     queryFn: async () => {
       const response = await tripsApi.getTripSummary(tripId);
       return response.data?.summary ?? null;
     },
-    enabled: Boolean(tripId),
+    enabled: isAuthenticated && isInitialized && Boolean(tripId),
     staleTime: 60_000,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
   });
+}
+
+export function useTripSpendReconciliation(tripId: string, enabled = true) {
+  const { isAuthenticated, isInitialized } = useAuth();
+  const active = isAuthenticated && isInitialized && Boolean(tripId) && enabled;
+  const query = useQuery({
+    queryKey: queryKeys.trips.spendReconciliation(tripId),
+    enabled: active,
+    retry: false,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
+    queryFn: async () => {
+      const response = await tripsApi.getSpendReconciliation(tripId);
+      return parseSpendReconciliation(response.data?.reconciliation);
+    },
+  });
+  const state: SpendReconciliationState = !active || query.isError
+    ? {status:'unavailable'}
+    : query.isLoading || query.isFetching
+      ? {status:'loading'}
+      : query.data ? {status:'ready',reconciliation:query.data} : {status:'unavailable'};
+  return { ...query, state };
 }
 
 export function useTripStory(tripId: string) {

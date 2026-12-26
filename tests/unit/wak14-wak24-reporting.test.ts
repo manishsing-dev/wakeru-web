@@ -5,6 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import ts from 'typescript';
+import type { SpendReconciliationState } from '../../src/lib/spendReconciliation.ts';
 
 const nodeRequire = createRequire(import.meta.url);
 const moduleCache = new Map<string, Record<string, unknown>>();
@@ -98,12 +99,12 @@ const {
   buildTripTextReport: (
     trip: Record<string, unknown>,
     expenses?: Array<Record<string, unknown>>,
-    options?: { settlement?: Record<string, unknown> | null },
+    options?: { settlement?: Record<string, unknown> | null; reconciliation?: SpendReconciliationState },
   ) => string;
   buildTripHtmlReport: (
     trip: Record<string, unknown>,
     expenses?: Array<Record<string, unknown>>,
-    options?: { settlement?: Record<string, unknown> | null },
+    options?: { settlement?: Record<string, unknown> | null; reconciliation?: SpendReconciliationState },
   ) => string;
 }>('src/lib/tripReport.ts');
 
@@ -364,4 +365,36 @@ test('WAK-14 complete ledger charts never prefer stale analytics and mismatched 
   assert.equal(recent.categoryTotals[0].amount,175.5);
   const refreshed = computeTripOverviewSnapshot({...params,tripTotalSpentBase:425.5});
   assert.equal(refreshed.ledgerTotalDiffers,false);
+});
+
+test('WAK-FIN-RECON-001 report keeps authoritative zero or missing legacy total separate from loaded rows', () => {
+  const rows = [{title:'Historical original',amountBase:1000}];
+  const zeroTrip = {...GOA_TRIP,totalSpentBase:0};
+  assert.match(buildTripTextReport(zeroTrip,rows),/TOTAL SPENT \(REPORTED\): ₹0\.00/);
+  assert.match(buildTripHtmlReport(zeroTrip,rows),/Reported Trip Spent<\/div>\s*<div class="stat-value">₹0\.00/);
+  const missing = {...GOA_TRIP,totalSpentBase:undefined};
+  assert.match(buildTripTextReport(missing,rows),/TOTAL SPENT \(REPORTED\): Unavailable/);
+  assert.match(buildTripHtmlReport(missing,rows),/Reported Trip Spent<\/div>\s*<div class="stat-value">Unavailable/);
+});
+
+test('WAK-FIN-RECON-001 text and printable report show verified net independently of settlement and historical rows', () => {
+  const total={grossMinor:'100000',approvedAdjustmentMinor:'-10000',netMinor:'90000',originalExpenseCount:1};
+  const reconciliation:SpendReconciliationState={status:'ready',reconciliation:{
+    basis:'shared_nonarchived',currency:'INR',baseExponent:2,status:'verified',...total,
+    approvedCorrectionCount:1,adjustmentRecordCount:3,categories:[{category:'food',...total}],
+    stops:[{stopId:'stop_goa',...total}],legacyComparison:'matches_gross',warningCodes:['LEGACY_TOTAL_IS_GROSS'],
+  }};
+  const trip={...GOA_TRIP,totalSpentBase:1000};
+  const rows=[{title:'Historical original',amountBase:1000},...Array.from({length:3},(_,i)=>({title:'Fixture adjustment '+i,amountBase:25}))];
+  const text=buildTripTextReport(trip,rows,{reconciliation});
+  const html=buildTripHtmlReport(trip,rows,{reconciliation});
+  for(const output of [text,html]) {
+    assert.match(output,/Gross recorded spend: ₹1,000\.00/);
+    assert.match(output,/Approved signed adjustments: -₹100\.00/);
+    assert.match(output,/Net approved spend: ₹900\.00/);
+    assert.match(output,/Adjustment ledger records: 3/);
+    assert.doesNotMatch(output,/Net approved spend: ₹(?:925|1,075)\.00/);
+  }
+  assert.match(text,/LOADED EXPENSE RECORDS \(4\)/);
+  assert.match(text,/TOTAL SPENT \(REPORTED\): ₹1,000\.00/);
 });

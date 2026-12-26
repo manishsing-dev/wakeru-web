@@ -26,6 +26,7 @@ export const queryKeys = {
     latest: ['trips', 'latest'] as const,
     detail: (tripId: string) => scoped('trips', 'detail', tripId),
     summary: (tripId: string) => scoped('trips', 'summary', tripId),
+    spendReconciliation: (tripId: string) => scoped('trips', 'spend-reconciliation', tripId),
     story: (tripId: string) => scoped('trips', 'story', tripId),
     members: (tripId: string) => scoped('trips', 'members', tripId),
     joinRequests: (tripId: string) => scoped('trips', 'join-requests', tripId),

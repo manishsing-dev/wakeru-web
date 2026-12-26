@@ -134,6 +134,7 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
       void queryClient.invalidateQueries({ queryKey: ['expenses'] });
       void queryClient.invalidateQueries({ queryKey: ['settlements'] });
       void queryClient.invalidateQueries({ queryKey: ['ledger'] });
+      void queryClient.invalidateQueries({ queryKey: ['trips'] });
     },
     onError: (err: unknown) => {
       showToast.fromError(err, 'Action Failed');

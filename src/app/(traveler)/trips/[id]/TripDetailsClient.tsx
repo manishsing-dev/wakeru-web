@@ -26,6 +26,7 @@ import {
   useGenerateInvite,
   useRevokeInvite,
   useTrip,
+  useTripSpendReconciliation,
   useTripMembers,
   useUnarchiveTrip,
 } from '@/hooks/useTrips';
@@ -51,6 +52,7 @@ import { showToast } from '@/stores/toast.store';
 import { BackgroundPattern } from '@/components/background-patterns';
 import { PublishBlueprintModal } from '@/components/community/PublishBlueprintModal';
 import { TravelPlanWorkspace } from './TravelPlanWorkspace';
+import { SpendReconciliationPanel } from './SpendReconciliationPanel';
 import { mayRetainPlannerDraft } from './bookingScheduleOwnership';
 import { TripExpenseTimeline } from './TripExpenseTimeline';
 import { TripOverviewDashboard } from './TripOverviewDashboard';
@@ -122,6 +124,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [publishBlueprintOpen, setPublishBlueprintOpen] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const reconciliation = useTripSpendReconciliation(tripId, activeTab === 'Expenses' || reportModalOpen);
   const [memberQuery, setMemberQuery] = useState('');
   const debouncedQuery = useDebounce(memberQuery, 300);
 
@@ -334,7 +337,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
     }
   };
 
-  const reportOptions = { settlement: settlementData?.settlement };
+  const reportOptions = { settlement: settlementData?.settlement, reconciliation: reconciliation.state };
 
   const handlePrintPdfReport = () => {
     const started = printTripReportPdf(trip, expenses, reportOptions);
@@ -883,7 +886,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
         <div className="space-y-4">
           <div className="flex justify-between items-center">
             <Typography variant="subtitle" weight="bold" color="textPrimary">
-              All Trip Expenses ({expenses.length})
+              {expensesLoading || expensesPlaceholder ? 'Trip Expenses' : `Loaded Trip Expenses (${expenses.length})`}
             </Typography>
             <div className="flex gap-2">
               <Button
@@ -903,6 +906,8 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               </Button>
             </div>
           </div>
+
+          <SpendReconciliationPanel state={reconciliation.state} stops={stops} onRetry={() => void reconciliation.refetch()} />
 
           {expensesLoading && expenses.length === 0 ? (
             <div className="space-y-3">
@@ -1829,6 +1834,12 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             >
               Settle Up unavailable; showing net before settlements.
             </p>
+          ) : null}
+          {reconciliation.state.status !== 'ready' ? (
+            <div className="space-y-1">
+              <p role="status" className="text-xs">{reconciliation.state.status === 'loading' ? 'Loading shared spend reconciliation…' : 'Shared spend reconciliation unavailable; report does not claim a net.'}</p>
+              {reconciliation.state.status === 'unavailable' ? <Button type="button" variant="outline" size="sm" onClick={() => void reconciliation.refetch()}>Retry reconciliation</Button> : null}
+            </div>
           ) : null}
           <textarea
             readOnly

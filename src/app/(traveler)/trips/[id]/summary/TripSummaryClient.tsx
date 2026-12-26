@@ -2,7 +2,9 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { useTripSummary } from '@/hooks/useTrips';
+import { useTripSummary, useTripSpendReconciliation } from '@/hooks/useTrips';
+import { useAuth } from '@/features/auth/AuthContext';
+import { SpendReconciliationPanel } from '../SpendReconciliationPanel';
 import { formatCurrency, formatDateRange } from '@/lib/formatters';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
@@ -46,10 +48,12 @@ interface SummaryPayload {
 
 export function TripSummaryClient({ tripId }: { tripId: string }) {
   const router = useRouter();
+  const { isAuthenticated, isInitialized } = useAuth();
+  const reconciliation = useTripSpendReconciliation(tripId);
   const { data: rawSummary, isLoading, isError, error, refetch } = useTripSummary(tripId);
   const summary = (rawSummary ?? null) as SummaryPayload | null;
 
-  if (isLoading && !summary) {
+  if (!isInitialized || (isLoading && !summary)) {
     return (
       <div className="space-y-4">
         <Skeleton height={48} />
@@ -59,7 +63,7 @@ export function TripSummaryClient({ tripId }: { tripId: string }) {
     );
   }
 
-  if (isError || !summary) {
+  if (!isAuthenticated || isError || !summary) {
     return (
       <RetryErrorState
         title="Failed to Load Summary"
@@ -112,10 +116,10 @@ export function TripSummaryClient({ tripId }: { tripId: string }) {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card variant="outlined" padding="md">
           <Typography variant="caption" color="textTertiary">
-            TOTAL SPENT
+            REPORTED TRIP SPENT
           </Typography>
           <Typography variant="h2" weight="bold" color="primary">
-            {formatCurrency(summary.totalSpentBase ?? 0, baseCurrency)}
+            {typeof summary.totalSpentBase === 'number' && Number.isFinite(summary.totalSpentBase) && summary.baseCurrency ? formatCurrency(summary.totalSpentBase, baseCurrency) : 'Unavailable'}
           </Typography>
         </Card>
         <Card variant="outlined" padding="md">
@@ -135,6 +139,8 @@ export function TripSummaryClient({ tripId }: { tripId: string }) {
           </Typography>
         </Card>
       </div>
+
+      <SpendReconciliationPanel state={reconciliation.state} stops={stops} onRetry={() => void reconciliation.refetch()} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <GlassCard padding="lg" className="space-y-3">
@@ -172,7 +178,7 @@ export function TripSummaryClient({ tripId }: { tripId: string }) {
 
         <GlassCard padding="lg" className="space-y-3">
           <Typography variant="subtitle" weight="bold" color="textPrimary">
-            Stop Spend Breakdown
+            Reported Stop Spend (Base Currency)
           </Typography>
           <div className="space-y-2.5">
             {stops.map((s, idx) => (
@@ -194,10 +200,8 @@ export function TripSummaryClient({ tripId }: { tripId: string }) {
                   )}
                 </div>
                 <Typography variant="bodySm" weight="bold" color="textPrimary">
-                  {formatCurrency(
-                    s.totalSpentBase ?? s.totalBase ?? 0,
-                    s.currency || baseCurrency,
-                  )}
+                  {typeof (s.totalSpentBase ?? s.totalBase) === 'number' && Number.isFinite(s.totalSpentBase ?? s.totalBase) && summary.baseCurrency
+                    ? formatCurrency((s.totalSpentBase ?? s.totalBase)!, baseCurrency) : 'Unavailable'}
                 </Typography>
               </Card>
             ))}

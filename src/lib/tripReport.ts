@@ -3,9 +3,11 @@ import { formatCurrency, formatDate, formatDateRange } from '@/lib/formatters';
 import type { IExpense } from '@/types/expense.types';
 import type { ISettlement } from '@/types/settlement.types';
 import type { ITrip, ITripMember } from '@/types/trip.types';
+import { buildReconciliationReportLines, type SpendReconciliationState } from './spendReconciliation';
 
 export interface TripReportOptions {
   settlement?: ISettlement | null;
+  reconciliation?: SpendReconciliationState;
 }
 
 export interface TripReportMemberBalanceRow {
@@ -171,26 +173,27 @@ export function buildTripTextReport(
   options?: TripReportOptions,
 ): string {
   const currency = trip.baseCurrency || trip.currency || 'INR';
-  const expensesSum = expenses.reduce(
-    (sum, e) => sum + getSafeNum(e.amountBase ?? e.convertedAmountBase ?? e.amount),
-    0,
-  );
-  const totalSpent = getSafeNum(trip.totalSpentBase ?? trip.spentBase) || expensesSum;
+  const reportedTotal = trip.totalSpentBase ?? trip.spentBase;
+  const reportedSpend = typeof reportedTotal === 'number' && Number.isFinite(reportedTotal)
+    ? formatCurrency(reportedTotal, currency) : 'Unavailable';
   const budget = trip.totalBudget ?? trip.budget;
 
   const lines: string[] = [
     `*${trip.title} - Trip Report*`,
     formatDateRange(trip.startDate, trip.endDate),
     '',
-    `TOTAL SPENT: ${formatCurrency(totalSpent, currency)}`,
+    `TOTAL SPENT (REPORTED): ${reportedSpend}`,
   ];
 
   if (budget && budget > 0) {
     lines.push(`BUDGET: ${formatCurrency(budget, currency)}`);
   }
 
+  if (options?.reconciliation) {
+    lines.push('', '--- SHARED SPEND RECONCILIATION ---', ...buildReconciliationReportLines(options.reconciliation,trip.stops));
+  }
   if (expenses.length > 0) {
-    lines.push('', `--- EXPENSES (${expenses.length}) ---`);
+    lines.push('', `--- LOADED EXPENSE RECORDS (${expenses.length}) ---`);
     const categoryMap = new Map<string, number>();
     for (const exp of expenses) {
       const amt = getSafeNum(exp.amountBase ?? exp.convertedAmountBase ?? exp.amount);
@@ -208,7 +211,7 @@ export function buildTripTextReport(
     }
   }
 
-  lines.push('', '--- STOPS BREAKDOWN ---');
+  lines.push('', '--- REPORTED STOPS BREAKDOWN ---');
   if (trip.stops?.length) {
     for (const stop of trip.stops) {
       const localAmt = getSafeNum(stop.totalSpentLocal);
@@ -264,12 +267,12 @@ export function buildTripHtmlReport(
   options?: TripReportOptions,
 ): string {
   const currency = trip.baseCurrency || trip.currency || 'INR';
-  const expensesSum = expenses.reduce(
-    (sum, e) => sum + getSafeNum(e.amountBase ?? e.convertedAmountBase ?? e.amount),
-    0,
-  );
-  const totalSpent = getSafeNum(trip.totalSpentBase ?? trip.spentBase) || expensesSum;
+  const reportedTotal = trip.totalSpentBase ?? trip.spentBase;
+  const reportedSpend = typeof reportedTotal === 'number' && Number.isFinite(reportedTotal)
+    ? formatCurrency(reportedTotal, currency) : 'Unavailable';
   const budget = trip.totalBudget ?? trip.budget;
+
+  const reconciliationHtml = options?.reconciliation ? buildReconciliationReportLines(options.reconciliation,trip.stops).map(line=>`<p>${escapeHtml(line)}</p>`).join('') : null;
 
   const expensesHtml = expenses.length
     ? expenses
@@ -403,20 +406,21 @@ export function buildTripHtmlReport(
     </div>
     <div class="summary-grid">
       <div class="stat-box">
-        <div class="stat-label">Total Spent</div>
-        <div class="stat-value">${escapeHtml(formatCurrency(totalSpent, currency))}</div>
+        <div class="stat-label">Reported Trip Spent</div>
+        <div class="stat-value">${escapeHtml(reportedSpend)}</div>
       </div>
       <div class="stat-box">
         <div class="stat-label">Trip Budget</div>
         <div class="stat-value">${budget && budget > 0 ? escapeHtml(formatCurrency(budget, currency)) : 'Not set'}</div>
       </div>
     </div>
+    ${reconciliationHtml ? `<div class="card"><h2 class="section-title">Shared Spend Reconciliation</h2>${reconciliationHtml}</div>` : ''}
     <div class="card">
-      <h2 class="section-title">Expenses (${expenses.length})</h2>
+      <h2 class="section-title">Loaded Expense Records (${expenses.length})</h2>
       ${expensesHtml}
     </div>
     <div class="card">
-      <h2 class="section-title">Stops Breakdown</h2>
+      <h2 class="section-title">Reported Stops Breakdown</h2>
       ${stopsHtml}
     </div>
     <div class="card">
