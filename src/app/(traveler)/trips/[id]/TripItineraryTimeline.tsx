@@ -963,7 +963,7 @@ export function TripItineraryTimeline({
                   }}
                 >
                   <AppIcon name="map-pin" size={13} />
-                  {activeEntry.destination || 'No destination yet'}
+                  {(activeEntry.day?.stopId && formatPlannerStopOptions(orderedStops, tripTitle).find(stop => stop.id === activeEntry.day?.stopId)?.label) || activeEntry.destination || 'No destination yet'}
                 </span>
                 {canEdit && !activeEntry.destination ? (
                   <button

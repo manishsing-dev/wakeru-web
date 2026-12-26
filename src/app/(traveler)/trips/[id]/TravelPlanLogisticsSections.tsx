@@ -234,10 +234,16 @@ export function TravelPlanLogisticsSections({
 }: TravelPlanLogisticsSectionsProps) {
   const router = useRouter();
   const { data: upcomingFlights = [] } = useUpcomingFlights(tripId);
-  const activeUpcomingFlights = useMemo(
-    () => upcomingFlights.filter((f) => String(f.status || '').toLowerCase() !== 'cancelled'),
-    [upcomingFlights],
-  );
+  // Never surface a stale upcoming response for a booking the saved plan has cancelled.
+  // Use the current saved booking details, including a changed travel date or status.
+  const activeUpcomingFlights = useMemo(() => {
+    const saved = plan.flightDetails ?? [];
+    const today = new Date().toISOString().slice(0, 10);
+    return upcomingFlights.flatMap(f => {
+      const current = f._id && saved.find(item => item._id === f._id);
+      return current && !isCancelledBooking(current.status) && (current.date || '').slice(0, 10) >= today ? [current] : [];
+    }).sort((a,b) => `${a.date}T${a.time || ''}`.localeCompare(`${b.date}T${b.time || ''}`));
+  }, [upcomingFlights, plan.flightDetails]);
   const linkingKeysRef = useRef<Set<string>>(new Set());
   const [linkingKey, setLinkingKey] = useState<string | null>(null);
   const addFlightMutation = useAddFlight(tripId);
@@ -306,7 +312,12 @@ export function TravelPlanLogisticsSections({
     bookingId?: string;
     bookingStatus?: string;
   }) => {
-    const key = opts.bookingId ? `${opts.bookingType}:${opts.bookingId}` : '';
+    if (!opts.bookingId) {
+      showToast.warning('Booking identity unavailable', 'Refresh the saved booking before linking it.');
+      onRefreshPlan?.();
+      return;
+    }
+    const key = `${opts.bookingType}:${opts.bookingId}`;
     const alreadyLinkedDate = key ? linkedBookingDates.get(key) : undefined;
     if (alreadyLinkedDate !== undefined) {
       const navDate = alreadyLinkedDate || (opts.date || '').slice(0, 10);
@@ -333,7 +344,7 @@ export function TravelPlanLogisticsSections({
       showToast.warning('Travel time required', 'Enter the actual travel time in the booking before linking it.');
       return;
     }
-    if (key && linkingKeysRef.current.has(key)) return;
+    if (linkingKeysRef.current.size > 0) return;
     if (key) {
       linkingKeysRef.current.add(key);
       setLinkingKey(key);
@@ -371,19 +382,28 @@ export function TravelPlanLogisticsSections({
     };
 
     try {
-      if (targetDay?._id) {
-        const nextActivities = [...(targetDay.activities ?? []), activityItem];
-        await updateItineraryDayMutation.mutateAsync({
-          dayId: targetDay._id,
-          data: { activities: nextActivities },
-        });
-      } else {
-        await addItineraryDayMutation.mutateAsync({
-          dayNumber: existingDays.length + 1,
-          date: isoDate,
-          destination: opts.location || '',
-          activities: [activityItem],
-        });
+      const response = targetDay?._id
+        ? await updateItineraryDayMutation.mutateAsync({
+            dayId: targetDay._id,
+            data: { activities: [...(targetDay.activities ?? []), activityItem] },
+          })
+        : await addItineraryDayMutation.mutateAsync({
+            dayNumber: existingDays.length + 1,
+            date: isoDate,
+            destination: opts.location || '',
+            activities: [activityItem],
+          });
+      const raw = response.data;
+      const saved = raw && ('plan' in raw ? raw.plan : raw);
+      const links = saved?.tripId === tripId && Array.isArray(saved.itinerary)
+        ? saved.itinerary.flatMap(day => (day.activities || []).filter(a =>
+            a.linkedBookingType === opts.bookingType && a.linkedBookingId === opts.bookingId && Boolean(a._id || a.id)
+          ).map(() => day.date?.slice(0, 10)))
+        : [];
+      if (links.length !== 1 || links[0] !== isoDate) {
+        onRefreshPlan?.();
+        showToast.warning('Link not confirmed', 'Review the refreshed itinerary before trying again.');
+        return;
       }
       showToast.success(
         'Shown in itinerary',
@@ -391,7 +411,8 @@ export function TravelPlanLogisticsSections({
       );
       onOpenItineraryDate?.(isoDate);
     } catch (err) {
-      showToast.fromError(err, 'Could not link booking to itinerary');
+      onRefreshPlan?.();
+      showToast.fromError(err, 'Link not confirmed — refresh itinerary before retrying');
     } finally {
       if (key) {
         linkingKeysRef.current.delete(key);
@@ -939,7 +960,7 @@ export function TravelPlanLogisticsSections({
                   canEdit={canEdit}
                   isDeleting={deleteFlightMutation.isPending}
                   isLinked={Boolean(flight._id && linkedBookingDates.has(`flight:${flight._id}`))}
-                  isLinking={Boolean(flight._id && linkingKey === `flight:${flight._id}`)}
+                  isLinking={Boolean(linkingKey)}
                   onShowQr={setQrTarget}
                   onLinkItinerary={() =>
                     void linkToItinerary({
@@ -1013,7 +1034,7 @@ export function TravelPlanLogisticsSections({
                   canEdit={canEdit}
                   isDeleting={deleteAccommodationMutation.isPending}
                   isLinked={Boolean(stay._id && linkedBookingDates.has(`stay:${stay._id}`))}
-                  isLinking={Boolean(stay._id && linkingKey === `stay:${stay._id}`)}
+                  isLinking={Boolean(linkingKey)}
                   onShowQr={setQrTarget}
                   onLinkItinerary={() =>
                     void linkToItinerary({
@@ -1083,7 +1104,7 @@ export function TravelPlanLogisticsSections({
                   canEdit={canEdit}
                   isDeleting={deleteTransportMutation.isPending}
                   isLinked={Boolean(item._id && linkedBookingDates.has(`transport:${item._id}`))}
-                  isLinking={Boolean(item._id && linkingKey === `transport:${item._id}`)}
+                  isLinking={Boolean(linkingKey)}
                   onShowQr={setQrTarget}
                   onLinkItinerary={() =>
                     void linkToItinerary({

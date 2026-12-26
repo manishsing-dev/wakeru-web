@@ -6,7 +6,7 @@ const API='/api/v1/trips/'+ID;
 const OWNER={_id:'fixture-fx-owner',id:'fixture-fx-owner',userId:'fixture-fx-owner',name:'Fixture FX Owner',displayName:'Fixture FX Owner',email:'fixture@example.test',role:'user',activeMode:'customer',preferences:{theme:'light',defaultCurrency:'INR',language:'en',timezone:'UTC'}};
 const tile='<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#d0e6ce"/></svg>';
 const expenseRoute=JOURNEY+'/expenses/add';
-type Stop={_id:string;name:string;city:string;currency:string;currentExchangeRate?:number;order:number;budget?:number;totalSpentBase?:number;totalSpentLocal?:number;expenseCount?:number;rateLastUpdated?:string};
+type Stop={country?:string;startDate?:string;endDate?:string;_id:string;name:string;city:string;currency:string;currentExchangeRate?:number;order:number;budget?:number;totalSpentBase?:number;totalSpentLocal?:number;expenseCount?:number;rateLastUpdated?:string};
 const oldExpense={
   _id:'fixture-old-expense',id:'fixture-old-expense',tripId:ID,stopId:'legacy-idr',title:'Fixture historical meal',category:'food',
   amount:20000,amountLocal:20000,amountBase:100,currency:'IDR',localCurrency:'IDR',baseCurrency:'INR',exchangeRateUsed:0.005,
@@ -14,11 +14,15 @@ const oldExpense={
   splitMethod:'equal',splits:[{userId:OWNER.id,amountLocal:20000,amountBase:100,percentage:100}],isSettled:false,tags:[],
 };
 type Expense=typeof oldExpense;
-async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'='stops'){
+async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'|'lifecycle'='stops'){
   const stops:Stop[]=[
     {_id:'primary',name:'Fixture Primary',city:'Fixture Primary',currency:'INR',order:0,currentExchangeRate:1},
     {_id:'legacy-idr',name:'Fixture IDR Stop',city:'Fixture IDR City',currency:'IDR',order:1,currentExchangeRate:mode==='stops'?undefined:0.005,budget:100000,totalSpentBase:100,totalSpentLocal:20000,expenseCount:1},
   ];
+  if(mode==='lifecycle')stops.splice(0,2,
+    {_id:'placeholder',name:'Primary Stop',city:'',currency:'INR',order:0,currentExchangeRate:1},
+    {_id:'first-panaji',name:'Panaji',city:'Panaji',country:'IN',startDate:'2026-12-24',currency:'INR',order:1,currentExchangeRate:1},
+    {_id:'second-panaji',name:'Panaji',city:'Panaji',country:'IN',startDate:'2026-12-25',currency:'INR',order:2,currentExchangeRate:1});
   const expenses:Expense[]=[{...oldExpense,splits:oldExpense.splits.map(split=>({...split}))}];
   const flights=[{_id:'fixture-flight',type:'departure',airline:'Fixture Air',flightNo:'FX100',from:'Fixture City',to:'Fixture Coast',date:'2026-12-28',time:'10:00',status:'confirmed',cost:500,currency:'INR'}];
   const stay=(id:string,name:string,cost:number,currency?:string,stopId?:string)=>({_id:id,hotelName:name,address:'Fixture Avenue',checkIn:'2026-12-28',checkOut:'2026-12-29',confirmationNo:'',contact:'',notes:'',status:'confirmed',cost,currency,stopId});
@@ -26,13 +30,14 @@ async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'='st
     stay('match','Fixture matching IDR hotel',50000,'IDR','legacy-idr'),
     stay('mismatch','Fixture mismatched IDR hotel',50000,'IDR','primary'),
     stay('unknown','Fixture unknown currency hotel',777,undefined,'legacy-idr'),
-  ]:[] as ReturnType<typeof stay>[];
-  const plan={_id:'fixture-fx-plan',tripId:ID,version:1,groupSize:1,itinerary:[],flightDetails:flights,accommodationDetails:accommodations,transportDetails:[],checklist:[],packingList:[],documents:[],importantContacts:[],
+  ]:mode==='lifecycle'?[{...stay('lifecycle-stay','Fixture pre-trip hotel',1500,'INR'),checkIn:'2026-12-19',checkOut:'2026-12-20'}]:[] as ReturnType<typeof stay>[];
+  const plan={_id:'fixture-fx-plan',tripId:ID,version:1,groupSize:1,itinerary:[] as { _id:string;date:string;stopId?:string|null;destination?:string;theme?:string;dayNumber?:number;activities:{_id:string;activity:string;linkedBookingId?:string;linkedBookingType?:string;linkedBookingStatus?:string;time:string}[]}[],flightDetails:flights,accommodationDetails:accommodations,transportDetails:mode==='lifecycle'?[{_id:'fixture-post-rail',type:'train',from:'Fixture Coast',to:'Fixture Terminal',date:'2026-12-30',time:'09:30',cost:350,currency:'INR',status:'confirmed'}]:[],checklist:[],packingList:[],documents:[],importantContacts:[],
     budgetOverview:{total:10000,currency:'INR',spent:1320,flights:500,accommodation:0,transport:0,food:0,activities:0,shopping:0,miscellaneous:0},
   };
+  if(mode==='lifecycle')plan.itinerary.push({_id:'fixture-day-24',date:'2026-12-24',stopId:'placeholder',activities:[]});
   let releaseLookup=()=>{};
   let lookupGate=Promise.resolve();
-  const state={stops,expenses,plan,stopWrites:[] as Record<string,unknown>[],rateWrites:[] as Record<string,unknown>[],expenseWrites:[] as Record<string,unknown>[],bookingWrites:[] as Record<string,unknown>[],unexpectedWrites:[] as string[],
+  const state={stops,expenses,plan,linkAttempts:[] as unknown[],ignoreNextLink:false,stopWrites:[] as Record<string,unknown>[],rateWrites:[] as Record<string,unknown>[],expenseWrites:[] as Record<string,unknown>[],bookingWrites:[] as Record<string,unknown>[],unexpectedWrites:[] as string[],
     rateProofGuard:false,tripReadsFail:false,expenseAttempts:[] as {body:Record<string,unknown>;key:string}[],historicalEdits:[] as Record<string,unknown>[],
     budgetReads:0,budgetUnavailableReads:0,budgetUnavailable:mode==='links',lookupRequests:0,lookupResponse:'unavailable' as 'unavailable'|'delayed',waitLookup:()=>{lookupGate=new Promise(resolve=>releaseLookup=resolve);},releaseLookup:()=>releaseLookup()};
   const trip=()=>({_id:ID,id:ID,title:'Fixture FX Journey',ownerId:OWNER.id,createdBy:OWNER.id,baseCurrency:'INR',status:'active',startDate:'2026-12-20',endDate:'2026-12-29',totalSpentBase:mode==='stops'?expenses.reduce((sum,e)=>sum+e.amountBase,0):1320,totalBudget:10000,stopCount:stops.length,members:[{...OWNER,role:'owner',isActive:true}],stops});
@@ -95,6 +100,18 @@ async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'='st
       expenses[0]={...expenses[0],title:body.title??expenses[0].title};
       return ok({expense:expenses[0]});
     }
+    if(mode==='lifecycle'&&path.startsWith(API+'/plan/itinerary')&&['POST','PATCH'].includes(method)){
+      const body=req.postDataJSON();state.linkAttempts.push(body);
+      if(state.ignoreNextLink){state.ignoreNextLink=false;return ok(plan);}
+      const day=method==='PATCH'?plan.itinerary.find(d=>d._id===path.split('/').at(-1)):plan.itinerary.find(d=>d.date===body.date);
+      const target=day??{_id:'fixture-day-'+body.date,date:body.date,activities:[]};
+      if(!day)plan.itinerary.push(target);
+      const activityRows=body.activities;
+      if(Array.isArray(activityRows))target.activities=activityRows.map((a,index)=>({...a,_id:a._id||'fixture-activity-'+target._id+'-'+index}));
+      for(const prop of ['stopId','destination','date','theme','dayNumber'] as const){if(prop in body)Object.assign(target,{[prop]:body[prop]});}
+      plan.version++;
+      return ok(plan);
+    }
     if(path===API+'/plan/accommodations'&&method==='POST'){
       const payload=req.postDataJSON();state.bookingWrites.push(payload);accommodations.push(stay('created-stay',payload.hotelName,payload.cost,payload.currency));plan.version++;state.budgetUnavailable=true;
       return ok(plan);
@@ -112,6 +129,7 @@ async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'='st
       const totalEstimated=accommodations.length?(flights[0].status==='cancelled'?251.94:751.94):500;
       return ok({overview:{totalBudget:10000,totalEstimated,totalSpent:1320,remaining:8680,utilizationPercentage:13,currency:'INR'},categories:{},plannedCosts:{flights:flights[0].status==='cancelled'?0:500,accommodation:accommodations.length?251.94:0,transport:0},stopBreakdown:[],alerts:[]});
     }
+    if(mode==='lifecycle'&&path===API+'/plan/flights/upcoming')return ok([{...flights[0],status:'confirmed'}]);
     if(path.startsWith(API+'/plan'))return ok(plan);
     if(path===API+'/members')return ok({members:trip().members});
     if(path==='/api/v1/expenses/fixture-old-expense')return ok({expense:expenses[0]});
@@ -444,5 +462,84 @@ test('WAK-FX-STOP-001 invalid persisted current rate requires review; same revie
   await expect(stop).toBeDisabled();await expect(stop).toHaveValue('legacy-idr');
   await expect(stop.locator('option:checked')).toHaveText('Original or selected destination unavailable');
   await expect(page.getByText(/≈ ₹100\.00/).first()).toBeVisible();
+  expect(state.unexpectedWrites).toEqual([]);
+});
+
+test('WAK-PLAN-BOOK-001/002 persisted links navigate exact pre/core/post dates, reject hollow success and cancel without active readiness',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Use isolated fixture');
+  const state=await fixture(context,'lifecycle');
+  await openBookings(page);
+  const stay=page.getByRole('article').filter({hasText:'Fixture pre-trip hotel'});
+  state.ignoreNextLink=true;
+  await stay.getByRole('button',{name:'Show in itinerary'}).click();
+  await expect(page.getByText('Link not confirmed',{exact:true})).toBeVisible();
+  expect(state.plan.itinerary.flatMap(d=>d.activities)).toHaveLength(0);
+  await stay.getByRole('button',{name:'Show in itinerary'}).click();
+  await expect(page.getByText('Shown in itinerary',{exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/Pre-trip/})).toBeVisible();
+  await expect(page.getByText(/Hotel check-in.*Fixture pre-trip hotel/).first()).toBeVisible();
+  await openBookings(page);
+  await stay.getByRole('button',{name:'Open in itinerary'}).click();
+  await expect(page.getByRole('heading',{name:/Pre-trip/})).toBeVisible();
+  expect(state.linkAttempts).toHaveLength(2);
+  await openBookings(page);
+  const flight=page.getByRole('article').filter({hasText:'FX100'});
+  await expect(page.getByText(/Next flight: Fixture City/)).toBeVisible();
+  await flight.getByRole('button',{name:'Show in itinerary'}).click();
+  await expect(page.getByText('1 of 10 trip days planned',{exact:false})).toBeVisible();
+  await expect(page.getByText(/Flight Fixture City/).first()).toBeVisible();
+  await openBookings(page);
+  const rail=page.getByRole('article').filter({hasText:'Fixture Terminal'});
+  await rail.getByRole('button',{name:'Show in itinerary'}).click();
+  await expect(page.getByRole('heading',{name:/Post-trip/})).toBeVisible();
+  await openBookings(page);
+  await flight.getByRole('button',{name:'Edit',exact:true}).click();
+  const edit=page.getByRole('dialog',{name:'Edit flight'});
+  await edit.getByLabel('Status').selectOption('cancelled');
+  await edit.getByRole('button',{name:'Save flight'}).click();
+  await expect(edit).toBeHidden();
+  await expect(page.getByText(/Next flight:/)).toHaveCount(0);
+  await expect(page.getByText(/Cancelled record: INR ₹500\.00/)).toBeVisible();
+  await openBookings(page);
+  await expect(page.getByText(/Next flight:/)).toHaveCount(0);
+  await flight.getByRole('button',{name:'Open in itinerary'}).click();
+  await expect(page.getByText('0 of 10 trip days planned',{exact:false})).toBeVisible();
+  await expect(page.getByText('Cancelled',{exact:true}).first()).toBeVisible();
+  await expect(page.getByText(/1 booking missing \(flight\)/)).toBeVisible();
+  expect(state.plan.itinerary.flatMap(d=>d.activities).map(a=>a.linkedBookingId).sort()).toEqual(['fixture-flight','fixture-post-rail','lifecycle-stay']);
+  expect(state.plan.flightDetails[0]).toMatchObject({_id:'fixture-flight',cost:500,currency:'INR',status:'cancelled'});
+  expect(state.expenseWrites).toHaveLength(0);expect(state.unexpectedWrites).toEqual([]);
+});
+
+test('WAK-PLAN-DEST-002 same-name route labels use real ordinal, country and date with exact persisted IDs',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Use isolated fixture');
+  const state=await fixture(context,'lifecycle');
+  await page.goto(JOURNEY);
+  await page.getByRole('tab',{name:'Planner',exact:true}).click();
+  const days=page.getByRole('tablist',{name:'Trip days'});
+  const editDay=async(day:RegExp,id:string,label:RegExp)=>{
+    await days.getByRole('tab',{name:day}).click();
+    await page.getByRole('button',{name:'Day options'}).click();
+    await page.getByRole('button',{name:'Edit destination / focus'}).click();
+    const dialog=page.getByRole('dialog');
+    const select=dialog.getByLabel('Destination stop');
+    await expect(select.getByRole('option',{name:'No destination yet',exact:true})).toHaveCount(1);
+    await expect(select.getByRole('option',{name:/Stop 2 · Panaji · IN · 2026-12-24/})).toHaveAttribute('value','first-panaji');
+    await expect(select.getByRole('option',{name:/Stop 3 · Panaji · IN · 2026-12-25/})).toHaveAttribute('value','second-panaji');
+    await select.selectOption(id);
+    await dialog.getByRole('button',{name:'Save',exact:true}).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText(label).first()).toBeVisible();
+  };
+  await editDay(/^24\b/,'first-panaji',/Stop 2 · Panaji · IN · 2026-12-24/);
+  await editDay(/^25\b/,'second-panaji',/Stop 3 · Panaji · IN · 2026-12-25/);
+  expect(state.plan.itinerary.find(d=>d.date==='2026-12-24')?.stopId).toBe('first-panaji');
+  expect(state.plan.itinerary.find(d=>d.date==='2026-12-25')?.stopId).toBe('second-panaji');
+  await page.reload();await page.getByRole('tab',{name:'Planner',exact:true}).click();
+  await days.getByRole('tab',{name:/^24\b/}).click();
+  await expect(page.getByText(/Stop 2 · Panaji · IN · 2026-12-24/).first()).toBeVisible();
+  await days.getByRole('tab',{name:/^25\b/}).click();
+  await expect(page.getByText(/Stop 3 · Panaji · IN · 2026-12-25/).first()).toBeVisible();
+  expect(state.stops.map(s=>s.name)).toEqual(['Primary Stop','Panaji','Panaji']);
   expect(state.unexpectedWrites).toEqual([]);
 });

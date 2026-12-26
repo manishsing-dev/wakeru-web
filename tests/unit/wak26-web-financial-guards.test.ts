@@ -98,9 +98,9 @@ test('WAK-PLAN-BOOK-003 manual bookings do not render simulated ticket barcodes 
 
 test('WAK-PLAN-DEST-002 planner labels distinguish repeated destinations and preserve stop IDs', async () => {
   const { formatPlannerStopOptions } = await import('../../src/app/(traveler)/trips/[id]/tripDestinationUtils.ts');
-  const stops = [{_id:'first',name:'Panaji',city:'Panaji'}, {_id:'second',name:'Panaji',city:'Panaji'}] as Parameters<typeof formatPlannerStopOptions>[0];
+  const stops = [{_id:'placeholder',name:'Primary Stop'}, {_id:'first',name:'Panaji',city:'Panaji',country:'IN',startDate:'2026-12-24',endDate:'2026-12-25'}, {_id:'second',name:'Panaji',city:'Panaji',country:'IN',startDate:'2026-12-27'}] as Parameters<typeof formatPlannerStopOptions>[0];
   assert.deepEqual(formatPlannerStopOptions(stops), [
-    {id:'first',label:'Stop 1 · Panaji'}, {id:'second',label:'Stop 2 · Panaji'}
+    {id:'first',label:'Stop 2 · Panaji · IN · 2026-12-24 – 2026-12-25'}, {id:'second',label:'Stop 3 · Panaji · IN · 2026-12-27'}
   ]);
   assert.equal(stops[1].name,'Panaji');
 });
