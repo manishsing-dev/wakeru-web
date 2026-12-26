@@ -1,5 +1,6 @@
 import apiClient, { ApiResponse } from './client';
 import type { CurrencyReport } from '@/lib/financeReports';
+import type { SummaryNormalization, TransactionSummary } from '@/lib/financeTransactionSummary';
 import {
   Bill,
   Budget,
@@ -110,6 +111,7 @@ export const financeApi = {
         hasMore?: boolean;
       };
       totalAmount?: number;
+      summary?: TransactionSummary;
     }>
   > => {
     return apiClient.get('/finance/transactions', { params });
@@ -470,7 +472,7 @@ export const financeApi = {
   getCategories: (params?: {
     type?: 'income' | 'expense';
   }): Promise<
-    ApiResponse<Array<{ category: string; total?: number; count?: number }>>
+    ApiResponse<Array<{ category: string; total?: number | null; count?: number; baseCurrency?: string; byCurrency?: Record<string, number>; normalization?: SummaryNormalization }>>
   > => {
     return apiClient.get('/finance/categories', { params });
   },

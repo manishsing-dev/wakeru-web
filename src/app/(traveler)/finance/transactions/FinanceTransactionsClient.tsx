@@ -13,7 +13,7 @@ import {
 } from '@/hooks/useFinance';
 import { formatCurrency, formatDate } from '@/lib/formatters';
 import { dedupeClientFinanceTransactions } from '@/lib/financeDedupe';
-import { transactionTotals } from '@/lib/financeReports';
+import { FilteredTransactionSummary } from '@/components/finance/FilteredTransactionSummary';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import { useRegionStore } from '@/stores/region.store';
@@ -187,11 +187,6 @@ export function FinanceTransactionsClient() {
       []) as unknown as TransactionRow[];
     return dedupeClientFinanceTransactions(raw);
   }, [data]);
-
-  const groupedTotals = useMemo(
-    () => transactionTotals(transactions, regionCurrency),
-    [transactions, regionCurrency],
-  );
 
   const timelineItems = useMemo(
     () =>
@@ -583,45 +578,10 @@ export function FinanceTransactionsClient() {
         </Card>
       )}
 
-      {groupedTotals.map((totals) => (
-        <Card key={totals.currency} variant="outlined" padding="md" className="shrink-0">
-          <p className="text-sm font-semibold">{totals.currency} · Loaded transactions</p>
-          <div className="grid grid-cols-1 gap-3 text-center tabular-nums sm:grid-cols-3">
-            <div className="min-w-0 py-2 sm:py-0">
-              <Typography variant="caption" color="textSecondary">
-                INFLOW
-              </Typography>
-              <Typography variant="subtitle" weight="bold" color="success">
-                +{formatCurrency(totals.inflow, totals.currency)}
-              </Typography>
-            </div>
-            <div
-              className="min-w-0 border-y py-3 sm:border-x sm:border-y-0 sm:py-0"
-              style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
-            >
-              <Typography variant="caption" color="textSecondary">
-                OUTFLOW
-              </Typography>
-              <Typography variant="subtitle" weight="bold" color="danger">
-                −{formatCurrency(totals.outflow, totals.currency)}
-              </Typography>
-            </div>
-            <div className="min-w-0 py-2 sm:py-0">
-              <Typography variant="caption" color="textSecondary">
-                NET CASHFLOW
-              </Typography>
-              <Typography
-                variant="subtitle"
-                weight="bold"
-                color={totals.net >= 0 ? 'success' : 'danger'}
-              >
-                {totals.net >= 0 ? '+' : '−'}
-                {formatCurrency(Math.abs(totals.net), totals.currency)}
-              </Typography>
-            </div>
-          </div>
-        </Card>
-      ))}
+      <Card variant="outlined" padding="md" className="shrink-0">
+        <FilteredTransactionSummary summary={data?.pages[0]?.summary} total={totalTransactionsCount}
+          loading={isLoading} unavailable={isError}/>
+      </Card>
 
       <div className="w-full min-w-0 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
         {isLoading && !hasCached ? (
