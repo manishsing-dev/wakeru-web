@@ -17,7 +17,9 @@ import {
   useUpdateTransport,
 } from '@/hooks/useTravelPlan';
 import { formatCurrency, formatShortDate } from '@/lib/formatters';
-import { bookingCostsByStatus, isCancelledBooking } from '@/lib/bookingCostSummary';
+import { bookingCostsByStatus, bookingCurrencyCode, isCancelledBooking } from '@/lib/bookingCostSummary';
+import { bookingExpenseDraft } from '@/lib/bookingExpenseDraft';
+import type { IStop } from '@/types/trip.types';
 import { isBookingLinkConflict, isValidLinkedBookingDate, isValidLinkedTransitTime, type BookingEditTarget } from './bookingScheduleOwnership';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
@@ -43,6 +45,7 @@ import {
 interface TravelPlanLogisticsSectionsProps {
   tripId: string;
   baseCurrency: string;
+  stops: IStop[];
   plan: ITravelPlan;
   canEdit: boolean;
   onOpenItineraryDate?: (isoDate: string) => void;
@@ -174,7 +177,7 @@ function flightDraftFromBooking(baseCurrency: string, flight?: IFlightDetail) {
     gate: flight?.gate ?? '',
     bookingRef: flight?.bookingRef ?? flight?.confirmationNo ?? '',
     cost: String(flight?.cost ?? 0),
-    currency: flight?.currency ?? baseCurrency,
+    currency: flight ? bookingCurrencyCode(flight.currency) || '' : baseCurrency,
     status: flight?.status ?? 'confirmed',
   };
 }
@@ -188,7 +191,7 @@ function stayDraftFromBooking(baseCurrency: string, stay?: IAccommodationDetail)
     confirmationNo: stay?.confirmationNo ?? '',
     contact: stay?.contact ?? '',
     cost: String(stay?.cost ?? 0),
-    currency: stay?.currency ?? baseCurrency,
+    currency: stay ? bookingCurrencyCode(stay.currency) || '' : baseCurrency,
     notes: stay?.notes ?? '',
   };
 }
@@ -213,7 +216,7 @@ function transportDraftFromBooking(baseCurrency: string, item?: ITransportDetail
     duration: item?.duration ?? '',
     bookingRef: item?.bookingRef ?? '',
     cost: String(item?.cost ?? 0),
-    currency: item?.currency ?? baseCurrency,
+    currency: item ? bookingCurrencyCode(item.currency) || '' : baseCurrency,
     notes: item?.notes ?? '',
   };
 
@@ -222,6 +225,7 @@ function transportDraftFromBooking(baseCurrency: string, item?: ITransportDetail
 export function TravelPlanLogisticsSections({
   tripId,
   baseCurrency,
+  stops,
   plan,
   canEdit,
   onOpenItineraryDate,
@@ -275,8 +279,8 @@ export function TravelPlanLogisticsSections({
   const totalBookings = flights.length + stays.length + transports.length;
 
   const logisticsCosts = useMemo(
-    () => bookingCostsByStatus([...flights, ...stays, ...transports], baseCurrency),
-    [flights, stays, transports, baseCurrency],
+    () => bookingCostsByStatus([...flights, ...stays, ...transports]),
+    [flights, stays, transports],
   );
 
   const linkedBookingDates = useMemo(() => {
@@ -399,16 +403,18 @@ export function TravelPlanLogisticsSections({
   const openLinkedExpense = (opts: {
     title: string;
     amount?: number;
+    currency?: string;
     category: 'stay' | 'transport';
     stopId?: string;
   }) => {
     const params = new URLSearchParams();
     if (opts.title) params.set('title', opts.title);
-    if (typeof opts.amount === 'number' && opts.amount > 0) {
-      params.set('amount', String(opts.amount));
-    }
+    const draft=bookingExpenseDraft({cost:opts.amount,currency:opts.currency,stopId:opts.stopId},stops);
+    if (draft.amount!==undefined) params.set('amount',String(draft.amount));
+    if (draft.stopId) params.set('stopId',draft.stopId);
+    params.set('bookingCurrency',draft.bookingCurrency || 'unknown');
     params.set('category', opts.category);
-    if (opts.stopId) params.set('stopId', opts.stopId);
+    if (draft.needsAmount) showToast.info('Confirm booking amount', 'Choose a stop with the original booking currency and enter the expense amount. No currency conversion was assumed.');
     router.push(`/trips/${tripId}/expenses/add?${params.toString()}`);
   };
 
@@ -454,6 +460,12 @@ export function TravelPlanLogisticsSections({
       setBookingSaveError('A linked transit booking requires its actual travel date and time (24-hour format).');
       return;
     }
+    const cost = flightDraft.cost.trim() ? Number(flightDraft.cost) : 0;
+    const currency = bookingCurrencyCode(flightDraft.currency);
+    if (!Number.isFinite(cost) || cost < 0 || (cost>0 && !currency)) {
+      setBookingSaveError('Enter a valid cost and explicitly confirm its original currency before saving.');
+      return;
+    }
     const payload = {
       type: flightDraft.type,
       airline: flightDraft.airline.trim(),
@@ -466,8 +478,8 @@ export function TravelPlanLogisticsSections({
       ...(flightDraft.terminal.trim() ? { terminal: flightDraft.terminal.trim() } : {}),
       ...(flightDraft.gate.trim() ? { gate: flightDraft.gate.trim() } : {}),
       ...(flightDraft.bookingRef.trim() ? { bookingRef: flightDraft.bookingRef.trim() } : {}),
-      cost: Math.max(0, Number(flightDraft.cost) || 0),
-      currency: (flightDraft.currency || baseCurrency).trim().toUpperCase().slice(0, 3),
+      cost,
+      ...(currency ? {currency} : {}),
       status: flightDraft.status,
     };
 
@@ -517,6 +529,12 @@ export function TravelPlanLogisticsSections({
       return;
     }
 
+    const cost = stayDraft.cost.trim() ? Number(stayDraft.cost) : 0;
+    const currency = bookingCurrencyCode(stayDraft.currency);
+    if (!Number.isFinite(cost) || cost < 0 || (cost>0 && !currency)) {
+      setBookingSaveError('Enter a valid cost and explicitly confirm its original currency before saving.');
+      return;
+    }
     const payload = {
       hotelName: stayDraft.hotelName.trim(),
       address: stayDraft.address.trim(),
@@ -524,8 +542,8 @@ export function TravelPlanLogisticsSections({
       ...(stayDraft.checkOut ? { checkOut: stayDraft.checkOut } : {}),
       confirmationNo: stayDraft.confirmationNo.trim(),
       contact: stayDraft.contact.trim(),
-      cost: Math.max(0, Number(stayDraft.cost) || 0),
-      currency: (stayDraft.currency || baseCurrency).trim().toUpperCase().slice(0, 3),
+      cost,
+      ...(currency ? {currency} : {}),
       notes: stayDraft.notes.trim(),
     };
 
@@ -574,6 +592,12 @@ export function TravelPlanLogisticsSections({
       setBookingSaveError('A linked transit booking requires its actual travel date and time (24-hour format).');
       return;
     }
+    const cost = transportDraft.cost.trim() ? Number(transportDraft.cost) : 0;
+    const currency = bookingCurrencyCode(transportDraft.currency);
+    if (!Number.isFinite(cost) || cost < 0 || (cost>0 && !currency)) {
+      setBookingSaveError('Enter a valid cost and explicitly confirm its original currency before saving.');
+      return;
+    }
     const payload = {
       type: transportDraft.type,
       operator: transportDraft.operator.trim(),
@@ -584,8 +608,8 @@ export function TravelPlanLogisticsSections({
       time: transportDraft.time.trim(),
       ...(transportDraft.duration.trim() ? { duration: transportDraft.duration.trim() } : {}),
       ...(transportDraft.bookingRef.trim() ? { bookingRef: transportDraft.bookingRef.trim() } : {}),
-      cost: Math.max(0, Number(transportDraft.cost) || 0),
-      currency: (transportDraft.currency || baseCurrency).trim().toUpperCase().slice(0, 3),
+      cost,
+      ...(currency ? {currency} : {}),
       notes: transportDraft.notes.trim(),
     };
 
@@ -696,11 +720,13 @@ export function TravelPlanLogisticsSections({
                   Active: {currency} {formatCurrency(amount, currency)}
                 </Badge>
               ))}
+              {logisticsCosts.activeUnknownCount > 0 && <Badge variant="warning" size="sm">Active cost currency unavailable ({logisticsCosts.activeUnknownCount})</Badge>}
               {logisticsCosts.cancelled.map(({ currency, amount }) => (
                 <Badge key={`cancelled-${currency}`} variant="warning" size="sm">
                   Cancelled record: {currency} {formatCurrency(amount, currency)}
                 </Badge>
               ))}
+              {logisticsCosts.cancelledUnknownCount > 0 && <Badge variant="warning" size="sm">Cancelled cost currency unavailable ({logisticsCosts.cancelledUnknownCount})</Badge>}
             </div>
             <p
               className="truncate text-xs"
@@ -931,6 +957,7 @@ export function TravelPlanLogisticsSections({
                     openLinkedExpense({
                       title: `Flight: ${flight.from || ''} → ${flight.to || ''}`.trim(),
                       amount: flight.cost,
+                      currency: flight.currency,
                       category: 'transport',
                     })
                   }
@@ -1004,6 +1031,7 @@ export function TravelPlanLogisticsSections({
                     openLinkedExpense({
                       title: stay.hotelName || 'Hotel stay',
                       amount: stay.cost,
+                      currency: stay.currency,
                       category: 'stay',
                       stopId: stay.stopId,
                     })
@@ -1073,6 +1101,7 @@ export function TravelPlanLogisticsSections({
                     openLinkedExpense({
                       title: `${item.type}: ${item.from || ''} → ${item.to || ''}`.trim(),
                       amount: item.cost,
+                      currency: item.currency,
                       category: 'transport',
                     })
                   }

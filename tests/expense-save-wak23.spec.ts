@@ -389,7 +389,9 @@ for (const method of ['equal', 'percentage', 'exact', 'shares', 'personal'] as c
       ],
     };
     await page.route('**/api/v1/expenses/exp_existing', route => {
-      if (route.request().method() === 'PATCH') updates.push(route.request().postDataJSON());
+      if (route.request().method() === 'PATCH') {
+        const patch=route.request().postDataJSON();updates.push(patch);Object.assign(expense,patch);
+      }
       return route.fulfill({json:{success:true,data:{expense}}});
     });
     await page.goto('/trips/trip_pg_links/expenses/edit?expenseId=exp_existing');
@@ -402,8 +404,10 @@ for (const method of ['equal', 'percentage', 'exact', 'shares', 'personal'] as c
     await expect.poll(() => updates.length, {timeout:15000}).toBe(1);
     expect(creates).toBe(0);
     expect(updates[0]).toMatchObject({
-      title:'Taxi home', amountLocal:900, notes:'Keep this note', tags:['airport'], split:{method},
+      title:'Taxi home', amountLocal:900, tags:['airport'], split:{method},
     });
+    expect(updates[0]).not.toHaveProperty('notes');
+    expect(expense.notes).toBe('Keep this note');
   });
 }
 
@@ -507,7 +511,9 @@ test('WAK-EXP-SHARES-001 editing fractional expense preserves excluded members a
     splits:[{userId:'usr_manish',amountLocal:60.01,shares:1.5},{userId:'usr_friend',amountLocal:40,shares:1}],
   };
   await page.route('**/api/v1/expenses/exp_fraction',route=>{
-    if(route.request().method()==='PATCH') updates.push(route.request().postDataJSON());
+    if(route.request().method()==='PATCH') {
+      const patch=route.request().postDataJSON();updates.push(patch);Object.assign(expense,patch);
+    }
     return route.fulfill({json:{success:true,data:{expense}}});
   });
   await page.goto('/trips/trip_pg_links/expenses/edit?expenseId=exp_fraction');
@@ -525,10 +531,12 @@ test('WAK-EXP-SHARES-001 editing fractional expense preserves excluded members a
   await page.getByRole('button',{name:'Save Changes'}).click();
   await expect.poll(()=>updates.length).toBe(1);
   expect(creates).toBe(0);
-  expect(updates[0]).toMatchObject({title:'Fractional fixture revised',amountLocal:100.01,notes:'Original',split:{method:'shares',members:[
+  expect(updates[0]).toMatchObject({title:'Fractional fixture revised',amountLocal:100.01,split:{method:'shares',members:[
     {userId:'usr_manish',shares:1.5},{userId:'usr_friend',shares:1},
   ]}});
   expect((updates[0].split as {members:unknown[]}).members).toHaveLength(2);
+  expect(updates[0]).not.toHaveProperty('notes');
+  expect(expense.notes).toBe('Original');
 });
 
 for (const review of [false,true]) {

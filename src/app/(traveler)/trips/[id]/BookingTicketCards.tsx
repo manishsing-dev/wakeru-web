@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { formatCurrency, formatShortDate } from '@/lib/formatters';
+import { bookingCurrencyCode } from '@/lib/bookingCostSummary';
 import type {
   IAccommodationDetail,
   IFlightDetail,
@@ -10,6 +11,13 @@ import type {
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
+
+function recordedCostLabel(cost:unknown,currency:unknown) {
+  if (cost==null || cost===0) return 'No recorded cost';
+  if (typeof cost!=='number' || !Number.isFinite(cost) || cost<0) return 'Cost unavailable';
+  const code=bookingCurrencyCode(currency);
+  return code ? formatCurrency(cost,code) : 'Cost currency unavailable';
+}
 
 const NUMERIC_STYLE: React.CSSProperties = {
   fontFamily: 'var(--token-semantic-typography-numeric-family)',
@@ -268,7 +276,6 @@ function TicketActionRow({
 
 export function FlightTicketCard({
   flight,
-  baseCurrency,
   canEdit,
   isDeleting,
   isLinked,
@@ -481,9 +488,7 @@ export function FlightTicketCard({
                 color: 'var(--token-semantic-colors-text-primary)',
               }}
             >
-              {flight.cost && flight.cost > 0
-                ? formatCurrency(flight.cost, flight.currency || baseCurrency)
-                : 'Included'}
+              {recordedCostLabel(flight.cost,flight.currency)}
             </p>
           </div>
         </div>
@@ -556,7 +561,6 @@ export function FlightTicketCard({
 
 export function StayTicketCard({
   stay,
-  baseCurrency,
   canEdit,
   isDeleting,
   isLinked,
@@ -613,12 +617,12 @@ export function StayTicketCard({
             </div>
           </div>
 
-          {typeof stay.cost === 'number' && stay.cost > 0 ? (
+          {stay.cost != null && stay.cost !== 0 ? (
             <span
               className="shrink-0 rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-extrabold text-white tabular-nums backdrop-blur-sm"
               style={NUMERIC_STYLE}
             >
-              {formatCurrency(stay.cost, stay.currency || baseCurrency)}
+              {recordedCostLabel(stay.cost,stay.currency)}
             </span>
           ) : null}
         </div>
@@ -749,7 +753,6 @@ export function StayTicketCard({
 
 export function TransportTicketCard({
   item,
-  baseCurrency,
   canEdit,
   isDeleting,
   isLinked,
@@ -818,12 +821,12 @@ export function TransportTicketCard({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {typeof item.cost === 'number' && item.cost > 0 ? (
+            {item.cost != null && item.cost !== 0 ? (
               <span
                 className="rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-extrabold text-white tabular-nums backdrop-blur-sm"
                 style={NUMERIC_STYLE}
               >
-                {formatCurrency(item.cost, item.currency || baseCurrency)}
+                {recordedCostLabel(item.cost,item.currency)}
               </span>
             ) : null}
           </div>

@@ -22,6 +22,7 @@ export interface ExpenseValidationInput {
   title: string;
   stopsCount: number;
   effectiveStopId: string;
+  fxRateUnavailable?: boolean;
   splitMethod: ExpenseSplitMethod;
   equalMemberIds: string[];
   totalPercent: number;
@@ -143,6 +144,10 @@ export function validateExpenseFormState(
       field: 'stop',
       message: 'Select a trip stop before saving.',
     });
+  }
+
+  if (input.fxRateUnavailable) {
+    blockers.push({step:0,field:'stop',message:'Set a valid local-to-base rate for this destination before saving.'});
   }
 
   if (input.splitMethod === 'equal' && input.equalMemberIds.length === 0) {

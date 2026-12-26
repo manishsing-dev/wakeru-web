@@ -453,6 +453,7 @@ export function TravelPlanWorkspace({
         <TravelPlanLogisticsSections
           tripId={tripId}
           baseCurrency={baseCurrency}
+          stops={stops}
           plan={plan}
           canEdit={canEdit}
           initialBookingEdit={bookingEditTarget}

@@ -14,11 +14,13 @@ import {
 } from '@/hooks/useTrips';
 import { formatCurrency, formatDateRange, getCategoryMeta } from '@/lib/formatters';
 import { resolveCountryCode, resolveCountryName } from '@/constants/countries';
+import { isStopCurrency, savedStopRate, parseStopRate, initialStopRate, STOP_RATE_HELP, STOP_RATE_MIN } from '@/components/trips/stopExchangeRate';
 import { TripExpenseTimeline } from '../../TripExpenseTimeline';
 import { getStopDisplayLabel } from '../../tripDestinationUtils';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type { IStop } from '@/types/trip.types';
+import type { IExpense } from '@/types/expense.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -110,6 +112,14 @@ function categoryEntries(value: unknown): StopCategoryTotal[] {
   return entries;
 }
 
+function historicalBaseAmount(expense:IExpense,baseCurrency:string):number|null {
+  if (expense.baseCurrency && expense.baseCurrency!==baseCurrency) return null;
+  const explicit=expense.amountBase ?? expense.convertedAmountBase;
+  if(typeof explicit==='number'&&Number.isFinite(explicit))return explicit;
+  const local=expense.amountLocal ?? expense.amount;
+  return (expense.localCurrency||expense.currency)===baseCurrency && typeof local==='number'&&Number.isFinite(local) ? local : null;
+}
+
 export function StopDetailsClient({
   tripId,
   stopId,
@@ -118,7 +128,7 @@ export function StopDetailsClient({
   stopId: string;
 }) {
   const router = useRouter();
-  const { data: trip, isLoading: loadingTrip } = useTrip(tripId);
+  const { data: trip, isLoading: loadingTrip, isError:tripError, refetch:refetchTrip } = useTrip(tripId);
   const {
     data: expensesData,
     isLoading: loadingExpenses,
@@ -148,31 +158,35 @@ export function StopDetailsClient({
 
   const baseCurrency = trip?.baseCurrency || 'INR';
   const localCurrency = stop?.currency || baseCurrency;
-  const activeRate = stop?.currentExchangeRate ?? 1;
+  const activeRate = savedStopRate(stop?.currency,trip?.baseCurrency,stop?.currentExchangeRate);
+  const enteredRate = parseStopRate(localCurrency,baseCurrency,rateInput);
 
   const totalSpentLocal =
     stop?.totalSpentLocal ??
     expenses.reduce((sum, e) => sum + (e.amountLocal ?? e.amount ?? 0), 0);
-  const totalSpentBase =
-    stop?.totalSpentBase ??
-    expenses.reduce((sum, e) => sum + (e.amountBase ?? e.amount ?? 0), 0);
+  const loadedBaseAmounts=expenses.map(expense=>historicalBaseAmount(expense,baseCurrency));
+  const totalSpentBase=typeof stop?.totalSpentBase==='number' && Number.isFinite(stop.totalSpentBase)
+    ? stop.totalSpentBase : !loadingExpenses && !isError && !hasNextPage && loadedBaseAmounts.every((amount):amount is number=>amount!==null)
+      ? loadedBaseAmounts.reduce((sum,amount)=>sum+amount,0) : null;
   const budgetCap = stop?.budget ?? 0;
-  const categoryBreakdown = useMemo(() => {
+  const categoryBreakdown = (() => {
     const fromSummary = categoryEntries(stopSummary?.categoryBreakdown);
     if (fromSummary.length > 0) return fromSummary;
 
     const totals = new Map<string, number>();
     for (const expense of expenses) {
+      const amount=historicalBaseAmount(expense,baseCurrency);
+      if (amount===null) return [];
       const category = normalizeCategory(expense.category || 'other');
       totals.set(
         category,
-        (totals.get(category) ?? 0) + (expense.amountBase ?? expense.amount ?? 0),
+        (totals.get(category) ?? 0) + amount,
       );
     }
     return [...totals.entries()]
       .map(([category, amount]) => ({ category, amount }))
       .sort((a, b) => b.amount - a.amount);
-  }, [expenses, stopSummary?.categoryBreakdown]);
+  })();
   const visibleExpenses = selectedCategory
     ? expenses.filter(
         (expense) =>
@@ -186,9 +200,9 @@ export function StopDetailsClient({
 
   const handleUpdateRate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const num = Number(rateInput);
-    if (!Number.isFinite(num) || num <= 0) {
-      showToast.warning('Invalid Rate', 'Enter a positive exchange rate.');
+    const num = isStopCurrency(stop?.currency) && isStopCurrency(trip?.baseCurrency) ? parseStopRate(stop.currency,trip.baseCurrency,rateInput) : null;
+    if (num===null) {
+      showToast.warning('Invalid Rate', STOP_RATE_HELP);
       return;
     }
     try {
@@ -233,6 +247,10 @@ export function StopDetailsClient({
         <Skeleton height={220} />
       </div>
     );
+  }
+
+  if (tripError || (stop && (!isStopCurrency(stop.currency)||!isStopCurrency(trip?.baseCurrency)))) {
+    return <RetryErrorState title="Destination currency unavailable" message="The saved stop and trip currencies could not be confirmed. Retry before recording or updating an exchange rate." onRetry={()=>void refetchTrip()}/>;
   }
 
   if (!stop) {
@@ -378,7 +396,7 @@ export function StopDetailsClient({
                   BASE EQUIVALENT
                 </Typography>
                 <Typography variant="h3" weight="bold" color="primary">
-                  {formatCurrency(totalSpentBase, baseCurrency)}
+                  {totalSpentBase!==null?formatCurrency(totalSpentBase, baseCurrency):'Unavailable'}
                 </Typography>
               </div>
             </div>
@@ -446,13 +464,17 @@ export function StopDetailsClient({
                 style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
               >
                 <Typography variant="caption" color="textSecondary">
-                  Active FX rate: 1 {localCurrency} = {activeRate} {baseCurrency}
+                  {activeRate!==null ? `Active FX rate: 1 ${localCurrency} = ${initialStopRate(localCurrency,baseCurrency,activeRate)} ${baseCurrency}` : 'Active FX rate unavailable. Enter a valid manual rate before logging new expenses.'}
                 </Typography>
                 <div className="flex gap-2">
                   <Input
                     type="number"
-                    step="0.0001"
-                    placeholder={String(activeRate)}
+                    label={`New manual rate: 1 ${localCurrency} → ${baseCurrency}`}
+                    step="any"
+                    min={STOP_RATE_MIN}
+                    placeholder={activeRate!==null ? initialStopRate(localCurrency,baseCurrency,activeRate) : 'Enter rate'}
+                    error={rateInput && enteredRate===null ? STOP_RATE_HELP : undefined}
+                    required
                     value={rateInput}
                     onChangeText={setRateInput}
                   />
@@ -461,10 +483,13 @@ export function StopDetailsClient({
                     variant="secondary"
                     size="sm"
                     loading={updateRateMutation.isPending}
+                    disabled={enteredRate===null}
                   >
                     Update Rate
                   </Button>
                 </div>
+                <p className="text-xs">Saved rates are not live quotes. Updating the rate applies to future expenses, not previously recorded conversions.</p>
+                {stop.rateLastUpdated && Number.isFinite(Date.parse(stop.rateLastUpdated)) && <p className="text-xs">Last updated: {new Date(stop.rateLastUpdated).toISOString().slice(0,10)} UTC</p>}
               </form>
             ) : null}
           </GlassCard>

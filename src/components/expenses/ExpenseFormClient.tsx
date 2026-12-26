@@ -18,6 +18,7 @@ import { formatCurrency, getInitials } from '@/lib/formatters';
 import { useExpenseSave } from './useExpenseSave';
 import { useExpenseSplitDraft } from './useExpenseSplitDraft';
 import { previewExpenseSplits } from './previewExpenseSplits';
+import { isStopCurrency, savedStopRate } from '@/components/trips/stopExchangeRate';
 import { exactExpenseV1 } from '@/lib/exactExpenseV1';
 import { getCurrencyConfig, splitEqual, toMajorUnits, toMinorUnits } from '@/lib/money';
 import { showToast } from '@/stores/toast.store';
@@ -69,6 +70,7 @@ export interface ExpenseFormClientProps {
   expenseId?: string;
   presetTitle?: string;
   presetAmount?: string;
+  presetBookingCurrency?: string;
   presetCategory?: string;
   presetNotes?: string;
   presetStopId?: string;
@@ -148,6 +150,7 @@ interface InnerFormProps {
   expenseToEdit?: EditableExpense;
   presetTitle?: string;
   presetAmount?: string;
+  presetBookingCurrency?: string;
   presetCategory?: string;
   presetNotes?: string;
   presetStopId?: string;
@@ -162,6 +165,7 @@ function ExpenseFormInner({
   expenseToEdit,
   presetTitle,
   presetAmount,
+  presetBookingCurrency,
   presetCategory,
   presetNotes,
   presetStopId,
@@ -220,12 +224,14 @@ function ExpenseFormInner({
   const [category, setCategory] = useState<ExpenseCategory>(() =>
     normalizeCategory(expenseToEdit?.category ?? presetCategory),
   );
-  const [amountLocal, setAmountLocal] = useState<string>(() => {
+  const [amountDraft, setAmountDraft] = useState<string>(() => {
     if (expenseToEdit?.amountLocal !== undefined) {
       return String(expenseToEdit.amountLocal);
     }
     return presetAmount ?? '';
   });
+  const [bookingPrefillUntouched,setBookingPrefillUntouched] = useState(Boolean(mode==='add' && presetBookingCurrency));
+  const setAmountLocal=(value:string)=>{setBookingPrefillUntouched(false);setAmountDraft(value);};
   const [stopId, setStopId] = useState<string>(() => {
     if (expenseToEdit?.stopId) return expenseToEdit.stopId;
     if (presetStopId && stops.some((s) => s._id === presetStopId)) {
@@ -403,10 +409,24 @@ function ExpenseFormInner({
   );
   const selectedStop = stops.find((s) => s._id === effectiveStopId) || stops[0];
   const selectedStopOption = stopOptions.find((o) => o.id === selectedStop?._id);
-  const currency = selectedStop?.currency || trip?.baseCurrency || 'INR';
-  const baseCurrency = trip?.baseCurrency || 'INR';
-  const exchangeRate = selectedStop?.currentExchangeRate || 1;
+  const editingSameStop = mode === 'edit' && Boolean(expenseToEdit) && expenseToEdit?.stopId === effectiveStopId;
+  const currency = (editingSameStop ? expenseToEdit?.localCurrency || expenseToEdit?.currency : selectedStop?.currency) || trip?.baseCurrency || 'INR';
+  const baseCurrency = (editingSameStop ? expenseToEdit?.baseCurrency : undefined) || trip?.baseCurrency || 'INR';
+  // A saved expense uses its original local-to-base rate; the stop's current
+  // rate only applies to new expenses. Never substitute 1 for unknown FX.
+  const selectedRate = editingSameStop
+    ? savedStopRate(expenseToEdit?.localCurrency || expenseToEdit?.currency, expenseToEdit?.baseCurrency || trip?.baseCurrency, expenseToEdit?.exchangeRateUsed ?? expenseToEdit?.exchangeRate)
+    : savedStopRate(selectedStop?.currency,trip?.baseCurrency,selectedStop?.currentExchangeRate);
+  const exchangeRate = selectedRate ?? Number.NaN;
+  const newExpenseRateUnavailable = mode === 'add' && Boolean(selectedStop) && selectedRate===null;
+  const amountCurrencyLabel = mode==='add' && selectedStop && !isStopCurrency(selectedStop.currency) ? 'currency unavailable' : currency;
+  const bookingPrefillMismatch = bookingPrefillUntouched && presetBookingCurrency !== selectedStop?.currency;
+  const amountLocal = bookingPrefillMismatch ? '' : amountDraft;
   const parsedAmount = Number.parseFloat(amountLocal) || 0;
+  const originalBase = expenseToEdit?.amountBase ?? expenseToEdit?.convertedAmountBase;
+  const baseAmountPreview = editingSameStop && parsedAmount === (expenseToEdit?.amountLocal ?? expenseToEdit?.amount) && typeof originalBase==='number' && Number.isFinite(originalBase)
+    ? originalBase : selectedRate!==null && Number.isFinite(parsedAmount*selectedRate) ? parsedAmount*selectedRate : null;
+
   const isAmountValid = Number.isFinite(parsedAmount) && parsedAmount > 0;
   const isTitleValid = title.trim().length > 0;
   const amountError =
@@ -497,6 +517,7 @@ function ExpenseFormInner({
         title,
         stopsCount: stops.length,
         effectiveStopId,
+        fxRateUnavailable: newExpenseRateUnavailable,
         splitMethod,
         equalMemberIds,
         totalPercent,
@@ -513,6 +534,7 @@ function ExpenseFormInner({
       title,
       stops.length,
       effectiveStopId,
+      newExpenseRateUnavailable,
       splitMethod,
       equalMemberIds,
       totalPercent,
@@ -822,6 +844,7 @@ function ExpenseFormInner({
   };
 
   const handleNext = () => {
+    if (newExpenseRateUnavailable) { showToast.warning('Exchange rate unavailable', 'Set a valid local-to-base rate for this destination before logging an expense.'); return; }
     if (currentStep === 0) {
       setSubmitAttempted(true);
       if (!selectedTripId) {
@@ -905,6 +928,10 @@ function ExpenseFormInner({
       showToast.warning('Missing Name', 'Please enter what this expense was for.');
       if (currentStep !== 0) setCurrentStep(0);
       setTimeout(() => titleInputRef.current?.focus(), 0);
+      return;
+    }
+    if (newExpenseRateUnavailable) {
+      showToast.warning('Exchange rate unavailable','Set a valid local-to-base rate for this destination before logging an expense.');
       return;
     }
     if (!canContinueStep1) {
@@ -1186,7 +1213,7 @@ function ExpenseFormInner({
                       <Input
                         ref={amountInputRef}
                         name="amountLocal"
-                        label={`Amount (${currency})`}
+                        label={`Amount (${amountCurrencyLabel})`}
                         type="number"
                         inputMode="decimal"
                         step={String(10 ** -exactDecimals)}
@@ -1203,9 +1230,11 @@ function ExpenseFormInner({
                       />
                       {currency !== baseCurrency && isAmountValid ? (
                         <Typography variant="caption" color="textSecondary" className="tabular-nums">
-                          ≈ {formatCurrency(parsedAmount * exchangeRate, baseCurrency)} ({baseCurrency})
+                          {baseAmountPreview!==null ? `≈ ${formatCurrency(baseAmountPreview,baseCurrency)} (${baseCurrency})` : 'Base equivalent unavailable'}
                         </Typography>
                       ) : null}
+                      {newExpenseRateUnavailable && <p role="status" className="text-xs font-semibold">Destination exchange rate unavailable. Set a valid rate in the stop details before saving.</p>}
+                      {bookingPrefillUntouched && (!presetAmount || bookingPrefillMismatch) && <p role="status" className="text-xs font-semibold">{presetBookingCurrency==='unknown' ? 'Booking currency unavailable. Confirm the actual expense denomination and enter the amount.' : `Booking currency: ${presetBookingCurrency}. Choose a matching destination or enter the actual expense amount in the selected currency; no conversion was assumed.`}</p>}
                     </div>
 
                     <div className="sm:col-span-7">
@@ -2522,7 +2551,7 @@ function ExpenseFormInner({
                     </Typography>
                     {currency !== baseCurrency ? (
                       <Typography variant="caption" color="textSecondary">
-                        ≈ {formatCurrency(parsedAmount * exchangeRate, baseCurrency)}
+                        {baseAmountPreview!==null ? `≈ ${formatCurrency(baseAmountPreview,baseCurrency)}` : 'Base equivalent unavailable'}
                       </Typography>
                     ) : null}
                   </div>
@@ -2717,6 +2746,7 @@ function ExpenseFormInner({
                   variant="outline"
                   className="w-full sm:w-auto"
                   onClick={handleNext}
+                  disabled={newExpenseRateUnavailable}
                   rightIcon={<AppIcon name="chevron-right" size={16} />}
                 >
                   Customize Split
@@ -2727,7 +2757,7 @@ function ExpenseFormInner({
                   variant="primary"
                   className="w-full sm:w-auto"
                   isLoading={isSubmitting}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || newExpenseRateUnavailable}
                   leftIcon={<AppIcon name="check" size={16} />}
                 >
                   {mode === 'edit' ? 'Save Changes' : 'Save Expense'}
@@ -2739,7 +2769,7 @@ function ExpenseFormInner({
                 type="button"
                 variant="primary"
                 className="w-full sm:w-auto"
-                disabled={currentStep === 1 && !canContinueStep1}
+                disabled={newExpenseRateUnavailable || (currentStep === 1 && !canContinueStep1)}
                 onClick={handleNext}
                 rightIcon={<AppIcon name="chevron-right" size={16} />}
               >
@@ -2752,7 +2782,7 @@ function ExpenseFormInner({
                 variant="primary"
                 className="w-full sm:w-auto"
                 isLoading={isSubmitting}
-                disabled={isSubmitting}
+                disabled={isSubmitting || newExpenseRateUnavailable}
                 leftIcon={<AppIcon name="check" size={16} />}
               >
                 {mode === 'edit' ? 'Save Changes' : 'Save Expense'}
@@ -2931,6 +2961,7 @@ export function ExpenseFormClient(props: ExpenseFormClientProps) {
       expenseToEdit={(expenseToEdit as EditableExpense | null) ?? undefined}
       presetTitle={props.presetTitle}
       presetAmount={props.presetAmount}
+      presetBookingCurrency={props.presetBookingCurrency}
       presetCategory={props.presetCategory}
       presetNotes={props.presetNotes}
       presetStopId={props.presetStopId}

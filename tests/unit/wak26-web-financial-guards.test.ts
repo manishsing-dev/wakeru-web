@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { areShareWeightsValid, buildExpenseSplitPayload, parseShareWeight, stepShareWeight, totalShareWeights, initialShareWeight, validateExpenseFormState } from '../../src/components/expenses/expenseFormValidation.ts';
 import { previewExpenseSplits } from '../../src/components/expenses/previewExpenseSplits.ts';
-import { initialStopRate, parseStopRate } from '../../src/components/trips/stopExchangeRate.ts';
+import { initialStopRate, parseStopRate, savedStopRate } from '../../src/components/trips/stopExchangeRate.ts';
 import { bookingCostSummary } from '../../src/lib/bookingCostSummary.ts';
 
 test('WAK-EXP-SHARES-001 valid fractional weights allocate matching exact minor units and exclude zeros', () => {
@@ -43,12 +43,21 @@ test('WAK-FX-STOP-001 foreign rate requires explicit positive input; base curren
   assert.equal(initialStopRate('IDR','INR'),'');
   assert.equal(initialStopRate('IDR','INR',0.005),'0.005');
   assert.equal(initialStopRate('INR','INR'), '1');
-  for (const v of ['','0','-1','NaN','Infinity']) assert.equal(parseStopRate('IDR','INR',v),null);
+  for (const v of ['','0','-1','NaN','Infinity','1e-3','0.000000001','1.123456789','10000000000','9999999999.12345678']) assert.equal(parseStopRate('IDR','INR',v),null);
   assert.equal(parseStopRate('IDR','INR','0.005'),0.005);
+  assert.equal(parseStopRate('IDR','INR','.005'),0.005);
+  assert.equal(parseStopRate('IDR','INR','0.00000001'),0.00000001);
+  assert.equal(initialStopRate('IDR','INR',1e-8),'0.00000001');
+  assert.equal(savedStopRate('IDR','INR',undefined),null);
+  assert.equal(savedStopRate('IDR','INR',0),null);
+  assert.equal(savedStopRate('INR','INR',undefined),1);
+  assert.equal(savedStopRate('INR','INR',2),null);
+  assert.equal(savedStopRate('INR','INR',0),null);
+  assert.equal(savedStopRate(undefined,'INR',1),null);
   assert.equal(parseStopRate('INR','INR',''),1);
 });
 test('WAK-PLAN-BOOK-FX-001 IDR and INR are reported separately, without false conversion', () => {
-  assert.deepEqual(bookingCostSummary([{cost:50000,currency:'IDR'},{cost:500,currency:'INR'},{cost:0.5,currency:'INR'}],'INR'),[{currency:'IDR',amount:50000},{currency:'INR',amount:500.5}]);
+  assert.deepEqual(bookingCostSummary([{cost:50000,currency:'IDR'},{cost:500,currency:'INR'},{cost:0.5,currency:'INR'},{cost:9999}]),[{currency:'IDR',amount:50000},{currency:'INR',amount:500.5}]);
 });
 
 test('WAK-SET-LOADING-001 only a verified current empty snapshot reports ready', async () => {
@@ -136,10 +145,10 @@ test('WAK-PLAN-BOOK-002 cancellation separates recorded cost and activity readin
   const { linkedActivityIsCancelled, buildChronologicalTimelineEntries } =
     await import('../../src/app/(traveler)/trips/[id]/travelPlanTimelineUtils.ts');
   const prices = [{cost:50000,currency:'IDR',status:'confirmed'},{cost:500,currency:'INR',status:'cancelled'}];
-  assert.deepEqual(bookingCostsByStatus(prices,'INR'), {
+  assert.deepEqual(bookingCostsByStatus(prices), {
     activeCount:1,cancelledCount:1,
     active:[{currency:'IDR',amount:50000}],
-    cancelled:[{currency:'INR',amount:500}]
+    cancelled:[{currency:'INR',amount:500}],activeUnknownCount:0,cancelledUnknownCount:0
   });
   assert.equal(prices[1].cost,500);
   const activity = {activity:'Flight',time:'10:00',linkedBookingType:'flight',linkedBookingId:'flight-a',linkedBookingStatus:'confirmed'} as const;
@@ -265,4 +274,23 @@ test('WAK-PLAN-BOOK-SYNC-001 transient planner refresh may retain only matching 
   assert.equal(mayRetainPlannerDraft({...base,authenticated:false}),false);
   assert.equal(mayRetainPlannerDraft({...base,canEdit:false}),false);
   assert.equal(mayRetainPlannerDraft({...base,placeholder:true}),false);
+});
+
+test('WAK-PLAN-BOOK-FX-001 missing denominations remain separate unavailable records not nominal base costs', async()=>{
+  const {bookingCostsByStatus}=await import('../../src/lib/bookingCostSummary.ts');
+  assert.deepEqual(bookingCostsByStatus([{cost:50000,currency:'IDR'},{cost:500,currency:'INR'},
+    {cost:99},{cost:7,currency:' ',status:'cancelled'},{cost:0},{cost:0,status:'cancelled'}]),{
+    activeCount:4,cancelledCount:2,active:[{currency:'IDR',amount:50000},{currency:'INR',amount:500}],
+    cancelled:[],activeUnknownCount:1,cancelledUnknownCount:1
+  });
+});
+
+test('WAK-PLAN-BOOK-FX-001 prefilled expense cost requires exact identified stop currency',async()=>{
+  const {bookingExpenseDraft}=await import('../../src/lib/bookingExpenseDraft.ts');
+  const stops=[{_id:'inr',currency:'INR'},{_id:'idr',currency:'IDR'},{_id:'unknown'}];
+  assert.deepEqual(bookingExpenseDraft({cost:50000,currency:'IDR',stopId:'idr'},stops),{stopId:'idr',bookingCurrency:'IDR',amount:50000,needsAmount:false});
+  assert.deepEqual(bookingExpenseDraft({cost:50000,currency:'IDR'},stops),{stopId:'inr',bookingCurrency:'IDR',amount:undefined,needsAmount:true});
+  assert.deepEqual(bookingExpenseDraft({cost:50000,stopId:'idr'},stops),{stopId:'idr',bookingCurrency:null,amount:undefined,needsAmount:true});
+  assert.deepEqual(bookingExpenseDraft({cost:1,currency:'INR',stopId:'missing'},stops),{stopId:undefined,bookingCurrency:'INR',amount:undefined,needsAmount:true});
+  assert.deepEqual(bookingExpenseDraft({cost:0,currency:'INR'},stops),{stopId:'inr',bookingCurrency:'INR',amount:0,needsAmount:false});
 });
