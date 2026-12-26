@@ -208,6 +208,7 @@ export const financeApi = {
     ApiResponse<
       Array<{
         category: string;
+        currency?: string;
         totalSpent?: number;
         count?: number;
         budgetAmount?: number;

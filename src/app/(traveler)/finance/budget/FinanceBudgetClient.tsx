@@ -11,6 +11,7 @@ import {
   useUpdateBudgetEntry,
 } from '@/hooks/useFinance';
 import { formatCurrency } from '@/lib/formatters';
+import { getBudgetCategoryActivity, type BudgetCategoryActivity } from '@/lib/budgetCategoryActivity';
 import { useRegionStore } from '@/stores/region.store';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
@@ -51,7 +52,7 @@ interface BudgetFormInnerProps {
   initialCategoryBudgets: Record<string, string>;
   currentSpent: number;
   categoryMap: Record<string, { spent: number; budget: number }>;
-  categoriesList: Array<{ id: string; name: string; count?: number; allTimeSpent?: number }>;
+  categoriesList: Array<{ id: string; name: string; activity?: BudgetCategoryActivity | null }>;
   onSaved: () => void;
 }
 
@@ -226,7 +227,7 @@ function FinanceBudgetInner({
       <GlassCard variant="prominent" padding="lg">
         <div className="space-y-4">
           <Input
-            label="Overall Monthly Budget (INR)"
+            label={`Overall Monthly Budget (${currency})`}
             type="number"
             step="100"
             min="0"
@@ -349,9 +350,9 @@ function FinanceBudgetInner({
                     <Typography variant="body" weight="semibold" color="textPrimary">
                       {cat.name}
                     </Typography>
-                    {cat.count && cat.count > 0 ? (
+                    {cat.activity ? (
                       <Typography variant="caption" color="textTertiary">
-                        {cat.count} tx · {formatCurrency(cat.allTimeSpent || 0, currency)} total
+                        {cat.activity.count} tx · {cat.activity.currency} {formatCurrency(cat.activity.spent, cat.activity.currency)} · This UTC month
                       </Typography>
                     ) : null}
                   </div>
@@ -428,15 +429,14 @@ function FinanceBudgetInner({
 export function FinanceBudgetClient() {
   const regionCurrency = useRegionStore((s) => s.currency);
   const [monthKey] = useState(() => new Date().toISOString().slice(0, 7));
-  const [formattedMonth] = useState(() =>
-    new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }),
-  );
+  const formattedMonth = new Date(`${monthKey}-01T00:00:00.000Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone:'UTC' });
+  const currentUtcMonth = new Date().toISOString().slice(0, 7);
 
   const { data: dashboardData, isLoading, isError, refetch } = useFinanceBudgetSummary({
     month: monthKey,
   });
   const { data: currentBudget, refetch: refetchBudget } = useBudget({ month: monthKey });
-  const { data: budgetCategories = [] } = useBudgetCategories();
+  const { data: budgetCategories, isError: budgetCategoriesError } = useBudgetCategories(monthKey);
 
   const dashboard = (dashboardData as {
     data?: {
@@ -457,10 +457,10 @@ export function FinanceBudgetClient() {
   const categoriesList = useMemo(() => {
     const map = new Map<
       string,
-      { id: string; name: string; count?: number; allTimeSpent?: number }
+      { id: string; name: string; activity?: BudgetCategoryActivity | null }
     >();
     CATEGORIES.forEach((c) => map.set(c.id, { id: c.id, name: c.name }));
-    budgetCategories.forEach((bc) => {
+    (budgetCategories || []).forEach((bc) => {
       const raw = String(bc.category || '').trim();
       if (!raw) return;
       const key = raw.toLowerCase();
@@ -468,12 +468,11 @@ export function FinanceBudgetClient() {
       map.set(key, {
         id: key,
         name: existing?.name || raw,
-        count: bc.count,
-        allTimeSpent: bc.totalSpent,
+        activity: budgetCategoriesError ? null : getBudgetCategoryActivity(bc,monthKey,currentUtcMonth),
       });
     });
     return Array.from(map.values());
-  }, [budgetCategories]);
+  }, [budgetCategories,budgetCategoriesError,monthKey,currentUtcMonth]);
 
   const categoryMap = useMemo(() => {
     const map: Record<string, { spent: number; budget: number }> = {};
@@ -533,7 +532,7 @@ export function FinanceBudgetClient() {
     resolvedBudgetCap > 0 ? String(resolvedBudgetCap) : '';
 
   const budgetCurrency =
-    (currentBudget as { currency?: string } | undefined)?.currency ||
+    currentBudget?.currency ||
     monthlyOverview?.currency ||
     regionCurrency ||
     'INR';
