@@ -52,3 +52,18 @@ test('WEB-69: vendor analytics CSV export includes listing metadata, explicit un
   assert.match(analyticsSrc, /\['Period End', ''\]/);
   assert.doesNotMatch(analyticsSrc, /rangeDays - 1/);
 });
+
+
+test('WEB-69 vendor CSV formula-like listing names are treated as literal text before quoting', async () => {
+  const { spreadsheetSafeListingName, serializeVendorAnalyticsCsv } = await import('../../src/lib/vendorAnalyticsCsv.ts');
+  for (const text of ['=1+1', '+1+1', '-1+1', '@SUM(1)', '  =1+1', '\tFixture', '\rFixture', ' \nFixture', '＝1＋1']) {
+    assert.equal(spreadsheetSafeListingName(text), `'${text}`);
+  }
+  for (const text of ['Fixture, "North"', ' Hotel - One', '']) assert.equal(spreadsheetSafeListingName(text), text);
+  assert.equal(serializeVendorAnalyticsCsv([['Listing Name', spreadsheetSafeListingName('Fixture, "North"')], ['Revenue (INR)', '-10.50'], ['Period Start','']]), '"Listing Name","Fixture, ""North"""\r\n"Revenue (INR)","-10.50"\r\n"Period Start",""');
+  assert.equal(serializeVendorAnalyticsCsv([['Listing Name', spreadsheetSafeListingName(' =1+1')]]), `"Listing Name","' =1+1"`);
+  const source = fs.readFileSync(path.join(root, 'src', 'app', '(vendor)', 'vendor', 'businesses', '[id]', 'analytics', 'page.tsx'), 'utf8');
+  assert.match(source, /\['Listing Name', spreadsheetSafeListingName\(listingName\)\]/);
+  assert.match(source, /revenueMajor\.toFixed\(decimals\)/);
+  assert.match(source, /adSpendMajor\.toFixed\(decimals\)/);
+});

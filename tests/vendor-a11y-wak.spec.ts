@@ -8,7 +8,8 @@ const services=['Portrait Session','Event Package'].map((name,i)=>({id:'fixture-
 const business={id:BIZ,businessName:'Fixture existing draft',category:'photographer',country:'India',state:'Goa',city:'Panaji',address:'Fixture Street',description:'Fixture original description',currency:'INR',regionCode:'IN',status:'draft',kycState:'DRAFT'};
 const draftId='fixture-guided-draft';
 
-async function fixture(context:BrowserContext,options:{guided?:boolean}={}){
+async function fixture(context:BrowserContext,options:{guided?:boolean;listingName?:string}={}){
+  const savedBusiness={...business,businessName:options.listingName??business.businessName};
   const state={manualGeo:false,holdRange:'',blocked:0,rangeRequests:[] as string[],draftWrites:[] as Record<string,unknown>[],unexpectedWrites:[] as string[],saved:undefined as Record<string,unknown>|undefined};
   const callbacks:(()=>void)[]=[];
   const release=()=>{state.holdRange='';callbacks.splice(0).forEach(fn=>fn());};
@@ -30,9 +31,9 @@ async function fixture(context:BrowserContext,options:{guided?:boolean}={}){
     if(path.includes('/readiness'))return route.fulfill({json:{ready:true}});
     if(path.includes('/vendor/session'))return ok({hasVendorAccount:true,vendor:{id:'fixture-vendor-account'},role:'vendor',authenticated:true});
     if(path.includes('/platform/flags'))return ok({adsEnabled:true,marketplaceEnabled:true});
-    if(path==='/api/v1/vendor/businesses')return ok(options.guided?(state.saved?[state.saved]:[]):[business]);
+    if(path==='/api/v1/vendor/businesses')return ok(options.guided?(state.saved?[state.saved]:[]):[savedBusiness]);
     if(path==='/api/v1/vendor/dashboard/summary')return ok({businessesCount:options.guided?(state.saved?1:0):1,currency:'INR'});
-    if(path===API)return ok(business);
+    if(path===API)return ok(savedBusiness);
     if(path==='/api/v1/vendor/businesses/'+draftId)return state.saved?ok(state.saved):route.fulfill({status:404,json:{success:false}});
     if(path===API+'/services'||path==='/api/v1/services/businesses/'+BIZ+'/manage')return ok(services);
     if(path.endsWith('/master/bootstrap'))return ok({regionCode:'IN',categories:[],amenities:[],destinations:[],blueprints:[],priceUnits:[],businessCategories:[{slug:'photographer',name:'Event photography',isActive:true}]});
@@ -51,7 +52,7 @@ async function fixture(context:BrowserContext,options:{guided?:boolean}={}){
       return ok({views,impressions:views,uniqueVisitors:views/2,inquiries:7,confirmedBookings:2,ctr:1.5,revenueMinor:125050,totalSpentMinor:2500,currency:'INR'});
     }
     if(path.endsWith('/setup-checklist'))return ok(null);
-    if(path.endsWith('/overview'))return ok(business);
+    if(path.endsWith('/overview'))return ok(savedBusiness);
     return ok([]);
   });
   return {state,release};
@@ -176,7 +177,7 @@ test('WAK-VENDOR-A11Y-001 / ONB-002 named geo fields, required status, keyboard,
 
 test('WAK-VENDOR-A11Y-003 keyboard selected range, populated counts, slow prior range and CSV no fabricated date bounds',async({page,context,baseURL})=>{
   test.skip(baseURL!==LOCAL,'Synthetic loopback only');
-  const {state,release}=await fixture(context);
+  const {state,release}=await fixture(context,{listingName:' =1+1, "Fixture"'});
   try{
     await page.goto(BASE+'/analytics');
     const ranges=page.getByRole('group',{name:'Analytics date range'}),pressed=ranges.getByRole('button',{pressed:true});
@@ -200,6 +201,8 @@ test('WAK-VENDOR-A11Y-003 keyboard selected range, populated counts, slow prior 
     const csv=await readFile((await file.path())!,'utf8');
     expect(csv).toContain('"Timeframe","7d"');
     expect(csv).toContain('"Views","70"');
+    expect(csv).toContain(`"Listing Name","' =1+1, ""Fixture"""`);
+    expect(csv).toContain('"Revenue (INR)","1250.50"');
     expect(csv).toContain('"Period Start",""');
     expect(csv).toContain('"Period End",""');
     expect(csv).toContain('Exact start/end not supplied by server');

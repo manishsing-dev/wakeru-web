@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useVendorAnalytics, useVendorBusinessDetail } from '@/hooks/useLocal';
 import { formatCurrency, minorToMajor } from '@/lib/formatters';
 import { getCurrencyConfig } from '@/lib/money';
+import { serializeVendorAnalyticsCsv, spreadsheetSafeListingName } from '@/lib/vendorAnalyticsCsv';
 import { useRegionStore } from '@/stores/region.store';
 import { Card, CardContent, CardHeader, CardTitle } from '@/design-system/components/Card';
 import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
@@ -109,7 +110,7 @@ export default function BusinessAnalyticsPage({
     // whole UTC calendar days. Until the server returns its exact queried
     // timestamps, keep those CSV fields empty rather than estimate at export.
     const generatedDate = now.toISOString().slice(0, 10);
-    const listingName = (businessDetail?.businessName || id).trim();
+    const listingName = businessDetail?.businessName || id;
     const safeSlug = listingName
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
@@ -117,7 +118,7 @@ export default function BusinessAnalyticsPage({
       .slice(0, 48) || id;
     const rows = [
       ['Metric', 'Value'],
-      ['Listing Name', listingName],
+      ['Listing Name', spreadsheetSafeListingName(listingName)],
       ['Listing ID', id],
       ['Timeframe', timeframe],
       ['Period Start', ''],
@@ -135,7 +136,7 @@ export default function BusinessAnalyticsPage({
       [`Revenue (${currency})`, revenueMajor.toFixed(decimals)],
       [`Ad Spend (${currency})`, adSpendMajor.toFixed(decimals)],
     ];
-    const csv = rows.map((r) => r.map((v) => `"${v.replace(/"/g, '""')}"`).join(',')).join('\n');
+    const csv = serializeVendorAnalyticsCsv(rows);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
