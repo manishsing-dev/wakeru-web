@@ -123,7 +123,7 @@ export function useInfiniteTripExpenses(
     enabled: Boolean(tripId),
     staleTime: 45_000,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
+    // Never display prior-trip financial rows as a new trip’s data.
   });
 }
 
@@ -377,7 +377,7 @@ export function useTripAnalytics(tripId: string) {
     enabled: Boolean(tripId),
     staleTime: 45_000,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
+    // Never borrow a financial summary from a different trip.
   });
 }
 

@@ -7,6 +7,7 @@ import type {
   IContact,
   IDocumentDetail,
   IFlightDetail,
+  IItineraryActivity,
   IPlanningProgressResponse,
   ITravelPlan,
   ITripSummaryResponse,
@@ -356,6 +357,21 @@ export const tripsApi = {
     data: Record<string, unknown>,
   ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
     return apiClient.patch(`/trips/${tripId}/plan/itinerary/${dayId}`, data);
+  },
+
+  moveItineraryActivity: async (
+    tripId: string,
+    dayId: string,
+    activityId: string,
+    targetDayId: string,
+    expectedVersion: number,
+    idempotencyKey: string,
+  ): Promise<ApiResponse<{ activity: IItineraryActivity; saved: boolean; version: number }>> => {
+    return apiClient.post(
+      `/trips/${encodeURIComponent(tripId)}/plan/itinerary/${encodeURIComponent(dayId)}/activities/${encodeURIComponent(activityId)}/move`,
+      {targetDayId, expectedVersion},
+      {idempotencyKey},
+    );
   },
 
   deleteItineraryDay: async (

@@ -1,5 +1,7 @@
 'use client';
 
+import { bookingCostsByStatus } from '@/lib/bookingCostSummary';
+
 import React, { useId, useMemo, useState } from 'react';
 import {
   useBudgetAnalysis,
@@ -242,13 +244,12 @@ export function TravelPlanOverviewBar({
     analysisOverview?.currency || plan.budgetOverview?.currency || baseCurrency;
   const totalBudget = analysisOverview?.totalBudget ?? plan.budgetOverview?.total ?? 0;
   const totalEstimated = analysisOverview?.totalEstimated ?? 0;
-  const bookedTotal =
-    (budgetAnalysis?.plannedCosts?.flights ?? 0) +
-    (budgetAnalysis?.plannedCosts?.accommodation ?? 0) +
-    (budgetAnalysis?.plannedCosts?.transport ?? 0);
+  const bookingCosts = bookingCostsByStatus([
+    ...(plan.flightDetails ?? []), ...(plan.accommodationDetails ?? []), ...(plan.transportDetails ?? []),
+  ], baseCurrency);
   const totalSpent = analysisOverview?.totalSpent ?? 0;
   const hasAnyBudgetNumbers =
-    totalBudget > 0 || totalEstimated > 0 || bookedTotal > 0 || totalSpent > 0;
+    totalBudget > 0 || totalEstimated > 0 || bookingCosts.active.length > 0 || bookingCosts.cancelled.length > 0 || totalSpent > 0;
   const effectiveJoined = joinedMemberCount ?? plan.groupSize ?? 1;
   const effectivePlanned = plannedGroupSize ?? plan.groupSize;
 
@@ -395,11 +396,18 @@ export function TravelPlanOverviewBar({
                   }}
                 >
                   <span className="block text-[11px]" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
-                    Booked
+                    Active booked cost (recorded currency)
                   </span>
-                  <p className="mt-0.5 truncate font-bold tabular-nums" style={{ ...NUMERIC_STYLE, color: 'var(--token-semantic-colors-text-primary)' }}>
-                    {formatCurrency(bookedTotal, displayCurrency)}
-                  </p>
+                  {bookingCosts.active.length > 0 ? bookingCosts.active.map(({currency, amount}) => (
+                    <p key={currency} className="mt-0.5 font-bold tabular-nums" style={{ ...NUMERIC_STYLE, color: 'var(--token-semantic-colors-text-primary)' }}>
+                      {currency} {formatCurrency(amount, currency)}
+                    </p>
+                  )) : <p className="mt-0.5 font-bold">No active recorded costs</p>}
+                  {bookingCosts.cancelled.length > 0 ? (
+                    <p className="mt-1 text-[11px]" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                      Cancelled records: {bookingCosts.cancelled.map(({currency, amount}) => `${currency} ${formatCurrency(amount, currency)}`).join(' · ')}. Not a refund.
+                    </p>
+                  ) : null}
                 </div>
                 <div
                   className="border p-2"

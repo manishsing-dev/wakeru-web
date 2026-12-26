@@ -6,9 +6,11 @@ import {
   useAddItineraryDay,
   useDeleteItineraryDay,
   useGenerateItinerary,
+  useMoveItineraryActivity,
   useUpdateItineraryDay,
 } from '@/hooks/useTravelPlan';
 import { formatCurrency } from '@/lib/formatters';
+import { itineraryMoveIntent } from './itineraryMoveIntent';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type {
@@ -22,6 +24,7 @@ import type { IStop } from '@/types/trip.types';
 import { formatPlannerStopOptions, getStopDisplayLabel, isPlaceholderStop } from './tripDestinationUtils';
 import {
   buildChronologicalTimelineEntries,
+  linkedActivityIsCancelled,
   initialTripDate,
   timelineLabel,
   type ChronologicalTimelineEntry,
@@ -49,6 +52,7 @@ interface TripItineraryTimelineProps {
   tripEndDate?: string;
   stops: IStop[];
   days: IItineraryDay[];
+  planVersion?: number;
   flights?: IFlightDetail[];
   accommodations?: IAccommodationDetail[];
   transportDetails: ITransportDetail[];
@@ -222,8 +226,10 @@ export function TripItineraryTimeline({
   tripEndDate,
   stops,
   days,
+  planVersion,
   flights = [],
   accommodations = [],
+  transportDetails,
   baseCurrency,
   canEdit = true,
   selectedDateKey: controlledDateKey,
@@ -238,6 +244,9 @@ export function TripItineraryTimeline({
   const updateDayMutation = useUpdateItineraryDay(tripId);
   const deleteDayMutation = useDeleteItineraryDay(tripId);
   const generateMutation = useGenerateItinerary(tripId);
+  const moveActivityMutation = useMoveItineraryActivity(tripId);
+  const moveReceipts = useRef(new Map<string, string>());
+  const movingRef = useRef(false);
 
   const [modalMode, setModalMode] = useState<ModalMode | null>(null);
   const [dayMenuOpen, setDayMenuOpen] = useState(false);
@@ -246,6 +255,7 @@ export function TripItineraryTimeline({
     sourceEntry: TimelineEntry;
     activityIndex: number;
     activity: IItineraryActivity;
+    version?: number;
   } | null>(null);
   const [moveTargetDate, setMoveTargetDate] = useState('');
   const [linkedStayDetail, setLinkedStayDetail] = useState<IAccommodationDetail | null>(null);
@@ -282,8 +292,9 @@ export function TripItineraryTimeline({
         days,
         orderedStops,
         tripTitle,
+        bookings: { flights, accommodations, transports: transportDetails },
       }),
-    [tripStartDate, tripEndDate, days, orderedStops, tripTitle],
+    [tripStartDate, tripEndDate, days, orderedStops, tripTitle, flights, accommodations, transportDetails],
   );
 
   // Default to today during an active trip, else Day 1
@@ -307,7 +318,7 @@ export function TripItineraryTimeline({
   const activeEntry = entries[activeIndex] ?? entries[0];
   const nextEntry = activeIndex < entries.length - 1 ? entries[activeIndex + 1] : null;
 
-  const isSaving = addDayMutation.isPending || updateDayMutation.isPending;
+  const isSaving = addDayMutation.isPending || updateDayMutation.isPending || moveActivityMutation.isPending;
 
   const indexedActivities = useMemo<IndexedActivity[]>(() => {
     if (!activeEntry) return [];
@@ -442,44 +453,40 @@ export function TripItineraryTimeline({
   };
 
   const handleMoveActivity = async () => {
-    if (!moveModal || !moveTargetDate) return;
-    const { sourceEntry, activityIndex, activity } = moveModal;
-    const targetEntry = entries.find((e) => e.date === moveTargetDate);
-    if (!targetEntry || !sourceEntry.day?._id) return;
-
-    try {
-      // Remove from source day
-      const sourceRemaining = getEntryActivities(sourceEntry).filter((_, i) => i !== activityIndex);
-      await updateDayMutation.mutateAsync({
-        dayId: sourceEntry.day._id,
-        data: { activities: sortActivitiesChronologically(sourceRemaining) },
-      });
-
-      // Append to target day (or create day if empty)
-      if (targetEntry.day?._id) {
-        const nextActivities = sortActivitiesChronologically([
-          ...getEntryActivities(targetEntry),
-          activity,
-        ]);
-        await updateDayMutation.mutateAsync({
-          dayId: targetEntry.day._id,
-          data: { activities: nextActivities },
-        });
-      } else {
-        await addDayMutation.mutateAsync({
-          dayNumber: targetEntry.dayNumber,
-          date: targetEntry.date,
-          destination: targetEntry.destination || 'No destination yet',
-          ...(targetEntry.stop?._id ? { stopId: targetEntry.stop._id } : {}),
-          activities: [activity],
-        });
+    if (!moveModal || !moveTargetDate || movingRef.current) return;
+    const { sourceEntry, activity, version } = moveModal;
+    const targetEntry = entries.find(e => e.date === moveTargetDate);
+    const currentSource = entries.find(e => e.date === sourceEntry.date);
+    if (version !== planVersion) {
+      showToast.warning('Itinerary changed', 'Close this dialog and reopen the activity on the refreshed itinerary.');
+      return;
+    }
+    const intent = itineraryMoveIntent(currentSource?.day, activity, targetEntry?.day, version);
+    if (!intent) {
+      showToast.warning('Move unavailable', 'Choose a saved destination day for an unlinked, saved activity. Refresh before retrying.');
+      return;
+    }
+    const fingerprint = JSON.stringify([tripId, intent.dayId, intent.activityId, intent.targetDayId, intent.expectedVersion]);
+    if (!moveReceipts.current.has(fingerprint)) {
+      if (!globalThis.crypto?.randomUUID) {
+        showToast.warning('Secure move unavailable', 'Use HTTPS or localhost for a safe request.');
+        return;
       }
-
+      moveReceipts.current.set(fingerprint, globalThis.crypto.randomUUID());
+    }
+    movingRef.current = true;
+    try {
+      await moveActivityMutation.mutateAsync({
+        ...intent,
+        idempotencyKey: moveReceipts.current.get(fingerprint)!,
+      });
       setMoveModal(null);
-      setSelectedKey(targetEntry.key);
-      showToast.success('Activity moved', `Moved to ${timelineLabel(targetEntry)}.`);
-    } catch (error) {
-      showToast.fromError(error, 'Could not move activity');
+      if (targetEntry) setSelectedKey(targetEntry.key);
+      showToast.success('Activity moved', 'The server confirmed the move.');
+    } catch {
+      showToast.warning('Move not confirmed', 'Review the refreshed itinerary before retrying. No local activity was removed.');
+    } finally {
+      movingRef.current = false;
     }
   };
 
@@ -573,13 +580,7 @@ export function TripItineraryTimeline({
     const { item: activity, originalIndex } = indexed;
     const formattedTime = formatTime24OrDisplay(activity.time);
     const linkedStay = matchStayForActivity(activity);
-    const matchedFlight =
-      activity.linkedBookingType === 'flight' && activity.linkedBookingId
-        ? flights.find((f) => f._id === activity.linkedBookingId)
-        : undefined;
-    const isCancelledBooking =
-      String(activity.linkedBookingStatus || matchedFlight?.status || '').toLowerCase() ===
-      'cancelled';
+    const isCancelledBooking = linkedActivityIsCancelled(activity, { flights, accommodations, transports: transportDetails });
     const isNonStayLinkedBooking =
       !linkedStay &&
       Boolean(activity.linkedBookingType && activity.linkedBookingId) &&
@@ -721,7 +722,7 @@ export function TripItineraryTimeline({
                   color: 'var(--token-semantic-colors-text-primary)',
                 }}
               >
-                {formatCurrency(activity.cost, activity.currency || baseCurrency)}
+                {isCancelledBooking ? 'Recorded: ' : ''}{formatCurrency(activity.cost, activity.currency || baseCurrency)}
               </span>
             ) : null}
 
@@ -729,19 +730,21 @@ export function TripItineraryTimeline({
               <div className="flex items-center gap-1">
                 <button
                   type="button"
+                  disabled={isSaving || !entries.some(entry => itineraryMoveIntent(activeEntry.day, activity, entry.day, planVersion))}
                   onClick={() => {
                     setMoveTargetDate(
-                      entries.find((e) => e.date !== activeEntry.date)?.date || activeEntry.date,
+                      entries.find(entry => itineraryMoveIntent(activeEntry.day, activity, entry.day, planVersion))?.date || '',
                     );
                     setMoveModal({
                       sourceEntry: activeEntry,
                       activityIndex: originalIndex,
                       activity,
+                      version: planVersion,
                     });
                   }}
                   aria-label={`Move ${activity.activity} to another day`}
-                  title="Move to another day"
-                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border transition-colors hover:bg-surface-muted"
+                  title={activity.linkedBookingType || activity.linkedBookingId ? "Linked booking schedules must be managed from the booking" : "Move saved activity to a saved day"}
+                  className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-45"
                   style={{
                     borderColor: 'var(--token-semantic-colors-border-subtle)',
                     backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
@@ -810,7 +813,7 @@ export function TripItineraryTimeline({
           {entries.map((entry) => {
             const selected = activeEntry?.key === entry.key;
             const parts = formatDayPillParts(entry.date);
-            const actCount = getEntryActivities(entry).length;
+            const actCount = getEntryActivities(entry).filter(activity => !linkedActivityIsCancelled(activity, { flights, accommodations, transports: transportDetails })).length;
 
             return (
               <button
@@ -1293,19 +1296,19 @@ export function TripItineraryTimeline({
       {/* Move Activity to Another Day Modal */}
       <Modal
         isOpen={Boolean(moveModal)}
-        onClose={() => setMoveModal(null)}
+        onClose={() => { if (!movingRef.current) setMoveModal(null); }}
         title="Move activity to another day"
         description={moveModal ? `Choose a new date for "${moveModal.activity.activity}".` : undefined}
         footer={
           <div className="flex justify-end gap-2">
-            <Button variant="outline" size="sm" onClick={() => setMoveModal(null)}>
+            <Button variant="outline" size="sm" disabled={isSaving} onClick={() => setMoveModal(null)}>
               Cancel
             </Button>
             <Button
               variant="primary"
               size="sm"
               isLoading={isSaving}
-              disabled={!moveTargetDate || moveTargetDate === moveModal?.sourceEntry.date}
+              disabled={isSaving || !moveModal || moveModal.version !== planVersion || !itineraryMoveIntent(moveModal.sourceEntry.day, moveModal.activity, entries.find(entry => entry.date === moveTargetDate)?.day, moveModal.version)}
               onClick={() => void handleMoveActivity()}
             >
               Move Activity
@@ -1314,6 +1317,9 @@ export function TripItineraryTimeline({
         }
       >
         <div className="space-y-2">
+          <p className="text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+            Only saved days are available. Save a destination day first if needed; linked bookings must be rescheduled from their booking.
+          </p>
           {entries.map((entry) => {
             const isCurrent = entry.date === moveModal?.sourceEntry.date;
             const isChosen = moveTargetDate === entry.date;
@@ -1322,7 +1328,7 @@ export function TripItineraryTimeline({
               <button
                 key={entry.key}
                 type="button"
-                disabled={isCurrent}
+                disabled={isSaving || !moveModal || moveModal.version !== planVersion || !itineraryMoveIntent(moveModal.sourceEntry.day, moveModal.activity, entry.day, moveModal.version)}
                 onClick={() => setMoveTargetDate(entry.date)}
                 className="flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-colors disabled:opacity-45 cursor-pointer"
                 style={{
@@ -1341,6 +1347,8 @@ export function TripItineraryTimeline({
                 </span>
                 {isCurrent ? (
                   <Badge variant="neutral" size="sm" label="Current" />
+                ) : !(entry.day?.id ?? entry.day?._id) ? (
+                  <Badge variant="neutral" size="sm" label="Save day first" />
                 ) : null}
               </button>
             );

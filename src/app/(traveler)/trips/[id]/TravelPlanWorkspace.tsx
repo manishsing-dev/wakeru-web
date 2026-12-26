@@ -14,6 +14,7 @@ import { TripItineraryTimeline } from './TripItineraryTimeline';
 import { TravelPlanOverviewBar } from './TravelPlanOverviewBar';
 import { TravelPlanLogisticsSections } from './TravelPlanLogisticsSections';
 import { partitionTravelPlanContacts } from './travelPlanContactUtils';
+import { isCancelledBooking } from '@/lib/bookingCostSummary';
 import { initialTripDate, selectPlannerBookingHighlight } from './travelPlanTimelineUtils';
 import {
   TravelPlanChecklistPanel,
@@ -117,9 +118,9 @@ export function TravelPlanWorkspace({
   );
   const unownedTasks = openTasks.filter((i) => !i.assignedTo && !i.assignedToName);
   const missingCategories: string[] = [];
-  if (flights.length === 0) missingCategories.push('flight');
-  if (accommodations.length === 0) missingCategories.push('stay');
-  if (transports.length === 0) missingCategories.push('transit');
+  if (!flights.some(item => !isCancelledBooking(item.status))) missingCategories.push('flight');
+  if (!accommodations.some(item => !isCancelledBooking(item.status))) missingCategories.push('stay');
+  if (!transports.some(item => !isCancelledBooking(item.status))) missingCategories.push('transit');
 
   // Show Upcoming Booking ONLY if not already shown inside the selected timeline day (never duplicate Hotel check-in)
   const effectiveSelectedIso = (
@@ -285,6 +286,7 @@ export function TravelPlanWorkspace({
               tripEndDate={tripEndDate}
               stops={stops}
               days={itineraryDays}
+              planVersion={plan.version}
               flights={flights}
               accommodations={accommodations}
               transportDetails={transports}

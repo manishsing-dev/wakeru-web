@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { settlementDisplayStatus } from '@/lib/settlementDisplayStatus';
+import { hasCompleteOverviewExpensePages } from './tripOverviewSnapshot';
 import { useRouter } from 'next/navigation';
 import { TripChat } from './TripChat';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -133,6 +134,8 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   const {
     data: expensesData,
     isLoading: expensesLoading,
+    isFetching: expensesFetching,
+    isPlaceholderData: expensesPlaceholder,
     isError: expensesError,
     error: expensesErrObj,
     refetch: refetchExpenses,
@@ -695,6 +698,8 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             settlementStatus={settlementStatus}
             expenses={expenses}
             expensesLoading={expensesLoading}
+            expensesFetching={expensesFetching}
+            expensesComplete={!expensesLoading && !expensesError && !expensesPlaceholder && hasCompleteOverviewExpensePages(expensesData?.pages)}
             expensesError={expensesError}
             onRetryExpenses={() => void refetchExpenses()}
             members={members}

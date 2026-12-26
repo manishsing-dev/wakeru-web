@@ -31,6 +31,8 @@ interface TripOverviewDashboardProps {
   settlementStatus?: 'ready' | 'loading' | 'unavailable' | 'stale';
   expenses: IExpense[];
   expensesLoading?: boolean;
+  expensesFetching?: boolean;
+  expensesComplete?: boolean;
   expensesError?: boolean;
   onRetryExpenses?: () => void;
   members: ITripMember[];
@@ -80,6 +82,8 @@ export function TripOverviewDashboard({
   settlementStatus = 'unavailable',
   expenses,
   expensesLoading = false,
+  expensesFetching = false,
+  expensesComplete = false,
   expensesError = false,
   onRetryExpenses,
   members,
@@ -96,6 +100,7 @@ export function TripOverviewDashboard({
   const {
     data: analyticsData,
     isLoading: analyticsLoading,
+    isFetching: analyticsFetching,
     isError: analyticsError,
     refetch: refetchAnalytics,
   } = useTripAnalytics(tripId);
@@ -110,6 +115,7 @@ export function TripOverviewDashboard({
         tripTotalSpentBase: trip.totalSpentBase,
         tripStartDate: trip.startDate,
         expenses,
+        expensesComplete,
         analyticsData,
         dateRange,
         recentCutoffMs: recentCutoff,
@@ -122,6 +128,7 @@ export function TripOverviewDashboard({
       trip.totalSpentBase,
       trip.startDate,
       expenses,
+      expensesComplete,
       analyticsData,
       dateRange,
       recentCutoff,
@@ -135,6 +142,8 @@ export function TripOverviewDashboard({
   const {
     totalSpent,
     visibleExpenses,
+    visibleSpent,
+    ledgerTotalDiffers,
     categoryTotals,
     topCategory,
     topCategoryPercent,
@@ -208,6 +217,27 @@ export function TripOverviewDashboard({
         />
       </div>
 
+      {expensesFetching || analyticsFetching ? (
+        <div role="status" className="px-5 py-2 text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+          Refreshing expenses and analytics — figures may reflect the last loaded snapshot.
+        </div>
+      ) : null}
+      {!expensesComplete && !expensesLoading && !expensesError ? (
+        <div role="status" className="px-5 py-2 text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+          Not all expense rows are verified as loaded. Activity and date-filtered amounts may be incomplete.
+        </div>
+      ) : null}
+      {ledgerTotalDiffers && dateRange === 'all' ? (
+        <div role="status" className="px-5 py-2 text-xs" style={{ color: 'var(--token-semantic-colors-feedback-warning-text)' }}>
+          Recorded expenses: {formatCurrency(visibleSpent, baseCurrency)}. Trip spent reported by the server: {formatCurrency(totalSpent, baseCurrency)}.
+          These totals differ; refresh or review the ledger before relying on the summary. No payment or adjustment is implied.
+        </div>
+      ) : null}
+      {dateRange === 'recent' ? (
+        <p className="px-5 py-2 text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+          {expensesComplete ? 'Last 3 days spent' : 'Loaded expenses in last 3 days'}: {formatCurrency(visibleSpent, baseCurrency)}. Trip budget remains all-time.
+        </p>
+      ) : null}
       {analyticsError || expensesError ? (
         <div
           className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-2.5 text-xs sm:px-7"
@@ -300,7 +330,7 @@ export function TripOverviewDashboard({
                   </div>
                   <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
                     <span style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                      Spent <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>{formatCurrency(totalSpent, baseCurrency)}</strong>
+                      Trip spent <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>{formatCurrency(totalSpent, baseCurrency)}</strong>
                     </span>
                     <span style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
                       {totalBudget > totalSpent ? 'Remaining' : totalBudget > 0 ? 'Over by' : 'Budget'}

@@ -253,6 +253,25 @@ export function useUpdateItineraryDay(tripId: string) {
   });
 }
 
+export function useMoveItineraryActivity(tripId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({dayId, activityId, targetDayId, expectedVersion, idempotencyKey}: {
+      dayId: string; activityId: string; targetDayId: string; expectedVersion: number; idempotencyKey: string;
+    }) => {
+      const response = await tripsApi.moveItineraryActivity(tripId, dayId, activityId, targetDayId, expectedVersion, idempotencyKey);
+      if (response.data?.saved !== true || !Number.isSafeInteger(response.data.version)) {
+        throw new Error('The server did not confirm the move. Review the refreshed itinerary before retrying.');
+      }
+      return response;
+    },
+    // Refresh even after conflict or ambiguous network failure; never remove locally on failure.
+    onSettled: async () => {
+      await queryClient.invalidateQueries({queryKey: planKey(tripId)});
+    },
+  });
+}
+
 export function useDeleteItineraryDay(tripId: string) {
   const queryClient = useQueryClient();
   return useMutation({

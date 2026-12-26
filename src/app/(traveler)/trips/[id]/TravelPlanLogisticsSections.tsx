@@ -17,7 +17,7 @@ import {
   useUpdateTransport,
 } from '@/hooks/useTravelPlan';
 import { formatCurrency, formatShortDate } from '@/lib/formatters';
-import { bookingCostSummary } from '@/lib/bookingCostSummary';
+import { bookingCostsByStatus, isCancelledBooking } from '@/lib/bookingCostSummary';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type {
@@ -249,7 +249,7 @@ export function TravelPlanLogisticsSections({
   const totalBookings = flights.length + stays.length + transports.length;
 
   const logisticsCosts = useMemo(
-    () => bookingCostSummary([...flights, ...stays, ...transports], baseCurrency),
+    () => bookingCostsByStatus([...flights, ...stays, ...transports], baseCurrency),
     [flights, stays, transports, baseCurrency],
   );
 
@@ -290,6 +290,10 @@ export function TravelPlanLogisticsSections({
       return;
     }
 
+    if (isCancelledBooking(opts.bookingStatus)) {
+      showToast.info('Cancelled booking', 'Cancelled bookings remain in history and are not added as active itinerary items.');
+      return;
+    }
     const isoDate = (opts.date || '').slice(0, 10);
     if (!isoDate) {
       showToast.warning('Date required', 'Add a check-in or travel date first.');
@@ -668,9 +672,14 @@ export function TravelPlanLogisticsSections({
               >
                 Bookings &amp; Tickets
               </h2>
-              {logisticsCosts.map(({ currency, amount }) => (
+              {logisticsCosts.active.map(({ currency, amount }) => (
                 <Badge key={currency} variant="neutral" size="sm">
-                  {currency} {formatCurrency(amount, currency)}
+                  Active: {currency} {formatCurrency(amount, currency)}
+                </Badge>
+              ))}
+              {logisticsCosts.cancelled.map(({ currency, amount }) => (
+                <Badge key={`cancelled-${currency}`} variant="warning" size="sm">
+                  Cancelled record: {currency} {formatCurrency(amount, currency)}
                 </Badge>
               ))}
             </div>
@@ -680,8 +689,13 @@ export function TravelPlanLogisticsSections({
             >
               {totalBookings === 0
                 ? 'Keep boarding passes, stays & travel tickets in one place'
-                : `${totalBookings} ${totalBookings === 1 ? 'ticket' : 'tickets'} saved · recorded prices by currency`}
+                : `${logisticsCosts.activeCount} active · ${logisticsCosts.cancelledCount} cancelled · recorded prices by currency`}
             </p>
+            {logisticsCosts.cancelledCount > 0 ? (
+              <p className="text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                Cancellation does not confirm a refund or change actual spend.
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -961,6 +975,7 @@ export function TravelPlanLogisticsSections({
                       location: stay.address || stay.hotelName,
                       bookingType: 'stay',
                       bookingId: stay._id,
+                      bookingStatus: stay.status,
                     })
                   }
                   onLinkExpense={() =>
@@ -1029,6 +1044,7 @@ export function TravelPlanLogisticsSections({
                       location: item.to,
                       bookingType: 'transport',
                       bookingId: item._id,
+                      bookingStatus: item.status,
                     })
                   }
                   onLinkExpense={() =>

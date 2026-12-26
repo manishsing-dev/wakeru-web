@@ -60,9 +60,12 @@ function loadTsModule<T>(relPathFromRoot: string): T {
   return mod.exports as unknown as T;
 }
 
-const { computeTripOverviewSnapshot } = loadTsModule<{
+const { computeTripOverviewSnapshot, hasCompleteOverviewExpensePages } = loadTsModule<{
+  hasCompleteOverviewExpensePages: (pages: unknown) => boolean;
   computeTripOverviewSnapshot: (params: Record<string, unknown>) => {
     totalSpent: number;
+    visibleSpent: number;
+    ledgerTotalDiffers: boolean;
     visibleExpenses: Array<{ _id: string; amountBase?: number }>;
     categoryTotals: Array<{ category: string; amount: number }>;
     topCategory?: { category: string; amount: number };
@@ -334,4 +337,31 @@ test('WAK-05 report preserves spending without presenting a placeholder as a des
   const real = { ...trip, stops: [{ ...trip.stops[0], city: 'Panaji' }] };
   assert.ok(buildTripTextReport(real, GOA_EXPENSES).includes('Panaji —'));
   assert.ok(buildTripHtmlReport(real, GOA_EXPENSES).includes('Panaji'));
+});
+
+test('WAK-14 complete ledger charts never prefer stale analytics and mismatched server totals remain explicit', () => {
+  const expenses = [
+    {_id:'older',date:'2026-12-19',amountBase:250,category:'food'},
+    {_id:'new',date:'2026-12-24',amountBase:175.5,category:'food'},
+  ];
+  assert.equal(hasCompleteOverviewExpensePages([{expenses,pagination:{page:1,total:2,hasMore:false}}]),true);
+  assert.equal(hasCompleteOverviewExpensePages([{expenses:expenses.slice(0,1),pagination:{page:1,total:2,hasMore:true}}]),false);
+  assert.equal(hasCompleteOverviewExpensePages([{expenses,pagination:{page:1,hasMore:false}}]),false);
+  assert.equal(hasCompleteOverviewExpensePages([{expenses:[expenses[0],expenses[0]],pagination:{page:1,total:2}}]),false);
+  const params = {
+    tripTotalSpentBase:250,tripStartDate:'2026-12-19',expenses,
+    expensesComplete:true,analyticsData:{overall:{totalSpent:250},byCategory:[{category:'food',totalAmount:250}],dailyTrend:[{date:'2026-12-19',totalAmount:250}]},
+    dateRange:'all',recentCutoffMs:null,expensesLoading:false,analyticsLoading:false,expensesError:false,analyticsError:false,
+  };
+  const snapshot = computeTripOverviewSnapshot(params);
+  assert.equal(snapshot.totalSpent,250);
+  assert.equal(snapshot.visibleSpent,425.5);
+  assert.equal(snapshot.ledgerTotalDiffers,true);
+  assert.equal(snapshot.categoryTotals[0].amount,425.5);
+  assert.equal(snapshot.dailyTrend.reduce((sum,item)=>sum+item.value,0),425.5);
+  const recent = computeTripOverviewSnapshot({...params,dateRange:'recent',recentCutoffMs:Date.parse('2026-12-23')});
+  assert.equal(recent.visibleSpent,175.5);
+  assert.equal(recent.categoryTotals[0].amount,175.5);
+  const refreshed = computeTripOverviewSnapshot({...params,tripTotalSpentBase:425.5});
+  assert.equal(refreshed.ledgerTotalDiffers,false);
 });

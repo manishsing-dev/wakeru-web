@@ -12,3 +12,18 @@ export function bookingCostSummary(prices: Price[], baseCurrency: string) {
   }
   return Array.from(totals, ([currency, minor]) => ({currency, amount: toMajorUnits(minor, currency)}));
 }
+
+export function isCancelledBooking(status: unknown): boolean {
+  return String(status ?? '').toLowerCase() === 'cancelled';
+}
+/** Cancellation changes planning intent, not the cash ledger or refund status. */
+export function bookingCostsByStatus(prices: Price[], baseCurrency: string) {
+  const cancelled = prices.filter(item => isCancelledBooking(item.status));
+  const active = prices.filter(item => !isCancelledBooking(item.status));
+  return {
+    activeCount: active.length,
+    cancelledCount: cancelled.length,
+    active: bookingCostSummary(active, baseCurrency),
+    cancelled: bookingCostSummary(cancelled, baseCurrency),
+  };
+}

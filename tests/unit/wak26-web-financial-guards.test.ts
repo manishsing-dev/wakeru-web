@@ -106,3 +106,65 @@ test('WAK-EXP-CLAIM-001 and WAK-TRIP-STOP-LIMIT-UX-001 wire notices to forms wit
   assert.match(stop,/quotaReached \? \(/);
   assert.match(stop,/Review plans/);
 });
+
+test('WAK-PLAN-BOOK-002 cancellation separates recorded cost and activity readiness without changing history', async () => {
+  const { bookingCostsByStatus } = await import('../../src/lib/bookingCostSummary.ts');
+  const { linkedActivityIsCancelled, buildChronologicalTimelineEntries } =
+    await import('../../src/app/(traveler)/trips/[id]/travelPlanTimelineUtils.ts');
+  const prices = [{cost:50000,currency:'IDR',status:'confirmed'},{cost:500,currency:'INR',status:'cancelled'}];
+  assert.deepEqual(bookingCostsByStatus(prices,'INR'), {
+    activeCount:1,cancelledCount:1,
+    active:[{currency:'IDR',amount:50000}],
+    cancelled:[{currency:'INR',amount:500}]
+  });
+  assert.equal(prices[1].cost,500);
+  const activity = {activity:'Flight',time:'10:00',linkedBookingType:'flight',linkedBookingId:'flight-a',linkedBookingStatus:'confirmed'} as const;
+  const bookings = {flights:[{_id:'flight-a',status:'cancelled'}]} as Parameters<typeof linkedActivityIsCancelled>[1];
+  assert.equal(linkedActivityIsCancelled(activity,bookings),true);
+  assert.equal(linkedActivityIsCancelled({...activity, linkedBookingStatus:'cancelled'}, {flights:[{_id:'flight-a',status:'confirmed'}]} as Parameters<typeof linkedActivityIsCancelled>[1]),false);
+  const day = {date:'2026-12-26',destination:'Panaji',activities:[activity],dayNumber:1};
+  const days = [day] as Parameters<typeof buildChronologicalTimelineEntries>[0]['days'];
+  const result = buildChronologicalTimelineEntries({tripStartDate:'2026-12-26',tripEndDate:'2026-12-26',days,orderedStops:[],bookings});
+  assert.equal(result.tripDaysPlanned,0);
+  assert.equal(result.entries[0].day?.activities?.length,1);
+  const withActive = [{...day,activities:[activity,{activity:'Lunch',time:'13:00'}]}] as Parameters<typeof buildChronologicalTimelineEntries>[0]['days'];
+  assert.equal(buildChronologicalTimelineEntries({tripStartDate:'2026-12-26',tripEndDate:'2026-12-26',days:withActive,orderedStops:[],bookings}).tripDaysPlanned,1);
+});
+
+test('WAK-PLAN-MOVE-001 only saved, unlinked activities on distinct saved days produce versioned intent', async () => {
+  const { itineraryMoveIntent } = await import('../../src/app/(traveler)/trips/[id]/itineraryMoveIntent.ts');
+  const activity = {id:'activity-a',activity:'Lunch',time:'13:00'};
+  const source = {id:'source',activities:[activity]};
+  const target = {_id:'target'};
+  assert.deepEqual(itineraryMoveIntent(source,activity,target,3),{
+    dayId:'source',activityId:'activity-a',targetDayId:'target',expectedVersion:3,
+  });
+  assert.equal(itineraryMoveIntent(source,activity,source,3),null);
+  assert.equal(itineraryMoveIntent(source,activity,{},3),null);
+  assert.equal(itineraryMoveIntent(source,activity,target,undefined),null);
+  assert.equal(itineraryMoveIntent(source,activity,target,0),null);
+  assert.equal(itineraryMoveIntent(source,{...activity,linkedBookingId:'flight-a'},target,3),null);
+  assert.equal(itineraryMoveIntent({...source,activities:[]},activity,target,3),null);
+  assert.equal(source.activities.length,1);
+});
+test('WAK-PLAN-MOVE-001 client posts one atomic request with idempotency; never removes source first', async () => {
+  const {readFileSync} = await import('node:fs');
+  const root = new URL('../../',import.meta.url);
+  const api = readFileSync(new URL('src/api/trips.ts',root),'utf8');
+  const method = api.slice(api.indexOf('  moveItineraryActivity:'),api.indexOf('  deleteItineraryDay:'));
+  assert.match(method,/apiClient\.post\(/);
+  assert.match(method,/activities\/\$\{encodeURIComponent\(activityId\)\}\/move/);
+  assert.match(method,/\{targetDayId, expectedVersion\}/);
+  assert.match(method,/\{idempotencyKey\}/);
+  const ui = readFileSync(new URL('src/app/(traveler)/trips/[id]/TripItineraryTimeline.tsx',root),'utf8');
+  const handler = ui.slice(ui.indexOf('  const handleMoveActivity ='),ui.indexOf('  const activeStop ='));
+  assert.match(handler,/moveActivityMutation\.mutateAsync\(/);
+  assert.match(handler,/moveReceipts\.current\.has\(fingerprint\)/);
+  assert.match(handler,/version !== planVersion/);
+  assert.doesNotMatch(handler,/updateDayMutation|addDayMutation|deleteDayMutation|sourceRemaining/);
+  assert.match(handler,/Move not confirmed/);
+  const hooks = readFileSync(new URL('src/hooks/useTravelPlan.ts',root),'utf8');
+  const hook = hooks.slice(hooks.indexOf('export function useMoveItineraryActivity'),hooks.indexOf('export function useDeleteItineraryDay'));
+  assert.match(hook,/onSettled: async/);
+  assert.match(hook,/invalidateQueries/);
+});

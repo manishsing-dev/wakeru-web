@@ -1,4 +1,5 @@
 import { formatShortDate } from '@/lib/formatters';
+import type { PaginatedResponse } from '@/api/client';
 import type { IExpense } from '@/types/expense.types';
 
 export type OverviewDateRange = 'all' | 'recent';
@@ -45,6 +46,7 @@ export interface OverviewReportSnapshot {
   totalSpent: number;
   visibleExpenses: IExpense[];
   visibleSpent: number;
+  ledgerTotalDiffers: boolean;
   categoryTotals: CategoryTotal[];
   topCategory: CategoryTotal | undefined;
   topCategoryPercent: number;
@@ -91,10 +93,28 @@ export function unwrapTripAnalytics(raw: unknown): TripAnalyticsSnapshot {
  * Daily spend, Categories donut, and Activity timeline so initial direct load
  * never displays ₹51,800 spent alongside false "No expenses" breakdowns.
  */
+/** Require positive evidence that every unfiltered expense row is loaded. */
+export function hasCompleteOverviewExpensePages(pages: Array<PaginatedResponse<IExpense> | undefined> | undefined): boolean {
+  if (!pages?.length) return false;
+  const last = pages[pages.length - 1]?.pagination;
+  const expected = last?.total ?? last?.totalCount;
+  if (typeof expected !== 'number' || !Number.isInteger(expected) || expected < 0 || last?.hasMore === true) return false;
+  const rows: IExpense[] = [];
+  for (const [index, page] of pages.entries()) {
+    const items = page?.expenses ?? page?.items;
+    if (!page?.pagination || page.pagination.page !== index + 1 || !Array.isArray(items)) return false;
+    if ((page.pagination.total ?? page.pagination.totalCount) !== expected) return false;
+    rows.push(...items);
+  }
+  const ids = rows.map(row => row._id || row.id);
+  return rows.length === expected && ids.every(Boolean) && new Set(ids).size === ids.length;
+}
+
 export function computeTripOverviewSnapshot(params: {
   tripTotalSpentBase?: number;
   tripStartDate: string;
   expenses: IExpense[];
+  expensesComplete?: boolean;
   analyticsData: unknown;
   dateRange: OverviewDateRange;
   recentCutoffMs: number | null;
@@ -110,8 +130,11 @@ export function computeTripOverviewSnapshot(params: {
     (sum, expense) => sum + expenseAmountInBase(expense),
     0,
   );
-  const totalSpent =
-    params.tripTotalSpentBase ?? analytics.overall?.totalSpent ?? expensesSum;
+  const useCompleteLedger = params.expensesComplete === true && !params.expensesError;
+  // The server's total may use adjustment/effective-spend semantics. Don't replace
+  // it with gross row sums; make a disagreement visible rather than assuming why.
+  const totalSpent = params.tripTotalSpentBase ?? analytics.overall?.totalSpent ?? expensesSum;
+  const ledgerTotalDiffers = useCompleteLedger && Math.abs(expensesSum - totalSpent) > 0.000001;
 
   const recentExpenses =
     recentCutoffMs === null
@@ -132,7 +155,7 @@ export function computeTripOverviewSnapshot(params: {
           (sum, expense) => sum + expenseAmountInBase(expense),
           0,
         )
-      : totalSpent;
+      : useCompleteLedger ? expensesSum : totalSpent;
 
   const apiCategories = (analytics.byCategory ?? [])
     .map((item) => ({
@@ -144,7 +167,7 @@ export function computeTripOverviewSnapshot(params: {
     .sort((a, b) => b.amount - a.amount);
 
   const allCategoryTotals: CategoryTotal[] = (() => {
-    if (apiCategories.length > 0) {
+    if (!useCompleteLedger && apiCategories.length > 0) {
       return apiCategories;
     }
     const totals = new Map<string, number>();
@@ -185,7 +208,7 @@ export function computeTripOverviewSnapshot(params: {
   const topCategoryReferenceSpend =
     dateRange === 'recent'
       ? visibleSpent || categoryTotalAmount
-      : totalSpent || categoryTotalAmount;
+      : (useCompleteLedger ? expensesSum : totalSpent) || categoryTotalAmount;
   const topCategoryPercent =
     topCategoryReferenceSpend > 0 && topCategory
       ? Math.round((topCategory.amount / topCategoryReferenceSpend) * 100)
@@ -212,7 +235,7 @@ export function computeTripOverviewSnapshot(params: {
           item.totalAmount ?? item.totalBase ?? item.total ?? item.amount ?? 0,
       }))
       .filter((item) => item.value > 0);
-    if (dateRange === 'all' && apiDays.length > 0) {
+    if (dateRange === 'all' && !useCompleteLedger && apiDays.length > 0) {
       return apiDays;
     }
 
@@ -257,6 +280,7 @@ export function computeTripOverviewSnapshot(params: {
     totalSpent,
     visibleExpenses,
     visibleSpent,
+    ledgerTotalDiffers,
     categoryTotals,
     topCategory,
     topCategoryPercent,
