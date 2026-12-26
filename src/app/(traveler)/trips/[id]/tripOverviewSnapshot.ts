@@ -4,34 +4,6 @@ import type { IExpense } from '@/types/expense.types';
 
 export type OverviewDateRange = 'all' | 'recent';
 
-export interface AnalyticsCategoryItem {
-  _id?: string;
-  category?: string;
-  totalAmount?: number;
-  totalBase?: number;
-  total?: number;
-  amount?: number;
-}
-
-export interface AnalyticsDayItem {
-  _id?: string;
-  date?: string;
-  label?: string;
-  totalAmount?: number;
-  totalBase?: number;
-  total?: number;
-  amount?: number;
-}
-
-export interface TripAnalyticsSnapshot {
-  overall?: {
-    totalSpent?: number;
-    expenseCount?: number;
-  };
-  byCategory?: AnalyticsCategoryItem[];
-  dailyTrend?: AnalyticsDayItem[];
-}
-
 export interface CategoryTotal {
   category: string;
   amount: number;
@@ -43,9 +15,11 @@ export interface DailySpendPoint {
 }
 
 export interface OverviewReportSnapshot {
-  totalSpent: number;
+  totalSpent: number | null;
   visibleExpenses: IExpense[];
-  visibleSpent: number;
+  visibleSpent: number | null;
+  coverage: 'ready' | 'loading' | 'incomplete' | 'unavailable';
+  activityVerified: boolean;
   ledgerTotalDiffers: boolean;
   categoryTotals: CategoryTotal[];
   topCategory: CategoryTotal | undefined;
@@ -57,8 +31,25 @@ export interface OverviewReportSnapshot {
   hasConfirmedEmptyData: boolean;
 }
 
-export function expenseAmountInBase(expense: IExpense): number {
-  return expense.amountBase ?? expense.convertedAmountBase ?? expense.amount ?? 0;
+export function validOverviewCurrency(value: unknown): string | null {
+  return typeof value === 'string' && /^[A-Z]{3}$/.test(value) ? value : null;
+}
+
+function finiteAmount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Only persisted, explicitly denominated base amounts or known same-source money. */
+export function expenseAmountInBase(expense: IExpense, tripBaseCurrency: string | null): number | null {
+  if (!tripBaseCurrency) return null;
+  if (validOverviewCurrency(expense.baseCurrency) === tripBaseCurrency) {
+    const amount = finiteAmount(expense.amountBase) ?? finiteAmount(expense.convertedAmountBase);
+    if (amount !== null) return amount;
+  }
+  const source = validOverviewCurrency(expense.localCurrency ?? expense.currency);
+  return source === tripBaseCurrency
+    ? finiteAmount(expense.amountLocal) ?? finiteAmount(expense.amount)
+    : null;
 }
 
 function dateOnly(value: string): string {
@@ -75,30 +66,15 @@ export function getTripLengthDays(startDate: string, endDate: string): number {
   );
 }
 
-export function unwrapTripAnalytics(raw: unknown): TripAnalyticsSnapshot {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const obj = raw as Record<string, unknown>;
-  if (
-    obj.analytics &&
-    typeof obj.analytics === 'object' &&
-    !Array.isArray(obj.analytics)
-  ) {
-    return obj.analytics as TripAnalyticsSnapshot;
-  }
-  return obj as unknown as TripAnalyticsSnapshot;
-}
-
-/**
- * Computes one synchronized report snapshot across Budget, Top category,
- * Daily spend, Categories donut, and Activity timeline so initial direct load
- * never displays ₹51,800 spent alongside false "No expenses" breakdowns.
- */
 /** Require positive evidence that every unfiltered expense row is loaded. */
-export function hasCompleteOverviewExpensePages(pages: Array<PaginatedResponse<IExpense> | undefined> | undefined): boolean {
+export function hasCompleteOverviewExpensePages(pages: Array<PaginatedResponse<IExpense> | undefined> | undefined, expectedTripId?: string): boolean {
   if (!pages?.length) return false;
   const last = pages[pages.length - 1]?.pagination;
   const expected = last?.total ?? last?.totalCount;
   if (typeof expected !== 'number' || !Number.isInteger(expected) || expected < 0 || last?.hasMore === true) return false;
+  const terminalPages = last?.totalPages ?? last?.pages;
+  if (terminalPages !== undefined && terminalPages !== pages.length &&
+    !(expected === 0 && pages.length === 1 && terminalPages === 0)) return false;
   const rows: IExpense[] = [];
   for (const [index, page] of pages.entries()) {
     const items = page?.expenses ?? page?.items;
@@ -107,187 +83,97 @@ export function hasCompleteOverviewExpensePages(pages: Array<PaginatedResponse<I
     rows.push(...items);
   }
   const ids = rows.map(row => row._id || row.id);
-  return rows.length === expected && ids.every(Boolean) && new Set(ids).size === ids.length;
+  return rows.length === expected && ids.every(Boolean) && new Set(ids).size === ids.length &&
+    (!expectedTripId || rows.every(row => row.tripId === expectedTripId));
 }
 
+/**
+ * One current, count-verified snapshot of expenses visible to the authorized user.
+ * Public analytics omit private rows and historically lack denomination metadata;
+ * they cannot stand in for this ledger, even while pages are loading.
+ * The separately reported trip budget total may follow other spend semantics.
+ */
 export function computeTripOverviewSnapshot(params: {
+  tripId?: string;
   tripTotalSpentBase?: number;
+  tripBaseCurrency?: string;
   tripStartDate: string;
   expenses: IExpense[];
   expensesComplete?: boolean;
-  analyticsData: unknown;
+  expensesFetching?: boolean;
   dateRange: OverviewDateRange;
   recentCutoffMs: number | null;
   expensesLoading: boolean;
-  analyticsLoading: boolean;
   expensesError: boolean;
-  analyticsError: boolean;
 }): OverviewReportSnapshot {
-  const analytics = unwrapTripAnalytics(params.analyticsData);
+  const baseCurrency = validOverviewCurrency(params.tripBaseCurrency);
+  const totalSpent = baseCurrency ? finiteAmount(params.tripTotalSpentBase) : null;
   const { expenses, dateRange, recentCutoffMs } = params;
-
-  const expensesSum = expenses.reduce(
-    (sum, expense) => sum + expenseAmountInBase(expense),
-    0,
-  );
-  const useCompleteLedger = params.expensesComplete === true && !params.expensesError;
-  // The server's total may use adjustment/effective-spend semantics. Don't replace
-  // it with gross row sums; make a disagreement visible rather than assuming why.
-  const totalSpent = params.tripTotalSpentBase ?? analytics.overall?.totalSpent ?? expensesSum;
-  const ledgerTotalDiffers = useCompleteLedger && Math.abs(expensesSum - totalSpent) > 0.000001;
-
-  const recentExpenses =
-    recentCutoffMs === null
-      ? []
-      : expenses.filter((expense) => {
-          if (!expense.date) return false;
-          const expenseDate = new Date(expense.date);
-          return (
-            !Number.isNaN(expenseDate.getTime()) &&
-            expenseDate.getTime() >= recentCutoffMs
-          );
-        });
-
-  const visibleExpenses = dateRange === 'recent' ? recentExpenses : expenses;
-  const visibleSpent =
-    dateRange === 'recent'
-      ? visibleExpenses.reduce(
-          (sum, expense) => sum + expenseAmountInBase(expense),
-          0,
-        )
-      : useCompleteLedger ? expensesSum : totalSpent;
-
-  const apiCategories = (analytics.byCategory ?? [])
-    .map((item) => ({
-      category: item._id || item.category || 'other',
-      amount:
-        item.totalAmount ?? item.totalBase ?? item.total ?? item.amount ?? 0,
-    }))
-    .filter((item) => item.amount > 0)
-    .sort((a, b) => b.amount - a.amount);
-
-  const allCategoryTotals: CategoryTotal[] = (() => {
-    if (!useCompleteLedger && apiCategories.length > 0) {
-      return apiCategories;
-    }
-    const totals = new Map<string, number>();
-    for (const expense of expenses) {
+  const isExpensesPending = params.expensesLoading || params.expensesFetching === true;
+  const currentRows = isExpensesPending || params.expensesError ? [] : expenses.filter(row => row.isArchived !== true && (!params.tripId || row.tripId === params.tripId));
+  const validDate = (expense: IExpense): boolean => Boolean(expense.date && Number.isFinite(Date.parse(expense.date)));
+  const visibleExpenses = dateRange === 'recent'
+    ? currentRows.filter(expense => recentCutoffMs !== null && validDate(expense) && Date.parse(expense.date) >= recentCutoffMs)
+    : currentRows;
+  const complete = params.expensesComplete === true && currentRows.length === expenses.length && currentRows.every(row => row.isArchived !== true);
+  const visibleAmounts = visibleExpenses.map(expense => expenseAmountInBase(expense, baseCurrency));
+  const datesKnown = currentRows.every(validDate) && (dateRange === 'all' || recentCutoffMs !== null);
+  const activityVerified = !isExpensesPending && !params.expensesError && complete && datesKnown;
+  const coverage: OverviewReportSnapshot['coverage'] = isExpensesPending
+    ? 'loading'
+    : params.expensesError
+      ? 'unavailable'
+      : !complete
+        ? 'incomplete'
+        : !baseCurrency || !datesKnown || visibleAmounts.some(amount => amount === null)
+          ? 'unavailable'
+          : 'ready';
+  const visibleSpent = coverage === 'ready'
+    ? visibleAmounts.reduce<number>((sum, amount) => sum + (amount as number), 0)
+    : null;
+  const allAmounts = currentRows.map(expense => expenseAmountInBase(expense, baseCurrency));
+  const ledgerSum = complete && !isExpensesPending && !params.expensesError && allAmounts.every(amount => amount !== null)
+    ? allAmounts.reduce<number>((sum, amount) => sum + (amount as number), 0)
+    : null;
+  const ledgerTotalDiffers = ledgerSum !== null && totalSpent !== null && Math.abs(ledgerSum - totalSpent) > 0.000001;
+  const categories = new Map<string, number>();
+  const daily = new Map<string, number>();
+  let biggestExpense: IExpense | undefined;
+  let biggestAmount: number | undefined;
+  if (coverage === 'ready') {
+    for (const [index, expense] of visibleExpenses.entries()) {
+      const amount = visibleAmounts[index] as number;
       const category = expense.category || 'other';
-      totals.set(
-        category,
-        (totals.get(category) ?? 0) + expenseAmountInBase(expense),
-      );
-    }
-    return [...totals.entries()]
-      .map(([category, amount]) => ({ category, amount }))
-      .filter((item) => item.amount > 0)
-      .sort((a, b) => b.amount - a.amount);
-  })();
-
-  const categoryTotals: CategoryTotal[] = (() => {
-    if (dateRange === 'all') return allCategoryTotals;
-    const totals = new Map<string, number>();
-    for (const expense of visibleExpenses) {
-      const category = expense.category || 'other';
-      totals.set(
-        category,
-        (totals.get(category) ?? 0) + expenseAmountInBase(expense),
-      );
-    }
-    return [...totals.entries()]
-      .map(([category, amount]) => ({ category, amount }))
-      .filter((item) => item.amount > 0)
-      .sort((a, b) => b.amount - a.amount);
-  })();
-
-  const categoryTotalAmount = categoryTotals.reduce(
-    (sum, item) => sum + item.amount,
-    0,
-  );
-  const topCategory = categoryTotals[0];
-  const topCategoryReferenceSpend =
-    dateRange === 'recent'
-      ? visibleSpent || categoryTotalAmount
-      : (useCompleteLedger ? expensesSum : totalSpent) || categoryTotalAmount;
-  const topCategoryPercent =
-    topCategoryReferenceSpend > 0 && topCategory
-      ? Math.round((topCategory.amount / topCategoryReferenceSpend) * 100)
-      : 0;
-
-  const biggestExpense = visibleExpenses.reduce<IExpense | undefined>(
-    (largest, expense) =>
-      !largest || expenseAmountInBase(expense) > expenseAmountInBase(largest)
-        ? expense
-        : largest,
-    undefined,
-  );
-
-  const dailyTrend: DailySpendPoint[] = (() => {
-    const apiDays = (analytics.dailyTrend ?? [])
-      .slice(-7)
-      .map((item, index) => ({
-        label:
-          item.label ||
-          (item.date || item._id
-            ? formatShortDate(item.date || item._id || '')
-            : `D${index + 1}`),
-        value:
-          item.totalAmount ?? item.totalBase ?? item.total ?? item.amount ?? 0,
-      }))
-      .filter((item) => item.value > 0);
-    if (dateRange === 'all' && !useCompleteLedger && apiDays.length > 0) {
-      return apiDays;
-    }
-
-    const source = dateRange === 'recent' ? recentExpenses : expenses;
-    const totals = new Map<string, number>();
-    for (const expense of source) {
-      if (!expense.date) continue;
+      categories.set(category, (categories.get(category) ?? 0) + amount);
       const date = dateOnly(expense.date);
-      totals.set(date, (totals.get(date) ?? 0) + expenseAmountInBase(expense));
+      daily.set(date, (daily.get(date) ?? 0) + amount);
+      if (biggestAmount === undefined || amount > biggestAmount) {
+        biggestAmount = amount;
+        biggestExpense = expense;
+      }
     }
-    const tripStart = dateOnly(params.tripStartDate);
-    return [...totals.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .slice(-7)
-      .map(([date, value], index) => {
-        const start = new Date(`${tripStart}T00:00:00Z`);
-        const current = new Date(`${date}T00:00:00Z`);
-        const day =
-          Number.isNaN(start.getTime()) || Number.isNaN(current.getTime())
-            ? index + 1
-            : Math.floor((current.getTime() - start.getTime()) / 86_400_000) +
-              1;
-        return {
-          label: formatShortDate(date) || `D${Math.max(day, 1)}`,
-          value,
-        };
-      });
-  })();
-
-  const isExpensesPending = params.expensesLoading && expenses.length === 0;
-  const isAnalyticsPending =
-    params.analyticsLoading && !params.analyticsData && expenses.length === 0;
-  const isInitialLoading = isExpensesPending || isAnalyticsPending;
-  const hasConfirmedEmptyData =
-    !isInitialLoading &&
-    !params.expensesError &&
-    !params.analyticsError &&
-    visibleExpenses.length === 0 &&
-    categoryTotals.length === 0;
-
+  }
+  const categoryTotals = [...categories.entries()]
+    .map(([category, amount]) => ({ category, amount }))
+    .filter(item => item.amount > 0)
+    .sort((a,b) => b.amount - a.amount);
+  const topCategory = categoryTotals[0];
+  const topCategoryPercent = visibleSpent !== null && visibleSpent > 0 && topCategory
+    ? Math.round(topCategory.amount / visibleSpent * 100) : 0;
+  const dailyTrend = [...daily.entries()]
+    .sort(([a],[b]) => a.localeCompare(b))
+    .slice(-7)
+    .map(([date,value],index) => {
+      const start = Date.parse(dateOnly(params.tripStartDate) + 'T00:00:00Z');
+      const current = Date.parse(date + 'T00:00:00Z');
+      const day = Number.isFinite(start) && Number.isFinite(current)
+        ? Math.floor((current-start)/86_400_000)+1 : index+1;
+      return { label: formatShortDate(date) || `D${Math.max(day,1)}`, value };
+    });
   return {
-    totalSpent,
-    visibleExpenses,
-    visibleSpent,
-    ledgerTotalDiffers,
-    categoryTotals,
-    topCategory,
-    topCategoryPercent,
-    biggestExpense,
-    dailyTrend,
-    isInitialLoading,
-    isExpensesPending,
-    hasConfirmedEmptyData,
+    totalSpent, visibleExpenses, visibleSpent, coverage, activityVerified, ledgerTotalDiffers,
+    categoryTotals, topCategory, topCategoryPercent, biggestExpense, dailyTrend,
+    isInitialLoading: isExpensesPending, isExpensesPending,
+    hasConfirmedEmptyData: coverage === 'ready' && visibleExpenses.length === 0,
   };
 }

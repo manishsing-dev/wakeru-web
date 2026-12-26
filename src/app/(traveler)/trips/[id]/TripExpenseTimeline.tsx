@@ -1,6 +1,8 @@
 'use client';
 
 import { useMemo } from 'react';
+import { formatCurrency } from '@/lib/formatters';
+import { expenseAmountInBase, validOverviewCurrency } from './tripOverviewSnapshot';
 import type { IExpense } from '@/types/expense.types';
 import type { ITripMember } from '@/types/trip.types';
 import { TransactionTimeline } from '@/design-system/components/TransactionTimeline';
@@ -16,6 +18,7 @@ interface TripExpenseTimelineProps {
   scrollFocusEffect?: boolean;
   containerClassName?: string;
   footerNote?: string;
+  reportBaseCurrency?: string | null;
   onExpenseClick: (expense: IExpense) => void;
   onLoadMore?: () => void;
 }
@@ -44,6 +47,7 @@ export function TripExpenseTimeline({
   scrollFocusEffect = false,
   containerClassName,
   footerNote,
+  reportBaseCurrency,
   onExpenseClick,
   onLoadMore,
 }: TripExpenseTimelineProps) {
@@ -52,6 +56,18 @@ export function TripExpenseTimeline({
       expenses.map((expense, index) => {
         const categoryLabel = getCategoryLabel(expense.category);
         const payerName = getPayerName(expense, members);
+        const reportMode = reportBaseCurrency !== undefined;
+        const sourceCurrency = validOverviewCurrency(expense.localCurrency ?? expense.currency);
+        const sourceAmount = expense.amountLocal ?? expense.amount;
+        const baseAmount = reportMode ? expenseAmountInBase(expense, reportBaseCurrency) : null;
+        const actualAmount = reportMode
+          ? sourceCurrency && typeof sourceAmount === 'number' && Number.isFinite(sourceAmount)
+            ? formatCurrency(sourceAmount, sourceCurrency)
+            : baseAmount !== null && reportBaseCurrency ? formatCurrency(baseAmount, reportBaseCurrency) : 'Amount unavailable'
+          : undefined;
+        const baseDetail = reportMode && (sourceCurrency !== reportBaseCurrency || (baseAmount !== null && sourceAmount !== baseAmount))
+          ? baseAmount !== null && reportBaseCurrency ? ` · Base: ${formatCurrency(baseAmount, reportBaseCurrency)}` : ' · Base amount unavailable'
+          : '';
         return {
           id:
             expense._id ||
@@ -62,6 +78,7 @@ export function TripExpenseTimeline({
           date: expense.date,
           amount: expense.amountLocal ?? expense.amount,
           currency: expense.localCurrency || expense.currency,
+          amountDisplay: actualAmount,
           category: expense.category,
           categoryLabel,
           payerLabel: payerName,
@@ -71,12 +88,12 @@ export function TripExpenseTimeline({
               : Array.isArray(expense.splits)
                 ? expense.splits.length
                 : undefined,
-          detail: `${payerName} · ${categoryLabel}`,
+          detail: `${payerName} · ${categoryLabel}${baseDetail}`,
           statusLabel: expense.isSettled ? 'Settled' : 'Unsettled',
           statusVariant: (expense.isSettled ? 'success' : 'warning') as 'success' | 'warning',
         };
       }),
-    [expenses, members],
+    [expenses, members, reportBaseCurrency],
   );
 
   return (

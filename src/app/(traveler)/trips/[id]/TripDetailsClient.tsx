@@ -696,8 +696,8 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
       {activeTab === 'Overview' ? (
         <div className="space-y-5">
           <TripOverviewDashboard
-            key={tripId}
             tripId={tripId}
+            key={tripId}
             trip={trip}
             plannedBudget={
               travelPlan?.budgetOverview?.total ??
@@ -715,9 +715,10 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             expenses={expenses}
             expensesLoading={expensesLoading}
             expensesFetching={expensesFetching}
-            expensesComplete={!expensesLoading && !expensesError && !expensesPlaceholder && hasCompleteOverviewExpensePages(expensesData?.pages)}
+            expensesComplete={!expensesLoading && !expensesError && !expensesPlaceholder && hasCompleteOverviewExpensePages(expensesData?.pages,tripId)}
             expensesError={expensesError}
             onRetryExpenses={() => void refetchExpenses()}
+            onLoadMoreExpenses={hasMoreExpenses ? () => void fetchMoreExpenses() : undefined}
             members={members}
             onExpenseClick={(expense) =>
               router.push(`/expenses/${expense._id || expense.id}`)
