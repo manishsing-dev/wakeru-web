@@ -168,3 +168,21 @@ test('WAK-PLAN-MOVE-001 client posts one atomic request with idempotency; never 
   assert.match(hook,/onSettled: async/);
   assert.match(hook,/invalidateQueries/);
 });
+
+test('WAK-EXP-CLAIM-001 only explicit 409 claim conflict is a blocked allocation edit and draft stays in place', async () => {
+  const { isPaymentClaimConflict } = await import('../../src/components/expenses/expenseSaveError.ts');
+  assert.equal(isPaymentClaimConflict({status:409,code:'PAYMENT_CLAIM_EXISTS'}),true);
+  assert.equal(isPaymentClaimConflict({status:409,code:'STALE_VERSION'}),false);
+  assert.equal(isPaymentClaimConflict({status:500,code:'PAYMENT_CLAIM_EXISTS'}),false);
+  assert.equal(isPaymentClaimConflict(new Error('PAYMENT_CLAIM_EXISTS')),false);
+  const {readFileSync} = await import('node:fs');
+  const hook = readFileSync(new URL('../../src/components/expenses/useExpenseSave.ts',import.meta.url),'utf8');
+  const updateError = hook.slice(hook.indexOf('onError: (err: unknown)'),hook.indexOf('      return;',hook.indexOf('onError: (err: unknown)')));
+  assert.match(updateError,/setPaymentClaimConflict\(conflict\)/);
+  assert.match(updateError,/setSaveError/);
+  assert.doesNotMatch(updateError,/router\.push|updateExpense\(/);
+  const form = readFileSync(new URL('../../src/components/expenses/ExpenseFormClient.tsx',import.meta.url),'utf8');
+  assert.match(form,/Allocation change not saved/);
+  assert.match(form,/Review the settlement in a new tab/);
+  assert.match(form,/This message does not confirm a change to any payment claim/);
+});

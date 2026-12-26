@@ -3,10 +3,12 @@ import { useRouter } from 'next/navigation';
 import { useCreateExpense, useUpdateExpense } from '@/hooks/useExpenses';
 import { showToast } from '@/stores/toast.store';
 import type { IExpense } from '@/types/expense.types';
+import { isPaymentClaimConflict } from './expenseSaveError';
 
 export function useExpenseSave(owner: string | undefined, selectedTripId: string, expenseToEdit?: IExpense) {
   const router = useRouter();
   const [saveError, setSaveError] = useState('');
+  const [paymentClaimConflict, setPaymentClaimConflict] = useState(false);
   const pendingCreate = useRef<{ fingerprint: string; key: string } | null>(null);
   const { mutate: createExpense, isPending: isCreating } = useCreateExpense();
   const { mutate: updateExpense, isPending: isUpdating } = useUpdateExpense();
@@ -29,6 +31,9 @@ export function useExpenseSave(owner: string | undefined, selectedTripId: string
           },
           onError: (err: unknown) => {
             const msg = err instanceof Error ? err.message : 'Failed to update expense';
+            const conflict = isPaymentClaimConflict(err);
+            setPaymentClaimConflict(conflict);
+            setSaveError(msg || 'Unable to confirm this edit.');
             showToast.error('Update Failed', msg);
           },
         },
@@ -61,5 +66,5 @@ export function useExpenseSave(owner: string | undefined, selectedTripId: string
       },
     });
   }
-  return { save, isSubmitting, saveError, clearSaveError: () => setSaveError('') };
+  return { save, isSubmitting, saveError, paymentClaimConflict, clearSaveError: () => { setSaveError(''); setPaymentClaimConflict(false); } };
 }

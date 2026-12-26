@@ -171,7 +171,7 @@ function ExpenseFormInner({
   const autoGpsRequestedRef = useRef(false);
   const [touchedAmount, setTouchedAmount] = useState(false);
   const [touchedTitle, setTouchedTitle] = useState(false);
-  const { save, isSubmitting, saveError, clearSaveError } = useExpenseSave(
+  const { save, isSubmitting, saveError, paymentClaimConflict, clearSaveError } = useExpenseSave(
     user?._id, selectedTripId, mode === 'edit' ? expenseToEdit : undefined,
   );
   const [submitAttempted, setSubmitAttempted] = useState(false);
@@ -2650,8 +2650,18 @@ function ExpenseFormInner({
       <Card variant="outlined" padding="sm">
         {saveError && (
           <div role="alert" className="rounded-lg border border-red-400 p-3 text-sm text-red-800 dark:text-red-200">
-            <strong>Save unconfirmed.</strong> {saveError} Your draft is still here.
-            {' '}Check the <a className="underline" href={`/trips/${selectedTripId}/expenses`} target="_blank" rel="noopener noreferrer">trip expenses</a> before retrying to avoid a duplicate.
+            {paymentClaimConflict ? (
+              <>
+                <strong>Allocation change not saved.</strong> {saveError} Your draft is still here.
+                {' '}<a className="underline font-semibold" href={`/settlements/${encodeURIComponent(selectedTripId)}`} target="_blank" rel="noopener noreferrer">Review the settlement in a new tab</a> before submitting another change.
+                {' '}This message does not confirm a change to any payment claim.
+              </>
+            ) : (
+              <>
+                <strong>Save unconfirmed.</strong> {saveError} Your draft is still here.
+                {' '}Check the <a className="underline" href={`/trips/${selectedTripId}/expenses`} target="_blank" rel="noopener noreferrer">trip expenses</a> before retrying{mode === 'add' ? ' to avoid a duplicate.' : '.'}
+              </>
+            )}
           </div>
         )}
         {(currentStep === 2 || submitAttempted) && primarySaveBlocker ? (
