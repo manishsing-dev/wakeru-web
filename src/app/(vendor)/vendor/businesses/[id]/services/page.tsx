@@ -1170,12 +1170,13 @@ export default function ServicesPage() {
                       key={service.id}
                       tabIndex={0}
                       aria-selected={selectedServiceId === service.id}
-                      onClick={() => {
+                      onClick={(event) => {
+                        event.currentTarget.focus();
                         setEditingService(false);
                         setSelectedServiceId(service.id);
                       }}
                       onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
+                        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
                           event.preventDefault();
                           setEditingService(false);
                           setSelectedServiceId(service.id);
@@ -1253,11 +1254,20 @@ export default function ServicesPage() {
                         })()}
                       </TableCell>
                       <TableCell className="!px-2 !py-2">
-                        <AppIcon
-                          name="chevron-right"
-                          size={14}
-                          color="var(--token-semantic-colors-text-tertiary)"
-                        />
+                        <button
+                          type="button"
+                          aria-label={`View details for ${sName}`}
+                          aria-haspopup="dialog"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            event.currentTarget.focus();
+                            setEditingService(false);
+                            setSelectedServiceId(service.id);
+                          }}
+                          className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md outline-none hover:bg-surface-muted focus-visible:ring-2"
+                        >
+                          <AppIcon name="chevron-right" size={14} color="var(--token-semantic-colors-text-tertiary)" />
+                        </button>
                       </TableCell>
                     </TableRow>
                   );

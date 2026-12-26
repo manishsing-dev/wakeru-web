@@ -314,12 +314,14 @@ export default function VendorBusinessManagePage() {
       >
         <form onSubmit={handleSaveDetails} className="space-y-4">
           <Input
-            label="Business Name *"
+            label="Business Name"
+            required
             value={editName}
             onChangeText={setEditName}
           />
           <Input
-            label="Street Address *"
+            label="Street Address"
+            required
             value={editAddress}
             onChangeText={setEditAddress}
           />

@@ -30,7 +30,7 @@ test('WEB-66: gallery photo reorder uses a single batch request and blocks overl
   assert.match(mediaSrc, /if \(reorderMediaMutation\.isPending\) return;/);
 });
 
-test('WEB-69: vendor analytics CSV export includes listing metadata, absolute UTC period, and dated filename', () => {
+test('WEB-69: vendor analytics CSV export includes listing metadata, explicit unknown period boundaries, and generated-date filename', () => {
   const analyticsSrc = fs.readFileSync(
     path.join(root, 'src', 'app', '(vendor)', 'vendor', 'businesses', '[id]', 'analytics', 'page.tsx'),
     'utf8',
@@ -41,10 +41,14 @@ test('WEB-69: vendor analytics CSV export includes listing metadata, absolute UT
     "'Listing ID'",
     "'Period Start'",
     "'Period End'",
+    "'Period Status'",
     "'Reporting Time Zone'",
     "'Generated At'",
   ]) {
     assert.ok(analyticsSrc.includes(label), `Missing CSV row ${label}`);
   }
-  assert.match(analyticsSrc, /wakeru-analytics-\$\{safeSlug\}-\$\{timeframe\}-\$\{endDate\}\.csv/);
+  assert.match(analyticsSrc, /wakeru-analytics-\$\{safeSlug\}-\$\{timeframe\}-\$\{generatedDate\}\.csv/);
+  assert.match(analyticsSrc, /\['Period Start', ''\]/);
+  assert.match(analyticsSrc, /\['Period End', ''\]/);
+  assert.doesNotMatch(analyticsSrc, /rangeDays - 1/);
 });

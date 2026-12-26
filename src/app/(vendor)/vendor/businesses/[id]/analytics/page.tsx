@@ -105,12 +105,10 @@ export default function BusinessAnalyticsPage({
     if (!canExport) return;
     const { decimals } = getCurrencyConfig(currency);
     const now = new Date();
-    const rangeDays =
-      timeframe === '7d' ? 7 : timeframe === '30d' ? 30 : timeframe === '90d' ? 90 : 365;
-    const endDate = now.toISOString().slice(0, 10);
-    const startDate = new Date(now.getTime() - (rangeDays - 1) * 86_400_000)
-      .toISOString()
-      .slice(0, 10);
+    // The legacy endpoint selects a rolling interval at request time, not
+    // whole UTC calendar days. Until the server returns its exact queried
+    // timestamps, keep those CSV fields empty rather than estimate at export.
+    const generatedDate = now.toISOString().slice(0, 10);
     const listingName = (businessDetail?.businessName || id).trim();
     const safeSlug = listingName
       .toLowerCase()
@@ -122,8 +120,10 @@ export default function BusinessAnalyticsPage({
       ['Listing Name', listingName],
       ['Listing ID', id],
       ['Timeframe', timeframe],
-      ['Period Start', startDate],
-      ['Period End', endDate],
+      ['Period Start', ''],
+      ['Period End', ''],
+      ['Period Status', 'Exact start/end not supplied by server; selected rolling timeframe only'],
+      ['Source Status', 'Server-reported metrics; source completeness not independently verified'],
       ['Reporting Time Zone', 'UTC'],
       ['Generated At', now.toISOString()],
       ['Views', String(views)],
@@ -140,7 +140,7 @@ export default function BusinessAnalyticsPage({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `wakeru-analytics-${safeSlug}-${timeframe}-${endDate}.csv`;
+    a.download = `wakeru-analytics-${safeSlug}-${timeframe}-${generatedDate}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -151,7 +151,7 @@ export default function BusinessAnalyticsPage({
         pattern
         eyebrow="Insights"
         title="Performance & Analytics"
-        subtitle="Discovery impressions, group booking conversions, and live revenue velocity."
+        subtitle="Server-reported discovery, booking and revenue metrics."
         backLabel="Businesses"
         onBack={() => router.push('/vendor')}
         actions={
@@ -191,6 +191,9 @@ export default function BusinessAnalyticsPage({
       />
 
       <BusinessNavTabs businessId={id} activeTab="analytics" />
+      <p role="status" className="text-xs text-secondary">
+        Selected rolling timeframe: {timeframe}. Exact query timestamps are not supplied by the server; CSV period start and end remain blank. Server-reported metrics may be incomplete; source completeness is unverified.
+      </p>
 
       {errorMsg || (!loading && !isPlaceholderData && !hasMetrics) ? (
         <Card className="p-6">
