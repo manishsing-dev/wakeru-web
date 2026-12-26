@@ -15,7 +15,8 @@ import {
   useSendInvitation,
   useSentInvitations,
 } from '@/hooks/useInvitations';
-import { useAdminJoinRequests } from '@/hooks/useJoinRequests';
+import { refreshResolvedJoinRequest, useAdminJoinRequests } from '@/hooks/useJoinRequests';
+import { joinRequesterName } from '@/lib/joinRequester';
 import { useMyTrips } from '@/hooks/useTrips';
 import { useSearchUsers } from '@/hooks/useUsers';
 import { formatDateRange } from '@/lib/formatters';
@@ -71,12 +72,20 @@ export function InvitationsClient({
   const {
     data: adminJoinRequests = [],
     isLoading: joinRequestsLoading,
+    isError: joinRequestsError,
     refetch: refetchJoinRequests,
   } = useAdminJoinRequests();
   const { data: selectedInviteDetail, isLoading: detailLoading } =
     useInvitation(selectedInviteId);
   const { data: tripsPages } = useMyTrips();
-  const { data: searchedUsers = [] } = useSearchUsers(debouncedQuery, 0);
+  const { data: searchedUsers = [], isFetching: searchFetching, isLoading: searchLoading,
+    isError: searchFailed, refetch: retrySearch } = useSearchUsers(debouncedQuery, 0);
+  const currentQuery = recipientQuery.trim();
+  const waitingForSearch = currentQuery.length >= 2 && (debouncedQuery.trim() !== currentQuery || searchFetching || searchLoading);
+  const mayChooseRecipient = currentQuery.length >= 2 && !waitingForSearch && !searchFailed;
+  const selectedRecipientValid = mayChooseRecipient && Boolean(selectedRecipientId) && searchedUsers.some(user =>
+    (user.firebaseUid || user._id || user.id) === selectedRecipientId);
+
 
   const { mutate: acceptInv, isPending: isAccepting } = useAcceptInvitation();
   const { mutate: declineInv, isPending: isDeclining } = useDeclineInvitation();
@@ -86,10 +95,8 @@ export function InvitationsClient({
   const { mutate: approveJoin, isPending: isApprovingJoin } = useMutation({
     mutationFn: ({ tripId, requestId }: { tripId: string; requestId: string }) =>
       joinRequestsApi.approve(tripId, requestId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['admin-join-requests'] });
-      void queryClient.invalidateQueries({ queryKey: ['trips'] });
-      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    onSuccess: async (_response, {tripId, requestId}) => {
+      await refreshResolvedJoinRequest(queryClient, tripId, requestId);
       showToast.success('Approved', 'Traveler added to trip members.');
     },
     onError: (err) => {
@@ -99,9 +106,8 @@ export function InvitationsClient({
   const { mutate: rejectJoin, isPending: isRejectingJoin } = useMutation({
     mutationFn: ({ tripId, requestId }: { tripId: string; requestId: string }) =>
       joinRequestsApi.reject(tripId, requestId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['admin-join-requests'] });
-      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    onSuccess: async (_response, {tripId, requestId}) => {
+      await refreshResolvedJoinRequest(queryClient, tripId, requestId);
       showToast.info('Declined', 'Join request declined.');
     },
     onError: (err) => {
@@ -173,7 +179,7 @@ export function InvitationsClient({
       showToast.warning('Select a Trip', 'Choose a trip before sending an invitation.');
       return;
     }
-    if (!selectedRecipientId) {
+    if (!selectedRecipientValid) {
       showToast.warning('Select a User', 'Search and pick a traveler to invite.');
       return;
     }
@@ -449,6 +455,8 @@ export function InvitationsClient({
             })}
           </div>
         )
+      ) : joinRequestsError ? (
+        <RetryErrorState title="Could not load join requests" message="Pending requests are unavailable." onRetry={()=>void refetchJoinRequests()} />
       ) : joinRequestsLoading ? (
         <div className="space-y-3">
           <Skeleton height={96} />
@@ -478,7 +486,7 @@ export function InvitationsClient({
                 ? String((rawTrip as { title?: string }).title || 'Shared Trip')
                 : 'Shared Trip');
             const requesterName =
-              reqExt.userName || req.user?.displayName || 'Traveler';
+              joinRequesterName(req);
             return (
               <GlassCard key={req._id} padding="md" className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
@@ -595,6 +603,7 @@ export function InvitationsClient({
               variant="primary"
               size="sm"
               loading={isSending}
+              disabled={!selectedRecipientValid || isSending}
             >
               Send Invite
             </Button>
@@ -632,11 +641,22 @@ export function InvitationsClient({
             label="Search traveler by name or email"
             placeholder="Type at least 2 characters..."
             value={recipientQuery}
-            onChangeText={setRecipientQuery}
+            onChangeText={query=>{setRecipientQuery(query);setSelectedRecipientId('');}}
           />
 
-          {searchedUsers.length > 0 ? (
+          <div aria-live="polite">
+          {currentQuery.length < 2 ? (
+            <p role="status" className="text-xs">Type at least 2 characters to search Wakeru accounts.</p>
+          ) : waitingForSearch ? (
+            <p role="status" className="text-xs">Searching users…</p>
+          ) : searchFailed ? (
+            <div role="alert" className="space-y-2 text-xs"><p>Could not search users right now.</p>
+              <Button type="button" variant="outline" size="sm" onClick={()=>void retrySearch()}>Retry search</Button></div>
+          ) : searchedUsers.length === 0 ? (
+            <p role="status" className="text-xs">No matching users found.</p>
+          ) : (
             <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-xl border p-2" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
+              <p role="status" className="text-xs">{searchedUsers.length} matching {searchedUsers.length===1?'user':'users'} found.</p>
               {searchedUsers.map((u) => {
                 const uid = u.firebaseUid || u._id || u.id || '';
                 const isSelected = selectedRecipientId === uid;
@@ -644,6 +664,8 @@ export function InvitationsClient({
                   <button
                     key={uid}
                     type="button"
+                    disabled={!uid}
+                    aria-pressed={isSelected}
                     onClick={() => setSelectedRecipientId(uid)}
                     className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs"
                     style={{
@@ -663,7 +685,8 @@ export function InvitationsClient({
                 );
               })}
             </div>
-          ) : null}
+          )}
+          </div>
 
           <Input
             label="Message (optional)"

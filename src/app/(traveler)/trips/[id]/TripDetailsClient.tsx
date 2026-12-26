@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { settlementDisplayStatus } from '@/lib/settlementDisplayStatus';
+import { joinRequesterName } from '@/lib/joinRequester';
 import { hasCompleteOverviewExpensePages } from './tripOverviewSnapshot';
 import { useRouter } from 'next/navigation';
 import { TripChat } from './TripChat';
@@ -213,7 +214,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
     planTripId: travelPlan?.tripId,
     placeholder: tripPlaceholder || planPlaceholder,
   });
-  const { data: joinRequests = [] } = usePendingJoinRequests(
+  const { data: joinRequests = [], isError: joinRequestsError, refetch: refetchJoinRequests } = usePendingJoinRequests(
     tripId,
     isAdmin && ((trip?.pendingJoinRequestsCount ?? 1) > 0 || activeTab === 'Members'),
   );
@@ -1074,7 +1075,9 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             </div>
             )}
 
-            {isAdmin && joinRequests.length > 0 ? (
+            {isAdmin && joinRequestsError ? (
+              <RetryErrorState title="Could not load join requests" message="Pending requests are unavailable." onRetry={()=>void refetchJoinRequests()} />
+            ) : isAdmin && joinRequests.length > 0 ? (
               <GlassCard padding="lg" className="space-y-3">
                 <Typography variant="subtitle" weight="bold" color="textPrimary">
                   Pending Join Requests ({joinRequests.length})
@@ -1082,20 +1085,22 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                 {joinRequests.map((req) => (
                   <Card key={req._id} variant="outlined" padding="sm" className="flex items-center justify-between gap-2">
                     <Typography variant="bodySm" weight="semibold" color="textPrimary">
-                      {req.userName?.trim() || req.user?.displayName?.trim() || req.user?.name?.trim() || 'Traveler'}
+                      {joinRequesterName(req)}
                     </Typography>
                     <div className="flex gap-2">
                       <Button
                         variant="primary"
                         size="sm"
-                        onClick={() => void approveJoinMutation.mutateAsync(req._id)}
+                        disabled={approveJoinMutation.isPending || rejectJoinMutation.isPending}
+                        onClick={() => approveJoinMutation.mutate(req._id)}
                       >
                         Approve
                       </Button>
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => void rejectJoinMutation.mutateAsync(req._id)}
+                        disabled={approveJoinMutation.isPending || rejectJoinMutation.isPending}
+                        onClick={() => rejectJoinMutation.mutate(req._id)}
                       >
                         Decline
                       </Button>
@@ -1558,7 +1563,9 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                   </p>
                 );
               }
-              return searchedUsers.map((u) => {
+              return <>
+                <p role="status" className="text-xs">{searchedUsers.length} matching {searchedUsers.length===1?'user':'users'} found.</p>
+                {searchedUsers.map((u) => {
                 const uid = u._id || u.id || '';
                 const alreadyAdded = members.some((m) => m.userId === uid);
                 return (
@@ -1579,19 +1586,21 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                     <Button
                       variant={alreadyAdded ? 'outline' : 'primary'}
                       size="sm"
-                      disabled={alreadyAdded || addMemberMutation.isPending}
+                      disabled={!uid || alreadyAdded || addMemberMutation.isPending}
                       onClick={() =>
                         uid &&
                         void addMemberMutation
                           .mutateAsync({ tripId, userId: uid })
                           .then(() => setAddMemberModal(false))
+                          .catch(() => undefined)
                       }
                     >
                       {alreadyAdded ? 'Joined' : 'Add'}
                     </Button>
                   </Card>
                 );
-              });
+              })}
+              </>;
             })()}
           </div>
         </div>
