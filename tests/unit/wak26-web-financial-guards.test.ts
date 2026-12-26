@@ -71,3 +71,38 @@ test('WAK-PLAN-DEST-002 planner labels distinguish repeated destinations and pre
   ]);
   assert.equal(stops[1].name,'Panaji');
 });
+
+test('WAK-EXP-CLAIM-001 only actual awaiting claims trigger linked or trip-level warnings', async () => {
+  const { expenseClaimNotice } = await import('../../src/components/expenses/expenseClaimNotice.ts');
+  assert.equal(expenseClaimNotice(undefined,'expense-a'),null);
+  assert.equal(expenseClaimNotice([{status:'pending',settledExpenseIds:['expense-a']}],'expense-a'),null);
+  assert.equal(expenseClaimNotice([{status:'confirmed',settledExpenseIds:['expense-a']}],'expense-a'),null);
+  assert.equal(expenseClaimNotice([{status:'INITIATED',settledExpenseIds:['expense-a']}],'expense-a'),'linked');
+  assert.equal(expenseClaimNotice([{status:'initiated',settledExpenseIds:['expense-b']}],'expense-a'),'trip');
+  assert.equal(expenseClaimNotice([{status:'initiated'}],'expense-a'),'trip');
+  assert.equal(expenseClaimNotice([{status:'initiated'}],undefined),null);
+});
+test('WAK-TRIP-STOP-LIMIT-UX-001 known finite cap gates adding only', async () => {
+  const { isStopQuotaReached } = await import('../../src/components/trips/stopQuota.ts');
+  assert.equal(isStopQuotaReached('add',5,5,true),true);
+  assert.equal(isStopQuotaReached('add',4,5,true),false);
+  assert.equal(isStopQuotaReached('edit',5,5,true),false);
+  assert.equal(isStopQuotaReached('add',5,5,false),false);
+  assert.equal(isStopQuotaReached('add',5,null,true),false);
+  assert.equal(isStopQuotaReached('add',0,0,true),true);
+});
+
+test('WAK-EXP-CLAIM-001 and WAK-TRIP-STOP-LIMIT-UX-001 wire notices to forms without automatic navigation or claim writes', async () => {
+  const { readFileSync } = await import('node:fs');
+  const expense = readFileSync(new URL('../../src/components/expenses/ExpenseFormClient.tsx',import.meta.url),'utf8');
+  assert.match(expense, /enabled: Boolean\(editingExpenseId && selectedTripId\)/);
+  assert.match(expense, /not a confirmed change to a reported payment/);
+  assert.match(expense, /The server determines whether the edit can be accepted/);
+  const stop = readFileSync(new URL('../../src/components/trips/StopFormClient.tsx',import.meta.url),'utf8').split("// 'use client';")[0];
+  const submit = stop.slice(stop.indexOf('  const handleSubmit ='),stop.indexOf('  return (',stop.indexOf('  const handleSubmit =')));
+  const limit = submit.slice(submit.indexOf('if (quotaReached)'),submit.indexOf('const { isoCode'));
+  assert.match(limit,/return;/);
+  assert.doesNotMatch(limit,/router\.(push|replace)/);
+  assert.match(stop,/quotaReached \? \(/);
+  assert.match(stop,/Review plans/);
+});

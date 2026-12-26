@@ -9,6 +9,8 @@ import {
   useExpense,
 } from '@/hooks/useExpenses';
 import { useMyTrips, useTrip } from '@/hooks/useTrips';
+import { useSettlement } from '@/hooks/useSettlements';
+import { expenseClaimNotice } from './expenseClaimNotice';
 import { formatExpenseStopOptions } from '@/app/(traveler)/trips/[id]/tripDestinationUtils';
 import { formatCurrency, getInitials } from '@/lib/formatters';
 import { useExpenseSave } from './useExpenseSave';
@@ -171,6 +173,15 @@ function ExpenseFormInner({
     user?._id, selectedTripId, mode === 'edit' ? expenseToEdit : undefined,
   );
   const [submitAttempted, setSubmitAttempted] = useState(false);
+  const editingExpenseId = mode === 'edit' ? (expenseToEdit?._id || expenseToEdit?.id) : undefined;
+  const expenseSettlement = useSettlement(selectedTripId, {
+    enabled: Boolean(editingExpenseId && selectedTripId),
+    refetchInterval: editingExpenseId ? 8000 : false,
+  });
+  const awaitingClaimNotice = expenseClaimNotice(
+    expenseSettlement.data?.settlement?.transactions,
+    editingExpenseId,
+  );
   const [gpsPermissionState, setGpsPermissionState] = useState<
     'granted' | 'prompt' | 'denied' | 'unsupported' | 'unknown'
   >(() =>
@@ -1073,6 +1084,41 @@ function ExpenseFormInner({
           })}
         </div>
       </Card>
+
+      {awaitingClaimNotice ? (
+        <div
+          role="status"
+          className="rounded-xl border px-3 py-3 text-sm space-y-1"
+          style={{
+            borderColor: 'var(--token-semantic-colors-feedback-warning-border)',
+            backgroundColor: 'var(--token-semantic-colors-feedback-warning-background)',
+            color: 'var(--token-semantic-colors-feedback-warning-text)',
+          }}
+        >
+          <p className="font-semibold">
+            {awaitingClaimNotice === 'linked'
+              ? 'An awaiting payment claim references this expense'
+              : 'This trip has an awaiting payment claim'}
+          </p>
+          <p>
+            The split preview shows your edited allocation, not a confirmed change to a reported payment.
+            Review the existing claim before saving. The server determines whether the edit can be accepted.
+          </p>
+          {awaitingClaimNotice === 'trip' ? (
+            <p>The loaded settlement data does not establish a direct link to this expense.</p>
+          ) : null}
+          {expenseSettlement.isError || expenseSettlement.isFetching || expenseSettlement.data?.settlement?.isStale ? (
+            <p>Based on the last loaded settlement snapshot; current status may have changed.</p>
+          ) : null}
+          <a href={`/settlements/${encodeURIComponent(selectedTripId)}`} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
+            Review settlement in a new tab
+          </a>
+        </div>
+      ) : editingExpenseId && (expenseSettlement.isLoading || expenseSettlement.isError || !Array.isArray(expenseSettlement.data?.settlement?.transactions)) ? (
+        <Typography variant="caption" color="textSecondary" role="status">
+          {expenseSettlement.isLoading ? 'Checking existing settlement claims…' : 'Settlement status unavailable; no claim status is confirmed by this preview.'}
+        </Typography>
+      ) : null}
 
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
