@@ -7,6 +7,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import { locationApi, type LocationSearchItem } from '@/api/location';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useRegionStore } from '@/stores/region.store';
 import {
   useExpense,
 } from '@/hooks/useExpenses';
@@ -19,6 +20,8 @@ import { useExpenseSave } from './useExpenseSave';
 import { useExpenseSplitDraft } from './useExpenseSplitDraft';
 import { previewExpenseSplits } from './previewExpenseSplits';
 import { isStopCurrency, savedStopRate } from '@/components/trips/stopExchangeRate';
+import { getActiveQueryScope } from '@/lib/queryScope';
+import { reviewedDestinationRate, reviewedRateLabel, sameReviewedDestinationRate, type ReviewedDestinationRate } from './expenseRateReview';
 import { exactExpenseV1 } from '@/lib/exactExpenseV1';
 import { getCurrencyConfig, splitEqual, toMajorUnits, toMinorUnits } from '@/lib/money';
 import { showToast } from '@/stores/toast.store';
@@ -147,6 +150,7 @@ interface InnerFormProps {
   availableTrips: ITrip[];
   selectedTripId: string;
   onSelectTrip: (tripId: string) => void;
+  onRefreshTrip: () => Promise<ITrip | null>;
   expenseToEdit?: EditableExpense;
   presetTitle?: string;
   presetAmount?: string;
@@ -162,6 +166,7 @@ function ExpenseFormInner({
   availableTrips,
   selectedTripId,
   onSelectTrip,
+  onRefreshTrip,
   expenseToEdit,
   presetTitle,
   presetAmount,
@@ -181,10 +186,13 @@ function ExpenseFormInner({
   const autoGpsRequestedRef = useRef(false);
   const [touchedAmount, setTouchedAmount] = useState(false);
   const [touchedTitle, setTouchedTitle] = useState(false);
-  const { save, isSubmitting, saveError, paymentClaimConflict, clearSaveError } = useExpenseSave(
+  const { save, isSubmitting, saveError, paymentClaimConflict, rateConflict, completeRateReview, clearSaveError } = useExpenseSave(
     user?._id, selectedTripId, mode === 'edit' ? expenseToEdit : undefined,
   );
   const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [reviewedRate, setReviewedRate] = useState<ReviewedDestinationRate | null>(null);
+  const [refreshingRate, setRefreshingRate] = useState(false);
+  const [rateRefreshError, setRateRefreshError] = useState('');
   const editingExpenseId = mode === 'edit' ? (expenseToEdit?._id || expenseToEdit?.id) : undefined;
   const expenseSettlement = useSettlement(selectedTripId, {
     enabled: Boolean(editingExpenseId && selectedTripId),
@@ -305,10 +313,16 @@ function ExpenseFormInner({
 
   // Safe derived fallbacks when stops or members hydrate after mount
   const effectiveStopId = useMemo(() => {
+    // The expense PATCH cannot change its saved destination. A historical edit
+    // must never preview a different stop's rate or silently pick the first stop.
+    if (mode === 'edit') return expenseToEdit?.stopId ?? '';
+    // Preserve the reviewed/requested destination during rate recovery, even if
+    // a refresh removes it. A replacement must be explicitly chosen.
+    if (rateConflict || reviewedRate) return stopId || rateConflict?.stopId || reviewedRate?.stopId || '';
     if (stops.some((s) => s._id === stopId)) return stopId;
     if (presetStopId && stops.some((s) => s._id === presetStopId)) return presetStopId;
     return stops[0]?._id ?? '';
-  }, [stops, stopId, presetStopId]);
+  }, [stops, stopId, presetStopId, mode, expenseToEdit?.stopId, rateConflict, reviewedRate]);
 
   const effectivePaidBy = useMemo(() => {
     if (activeMembers.some((m) => m.userId === paidBy)) return paidBy;
@@ -407,24 +421,55 @@ function ExpenseFormInner({
     () => formatExpenseStopOptions(stops, trip?.title, trip?.baseCurrency || 'INR'),
     [stops, trip?.title, trip?.baseCurrency],
   );
-  const selectedStop = stops.find((s) => s._id === effectiveStopId) || stops[0];
+  const selectedStop = stops.find((s) => s._id === effectiveStopId);
   const selectedStopOption = stopOptions.find((o) => o.id === selectedStop?._id);
-  const editingSameStop = mode === 'edit' && Boolean(expenseToEdit) && expenseToEdit?.stopId === effectiveStopId;
-  const currency = (editingSameStop ? expenseToEdit?.localCurrency || expenseToEdit?.currency : selectedStop?.currency) || trip?.baseCurrency || 'INR';
+  const editingSameStop = mode === 'edit' && Boolean(expenseToEdit);
+  const originalLocalCurrency = expenseToEdit?.localCurrency || expenseToEdit?.currency;
+  const currency = (editingSameStop ? originalLocalCurrency : selectedStop?.currency) || trip?.baseCurrency || 'INR';
   const baseCurrency = (editingSameStop ? expenseToEdit?.baseCurrency : undefined) || trip?.baseCurrency || 'INR';
+  const currentRateReview = mode === 'add'
+    ? reviewedDestinationRate(effectiveStopId,selectedStop,trip?.baseCurrency)
+    : null;
   // A saved expense uses its original local-to-base rate; the stop's current
   // rate only applies to new expenses. Never substitute 1 for unknown FX.
   const selectedRate = editingSameStop
-    ? savedStopRate(expenseToEdit?.localCurrency || expenseToEdit?.currency, expenseToEdit?.baseCurrency || trip?.baseCurrency, expenseToEdit?.exchangeRateUsed ?? expenseToEdit?.exchangeRate)
-    : savedStopRate(selectedStop?.currency,trip?.baseCurrency,selectedStop?.currentExchangeRate);
+    ? savedStopRate(originalLocalCurrency,expenseToEdit?.baseCurrency,expenseToEdit?.exchangeRateUsed ?? expenseToEdit?.exchangeRate)
+    : currentRateReview?.proof.exchangeRate ?? null;
   const exchangeRate = selectedRate ?? Number.NaN;
-  const newExpenseRateUnavailable = mode === 'add' && Boolean(selectedStop) && selectedRate===null;
-  const amountCurrencyLabel = mode==='add' && selectedStop && !isStopCurrency(selectedStop.currency) ? 'currency unavailable' : currency;
+  const newExpenseRateUnavailable = mode === 'add' && currentRateReview===null;
+  const rateReviewRequired = mode === 'add' && (!!rateConflict || (!!reviewedRate && !sameReviewedDestinationRate(reviewedRate,currentRateReview)));
+  const amountCurrencyLabel = isStopCurrency(editingSameStop ? originalLocalCurrency : selectedStop?.currency) ? currency : 'currency unavailable';
+
+  const refreshDestinationRate = async () => {
+    if(refreshingRate||isSubmitting||!rateReviewRequired)return;
+    const ownerScope=getActiveQueryScope(), targetStopId=effectiveStopId;
+    setRefreshingRate(true);
+    setRateRefreshError('');
+    try {
+      const refreshed=await onRefreshTrip();
+      const currentScope=getActiveQueryScope();
+      if(ownerScope.userId==='anon'||currentScope.userId!==ownerScope.userId||currentScope.region!==ownerScope.region)return;
+      const fresh=refreshed && (refreshed._id===selectedTripId||refreshed.id===selectedTripId) ? refreshed : null;
+      const freshStop=fresh?.stops?.find(stop=>stop._id===targetStopId);
+      const next=reviewedDestinationRate(targetStopId,freshStop,fresh?.baseCurrency);
+      if(!next){
+        setRateRefreshError('Could not verify a current rate for this destination. Check destination details or select another stop, then refresh again.');
+        return;
+      }
+      setReviewedRate(next);
+      completeRateReview();
+    } catch {
+      setRateRefreshError('Destination rate could not be refreshed. Your draft is still here; try again.');
+    } finally {
+      setRefreshingRate(false);
+    }
+  };
+
   const bookingPrefillMismatch = bookingPrefillUntouched && presetBookingCurrency !== selectedStop?.currency;
   const amountLocal = bookingPrefillMismatch ? '' : amountDraft;
   const parsedAmount = Number.parseFloat(amountLocal) || 0;
   const originalBase = expenseToEdit?.amountBase ?? expenseToEdit?.convertedAmountBase;
-  const baseAmountPreview = editingSameStop && parsedAmount === (expenseToEdit?.amountLocal ?? expenseToEdit?.amount) && typeof originalBase==='number' && Number.isFinite(originalBase)
+  const baseAmountPreview = editingSameStop && isStopCurrency(expenseToEdit?.baseCurrency) && parsedAmount === (expenseToEdit?.amountLocal ?? expenseToEdit?.amount) && typeof originalBase==='number' && Number.isFinite(originalBase)
     ? originalBase : selectedRate!==null && Number.isFinite(parsedAmount*selectedRate) ? parsedAmount*selectedRate : null;
 
   const isAmountValid = Number.isFinite(parsedAmount) && parsedAmount > 0;
@@ -907,7 +952,11 @@ function ExpenseFormInner({
   };
 
   const handleSubmit = () => {
-    if (isSubmitting) return;
+    if (isSubmitting || refreshingRate) return;
+    if (rateReviewRequired) {
+      showToast.warning('Review destination rate','Refresh the current destination rate and review the expense before saving again.');
+      return;
+    }
     clearSaveError();
     setSubmitAttempted(true);
     if (!selectedTripId) {
@@ -971,7 +1020,10 @@ function ExpenseFormInner({
         }
       : undefined;
 
+    if (mode==='add' && !currentRateReview) return;
+    if (mode==='add') setStopId(effectiveStopId);
     save(effectiveStopId, {
+      ...(mode==='add' && currentRateReview ? {expectedStopRate:currentRateReview.proof} : {}),
       title: title.trim(),
       category,
       amountLocal: parsedAmount,
@@ -1349,16 +1401,21 @@ function ExpenseFormInner({
                         name="stopId"
                         value={effectiveStopId}
                         onChange={(e) => setStopId(e.target.value)}
+                        disabled={mode==='edit'}
                         required
                         className="w-full border px-3 py-2"
                         style={TOKEN_SELECT_STYLE}
                       >
+                        {effectiveStopId && !stopOptions.some(option=>option.id===effectiveStopId) ? (
+                          <option value={effectiveStopId} disabled>Original or selected destination unavailable</option>
+                        ) : null}
                         {stopOptions.map((option) => (
                           <option key={option.id} value={option.id}>
                             {option.label}
                           </option>
                         ))}
                       </select>
+                      {mode==='edit' ? <p className="text-xs text-secondary">This expense keeps its original destination, currency and exchange rate.</p> : null}
                     </div>
                   </div>
 
@@ -2688,7 +2745,17 @@ function ExpenseFormInner({
 
       {/* Solid Footer Action Bar */}
       <Card variant="outlined" padding="sm">
-        {saveError && (
+        {rateReviewRequired ? (
+          <div role="alert" className="space-y-2 rounded-lg border border-red-400 p-3 text-sm text-red-800 dark:text-red-200">
+            <p><strong>Destination rate review required.</strong> The rate or currency changed or could not be verified. Your draft is still here. Refresh and review the local/base amount before saving again.</p>
+            {rateConflict ? <p>Previously reviewed: {reviewedRateLabel(rateConflict)}</p> : null}
+            {rateRefreshError ? <p>{rateRefreshError}</p> : null}
+            <Button type="button" variant="outline" size="sm" isLoading={refreshingRate} disabled={refreshingRate||isSubmitting} onClick={()=>void refreshDestinationRate()}>Refresh destination rate</Button>
+          </div>
+        ) : reviewedRate ? (
+          <p role="status" className="mb-2 rounded-lg border p-3 text-sm">Rate refreshed: {reviewedRateLabel(reviewedRate)}. Review the currency and base equivalent, then Save again. Nothing was resubmitted automatically.</p>
+        ) : null}
+        {saveError && !rateConflict && (
           <div role="alert" className="rounded-lg border border-red-400 p-3 text-sm text-red-800 dark:text-red-200">
             {paymentClaimConflict ? (
               <>
@@ -2757,7 +2824,7 @@ function ExpenseFormInner({
                   variant="primary"
                   className="w-full sm:w-auto"
                   isLoading={isSubmitting}
-                  disabled={isSubmitting || newExpenseRateUnavailable}
+                  disabled={isSubmitting || newExpenseRateUnavailable || rateReviewRequired || refreshingRate}
                   leftIcon={<AppIcon name="check" size={16} />}
                 >
                   {mode === 'edit' ? 'Save Changes' : 'Save Expense'}
@@ -2782,7 +2849,7 @@ function ExpenseFormInner({
                 variant="primary"
                 className="w-full sm:w-auto"
                 isLoading={isSubmitting}
-                disabled={isSubmitting || newExpenseRateUnavailable}
+                disabled={isSubmitting || newExpenseRateUnavailable || rateReviewRequired || refreshingRate}
                 leftIcon={<AppIcon name="check" size={16} />}
               >
                 {mode === 'edit' ? 'Save Changes' : 'Save Expense'}
@@ -2847,6 +2914,11 @@ function ExpenseFormInner({
 
 export function ExpenseFormClient(props: ExpenseFormClientProps) {
   const router = useRouter();
+  // Subscribe to account identity so a previous account's financial draft is
+  // never retained when the same trip route is opened by another account.
+  const { user } = useAuth();
+  const formRegion=useRegionStore(state=>state.regionCode);
+  const formScope=getActiveQueryScope();
   const { data: myTripsPages, isLoading: tripsLoading } = useMyTrips();
   const availableTrips = useMemo<ITrip[]>(
     () => myTripsPages?.pages.flatMap((page) => page?.trips || []) ?? [],
@@ -2948,7 +3020,7 @@ export function ExpenseFormClient(props: ExpenseFormClientProps) {
     );
   }
 
-  const formKey = `${props.mode}_${resolvedTripId}_${expenseToEdit?._id ?? 'new'}`;
+  const formKey = JSON.stringify([user?._id,formRegion,formScope.region,props.mode,resolvedTripId,expenseToEdit?._id ?? 'new']);
 
   return (
     <ExpenseFormInner
@@ -2958,6 +3030,10 @@ export function ExpenseFormClient(props: ExpenseFormClientProps) {
       availableTrips={availableTrips}
       selectedTripId={resolvedTripId}
       onSelectTrip={(nextId) => setSelectedTripIdState(nextId)}
+      onRefreshTrip={async()=>{
+        const result=await refetchTrip();
+        return result.isSuccess ? result.data ?? null : null;
+      }}
       expenseToEdit={(expenseToEdit as EditableExpense | null) ?? undefined}
       presetTitle={props.presetTitle}
       presetAmount={props.presetAmount}

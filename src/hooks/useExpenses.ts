@@ -7,7 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { expensesApi, type ExpensesQueryParams } from '@/api/expenses';
 import { useAuth } from '@/features/auth/AuthContext';
-import { getActiveQueryScope } from '@/lib/queryScope';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
 import { loadPublicTripAnalyticsForScope } from '@/lib/publicTripAnalytics';
 import type { PaginatedResponse } from '@/api/client';
 import { showToast } from '@/stores/toast.store';
@@ -219,11 +219,18 @@ function invalidateExpenseRelations(
   void queryClient.invalidateQueries({ queryKey: ['notifications'] });
 }
 
+function matchesExpenseMutationScope(scope?:QueryScope):boolean {
+  if(!scope)return true;
+  const active=getActiveQueryScope();
+  return scope.userId!=='anon'&&active.userId===scope.userId&&active.region===scope.region;
+}
+
 export function useCreateExpense() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ requestKey, ...data }: Partial<IExpense> & Record<string, unknown> & { requestKey?: string }) => {
+    mutationFn: async ({ requestKey, requestScope, ...data }: Partial<IExpense> & Record<string, unknown> & { requestKey?: string; requestScope?:QueryScope }) => {
+      if(!matchesExpenseMutationScope(requestScope))throw new Error('Account or region changed before saving the expense.');
       const response = await expensesApi.create(data, requestKey);
       if (!response.data?.expense) {
         throw new Error(response.message || 'Failed to create expense');
@@ -231,6 +238,7 @@ export function useCreateExpense() {
       return response.data.expense;
     },
     onSuccess: (expense, variables) => {
+      if(!matchesExpenseMutationScope(variables.requestScope))return;
       invalidateExpenseRelations(
         queryClient,
         expense.tripId || (variables.tripId as string | undefined),
@@ -244,7 +252,8 @@ export function useCreateExpense() {
           : 'Expense recorded successfully.',
       );
     },
-    onError: (err) => {
+    onError: (err,variables) => {
+      if(!matchesExpenseMutationScope(variables.requestScope))return;
       showToast.fromError(err, 'Failed to Add Expense');
     },
   });
@@ -257,16 +266,20 @@ export function useUpdateExpense() {
     mutationFn: async ({
       expenseId,
       data,
+      requestScope,
     }: {
       expenseId: string;
       data: Partial<IExpense> & Record<string, unknown>;
       tripId?: string;
       stopId?: string;
+      requestScope?:QueryScope;
     }) => {
+      if(!matchesExpenseMutationScope(requestScope))throw new Error('Account or region changed before updating the expense.');
       const response = await expensesApi.updateExpense(expenseId, data);
       return response.data?.expense;
     },
     onSuccess: (expense, variables) => {
+      if(!matchesExpenseMutationScope(variables.requestScope))return;
       invalidateExpenseRelations(
         queryClient,
         expense?.tripId || variables.tripId || (variables.data.tripId as string | undefined),
@@ -280,7 +293,8 @@ export function useUpdateExpense() {
           : 'Expense updated successfully.',
       );
     },
-    onError: (err) => {
+    onError: (err,variables) => {
+      if(!matchesExpenseMutationScope(variables.requestScope))return;
       showToast.fromError(err, 'Failed to Update Expense');
     },
   });

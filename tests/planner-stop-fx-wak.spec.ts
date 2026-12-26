@@ -19,7 +19,7 @@ async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'='st
     {_id:'primary',name:'Fixture Primary',city:'Fixture Primary',currency:'INR',order:0,currentExchangeRate:1},
     {_id:'legacy-idr',name:'Fixture IDR Stop',city:'Fixture IDR City',currency:'IDR',order:1,currentExchangeRate:mode==='stops'?undefined:0.005,budget:100000,totalSpentBase:100,totalSpentLocal:20000,expenseCount:1},
   ];
-  const expenses:Expense[]=[oldExpense];
+  const expenses:Expense[]=[{...oldExpense,splits:oldExpense.splits.map(split=>({...split}))}];
   const flights=[{_id:'fixture-flight',type:'departure',airline:'Fixture Air',flightNo:'FX100',from:'Fixture City',to:'Fixture Coast',date:'2026-12-28',time:'10:00',status:'confirmed',cost:500,currency:'INR'}];
   const stay=(id:string,name:string,cost:number,currency?:string,stopId?:string)=>({_id:id,hotelName:name,address:'Fixture Avenue',checkIn:'2026-12-28',checkOut:'2026-12-29',confirmationNo:'',contact:'',notes:'',status:'confirmed',cost,currency,stopId});
   const accommodations=mode==='links'?[
@@ -33,6 +33,7 @@ async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'='st
   let releaseLookup=()=>{};
   let lookupGate=Promise.resolve();
   const state={stops,expenses,plan,stopWrites:[] as Record<string,unknown>[],rateWrites:[] as Record<string,unknown>[],expenseWrites:[] as Record<string,unknown>[],bookingWrites:[] as Record<string,unknown>[],unexpectedWrites:[] as string[],
+    rateProofGuard:false,tripReadsFail:false,expenseAttempts:[] as {body:Record<string,unknown>;key:string}[],historicalEdits:[] as Record<string,unknown>[],
     budgetReads:0,budgetUnavailableReads:0,budgetUnavailable:mode==='links',lookupRequests:0,lookupResponse:'unavailable' as 'unavailable'|'delayed',waitLookup:()=>{lookupGate=new Promise(resolve=>releaseLookup=resolve);},releaseLookup:()=>releaseLookup()};
   const trip=()=>({_id:ID,id:ID,title:'Fixture FX Journey',ownerId:OWNER.id,createdBy:OWNER.id,baseCurrency:'INR',status:'active',startDate:'2026-12-20',endDate:'2026-12-29',totalSpentBase:mode==='stops'?expenses.reduce((sum,e)=>sum+e.amountBase,0):1320,totalBudget:10000,stopCount:stops.length,members:[{...OWNER,role:'owner',isActive:true}],stops});
   const ledger=(rows:Expense[])=>({expenses:rows,pagination:{page:1,limit:30,total:rows.length,totalCount:rows.length,totalPages:1}});
@@ -67,11 +68,32 @@ async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'='st
       return ok({stop:stops[1]});
     }
     if(path==='/api/v1/expenses'&&method==='POST'){
-      const payload=req.postDataJSON();state.expenseWrites.push(payload);
-      const e={...oldExpense,_id:'fixture-new-expense',id:'fixture-new-expense',title:payload.title,amount:payload.amountLocal,amountLocal:payload.amountLocal,
-        amountBase:60,exchangeRateUsed:0.006,date:payload.date,splits:[{userId:OWNER.id,amountLocal:payload.amountLocal,amountBase:60,percentage:100}]};
-      expenses.push(e);stops[1].totalSpentLocal=30000;stops[1].totalSpentBase=160;stops[1].expenseCount=2;
+      const payload=req.postDataJSON();
+      state.expenseAttempts.push({body:payload,key:req.headers()['idempotency-key']});
+      const actual=stops.find(stop=>stop._id===payload.stopId);
+      const rate=actual?.currentExchangeRate;
+      if(state.rateProofGuard){
+        if(!actual||typeof rate!=='number'||!Number.isFinite(rate)||rate<=0){
+          return route.fulfill({status:409,json:{success:false,error:{code:'INVALID_STOP_EXCHANGE_RATE',message:'Synthetic current rate unavailable'}}});
+        }
+        const proof=payload.expectedStopRate;
+        if(!proof||proof.localCurrency!==actual.currency||proof.baseCurrency!=='INR'||proof.exchangeRate!==rate){
+          return route.fulfill({status:409,json:{success:false,error:{code:'EXPENSE_RATE_REVIEW_REQUIRED',message:'Synthetic destination rate changed'}}});
+        }
+      }
+      state.expenseWrites.push(payload);
+      const appliedRate=state.rateProofGuard?rate!:0.006,baseAmount=Number((payload.amountLocal*appliedRate).toFixed(2));
+      const id='fixture-new-expense-'+state.expenseWrites.length;
+      const e={...oldExpense,_id:id,id,title:payload.title,amount:payload.amountLocal,amountLocal:payload.amountLocal,
+        amountBase:baseAmount,exchangeRateUsed:appliedRate,date:payload.date,splits:[{userId:OWNER.id,amountLocal:payload.amountLocal,amountBase:baseAmount,percentage:100}]};
+      expenses.push(e);if(stops[1]){stops[1].totalSpentLocal=expenses.reduce((sum,row)=>sum+row.amountLocal,0);stops[1].totalSpentBase=expenses.reduce((sum,row)=>sum+row.amountBase,0);stops[1].expenseCount=expenses.length;}
       return route.fulfill({status:201,json:{success:true,data:{expense:e}}});
+    }
+    if(path==='/api/v1/expenses/fixture-old-expense'&&method==='PATCH'){
+      const body=req.postDataJSON();state.historicalEdits.push(body);
+      if('expectedStopRate' in body||'stopId' in body)return route.fulfill({status:400,json:{success:false,message:'Fixture rejects edit rate proof or stop mutation'}});
+      expenses[0]={...expenses[0],title:body.title??expenses[0].title};
+      return ok({expense:expenses[0]});
     }
     if(path===API+'/plan/accommodations'&&method==='POST'){
       const payload=req.postDataJSON();state.bookingWrites.push(payload);accommodations.push(stay('created-stay',payload.hotelName,payload.cost,payload.currency));plan.version++;state.budgetUnavailable=true;
@@ -82,7 +104,7 @@ async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'='st
       return ok(plan);
     }
     if(method!=='GET'){state.unexpectedWrites.push(method+' '+path);return route.fulfill({status:405,json:{success:false,message:'Synthetic fixture only'}});}
-    if(path===API)return ok({trip:trip()});
+    if(path===API)return state.tripReadsFail?route.fulfill({status:503,json:{success:false,error:{code:'FIXTURE_UNAVAILABLE',message:'Synthetic trip refresh unavailable'}}}):ok({trip:trip()});
     if(path==='/api/v1/trips')return ok({trips:[trip()],pagination:{page:1,totalPages:1,total:1}});
     if(path===API+'/plan/budget'){
       state.budgetReads++;
@@ -92,7 +114,7 @@ async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'='st
     }
     if(path.startsWith(API+'/plan'))return ok(plan);
     if(path===API+'/members')return ok({members:trip().members});
-    if(path==='/api/v1/expenses/fixture-old-expense')return ok({expense:oldExpense});
+    if(path==='/api/v1/expenses/fixture-old-expense')return ok({expense:expenses[0]});
     if(path.startsWith('/api/v1/expenses/stop/'))return ok(path.endsWith('/summary')?{categoryBreakdown:[]}:ledger(expenses));
     if(path.startsWith('/api/v1/expenses/trip/'))return ok(ledger(expenses));
     return ok({});
@@ -316,5 +338,111 @@ test('WAK-PLAN-BOOK-FX-001 unknown booking currency remains unavailable, matchin
   await expect(page.getByText(/Booking currency: IDR/)).toBeVisible();
   expect(state.expenseWrites).toHaveLength(0);
   expect(state.bookingWrites).toHaveLength(0);
+  expect(state.unexpectedWrites).toEqual([]);
+});
+
+const reviewedUuid=/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
+test('WAK-FX-STOP-001 reviewed create rate mismatch rejects stale proof, failed refresh retains draft, explicit refresh and new Save only',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Synthetic fixture only');
+  const state=await fixture(context);
+  state.rateProofGuard=true;state.stops[1].currentExchangeRate=0.005;
+  await page.goto(JOURNEY+'/expenses'); // warm exact ledger route
+  await page.goto(expenseRoute+'?stopId=legacy-idr');
+  const title=page.locator('input[name="title"]'),amount=page.locator('input[name="amountLocal"]');
+  await title.fill('Fixture reviewed rate lunch');await amount.fill('10000');
+  await expect(page.getByText(/≈ ₹50\.00/).first()).toBeVisible();
+  const save=page.getByRole('button',{name:'Save Expense',exact:true});
+  state.stops[1].currentExchangeRate=0.006;
+  await save.click();
+  const alert=page.getByRole('alert').filter({hasText:'Destination rate review required.'});
+  await expect(alert).toBeVisible();await expect(save).toBeDisabled();
+  await expect(title).toHaveValue('Fixture reviewed rate lunch');await expect(amount).toHaveValue('10000');
+  expect(state.expenses).toHaveLength(1);expect(state.expenseWrites).toHaveLength(0);
+  expect(state.expenseAttempts).toHaveLength(1);
+  expect(state.expenseAttempts[0].key).toMatch(reviewedUuid);
+  expect(state.expenseAttempts[0].body.expectedStopRate).toEqual({localCurrency:'IDR',baseCurrency:'INR',exchangeRate:0.005});
+  expect(state.expenseAttempts[0].body).not.toHaveProperty('requestScope');
+  expect(state.expenseAttempts[0].body).not.toHaveProperty('requestKey');
+  const refresh=alert.getByRole('button',{name:'Refresh destination rate',exact:true});
+  state.tripReadsFail=true;
+  await refresh.click();
+  await expect(alert.getByText(/Could not verify a current rate/)).toBeVisible({timeout:60_000});
+  await expect(save).toBeDisabled();await expect(title).toHaveValue('Fixture reviewed rate lunch');
+  expect(state.expenseAttempts).toHaveLength(1);
+  state.tripReadsFail=false;
+  await refresh.click();
+  await expect(page.getByRole('status').filter({hasText:'Rate refreshed: 1 IDR = 0.006 INR'})).toBeVisible();
+  await expect(page.getByText(/≈ ₹60\.00/).first()).toBeVisible();
+  await expect(title).toHaveValue('Fixture reviewed rate lunch');await expect(amount).toHaveValue('10000');
+  await expect(save).toBeEnabled();
+  expect(state.expenseAttempts).toHaveLength(1); // refresh did not write
+  await save.click();
+  await expect(page).toHaveURL(new RegExp(JOURNEY+'/expenses/?$'));
+  expect(state.expenseAttempts).toHaveLength(2);expect(state.expenseWrites).toHaveLength(1);
+  const second=state.expenseAttempts[1];
+  expect(second.key).toMatch(reviewedUuid);expect(second.key).not.toBe(state.expenseAttempts[0].key);
+  expect(second.body.expectedStopRate).toEqual({localCurrency:'IDR',baseCurrency:'INR',exchangeRate:0.006});
+  expect(state.expenses.map(row=>row.amountBase)).toEqual([100,60]);
+  expect(state.unexpectedWrites).toEqual([]);
+});
+
+test('WAK-FX-STOP-001 invalid persisted current rate requires review; same reviewed body keeps UUID, tiny precision exact and historical stop immutable',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Synthetic fixture only');
+  const state=await fixture(context);
+  state.rateProofGuard=true;state.stops[1].currentExchangeRate=0.005;
+  await page.goto(JOURNEY+'/expenses');
+  await page.goto(expenseRoute+'?stopId=legacy-idr');
+  const title=page.locator('input[name="title"]'),amount=page.locator('input[name="amountLocal"]');
+  await title.fill('Fixture same reviewed lunch');await amount.fill('10000');
+  await expect(page.getByText(/≈ ₹50\.00/).first()).toBeVisible();
+  const save=page.getByRole('button',{name:'Save Expense',exact:true});
+  state.stops[1].currentExchangeRate=undefined;
+  await save.click();
+  const alert=page.getByRole('alert').filter({hasText:'Destination rate review required.'});
+  await expect(alert).toBeVisible();
+  expect(state.expenseAttempts).toHaveLength(1);
+  const refresh=alert.getByRole('button',{name:'Refresh destination rate'});
+  await refresh.click();
+  await expect(alert.getByText(/Could not verify a current rate/)).toBeVisible();
+  await expect(save).toBeDisabled();await expect(title).toHaveValue('Fixture same reviewed lunch');
+  expect(state.expenseAttempts).toHaveLength(1);
+  state.stops[1].currentExchangeRate=0.005;
+  await refresh.click();
+  await expect(page.getByRole('status').filter({hasText:'Rate refreshed: 1 IDR = 0.005 INR'})).toBeVisible();
+  await expect(save).toBeEnabled();
+  await save.click();await expect(page).toHaveURL(new RegExp(JOURNEY+'/expenses/?$'));
+  expect(state.expenseAttempts).toHaveLength(2);
+  expect(state.expenseAttempts[1]).toEqual(state.expenseAttempts[0]);
+  expect(state.expenses.map(row=>row.amountBase)).toEqual([100,50]);
+
+  state.stops[1].currentExchangeRate=0.00000001;
+  await page.goto(expenseRoute+'?stopId=legacy-idr');
+  await title.fill('Fixture tiny reviewed rate');await amount.fill('100000000');
+  await expect(page.getByText(/≈ ₹1\.00/).first()).toBeVisible();
+  await save.click();await expect(page).toHaveURL(new RegExp(JOURNEY+'/expenses/?$'));
+  expect(state.expenseAttempts.at(-1)?.body.expectedStopRate).toEqual({localCurrency:'IDR',baseCurrency:'INR',exchangeRate:0.00000001});
+  expect(state.expenses.map(row=>row.amountBase)).toEqual([100,50,1]);
+
+  state.stops[1].currentExchangeRate=0.006;
+  await page.goto(JOURNEY+'/expenses/edit?expenseId=fixture-old-expense');
+  const stop=page.getByLabel('Stop & currency');
+  await expect(stop).toBeDisabled();await expect(stop).toHaveValue('legacy-idr');
+  await expect(page.getByText(/≈ ₹100\.00/).first()).toBeVisible();
+  await expect(page.getByText(/≈ ₹120\.00/)).toHaveCount(0);
+  await title.fill('Fixture historical title edited');
+  await page.getByRole('button',{name:'Save Changes',exact:true}).click();
+  await expect(page).toHaveURL(/\/expenses\/fixture-old-expense$/);
+  expect(state.historicalEdits).toHaveLength(1);
+  expect(state.historicalEdits[0]).not.toHaveProperty('expectedStopRate');
+  expect(state.historicalEdits[0]).not.toHaveProperty('stopId');
+  expect(state.historicalEdits[0]).not.toHaveProperty('requestScope');
+  expect(state.historicalEdits[0]).toMatchObject({amountLocal:20000,title:'Fixture historical title edited'});
+  expect(state.expenses[0]).toMatchObject({amountBase:100,exchangeRateUsed:0.005,stopId:'legacy-idr'});
+  // Missing original stop is displayed as unavailable, never relabeled to primary.
+  state.stops.splice(state.stops.findIndex(row=>row._id==='legacy-idr'),1);
+  await page.goto(JOURNEY+'/expenses/edit?expenseId=fixture-old-expense');
+  await expect(stop).toBeDisabled();await expect(stop).toHaveValue('legacy-idr');
+  await expect(stop.locator('option:checked')).toHaveText('Original or selected destination unavailable');
+  await expect(page.getByText(/≈ ₹100\.00/).first()).toBeVisible();
   expect(state.unexpectedWrites).toEqual([]);
 });
