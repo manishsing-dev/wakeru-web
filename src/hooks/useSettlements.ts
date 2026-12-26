@@ -8,6 +8,9 @@ import { ledgerApi } from '@/api/ledger';
 import { settlementsApi } from '@/api/settlements';
 import { showToast } from '@/stores/toast.store';
 import { queryKeys } from './queryKeys';
+import { confirmsReviewedReversal, type ReversalReview } from '@/lib/settlementClaimReview';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { applyCommittedClaimWithdrawal, sameClaimScope } from '@/lib/settlementClaimNotifications';
 
 interface SettlementNotificationMeta {
   notificationStatus?: string;
@@ -312,31 +315,27 @@ export function useRevertPayment() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({
-      tripId,
-      transactionId,
-      reason,
-    }: {
-      tripId: string;
-      transactionId: string;
-      reason?: string;
-    }) => {
-      const response = await settlementsApi.revertPayment(
-        tripId,
-        transactionId,
-        reason,
-      );
+    mutationFn: async ({review,scope,idempotencyKey,reason}:{review:ReversalReview;scope:QueryScope;idempotencyKey:string;reason?:string})=>{
+      if(!sameClaimScope(scope,getActiveQueryScope()))throw new Error('Review the active account before withdrawing a claim.');
+      const response=await settlementsApi.revertPayment(review.tripId,review.transactionId,{claimId:review.claimId,version:review.version,...(reason?{reason}:{})},idempotencyKey);
+      if(!response.data||!confirmsReviewedReversal(response.data,review))throw new Error('Withdrawal outcome not confirmed. Refresh and review the latest transaction before retrying.');
       return response.data;
     },
-    onSuccess: (_res, { tripId }) => {
-      invalidateTripSettlementQueries(queryClient, tripId, true);
-      void queryClient.invalidateQueries({ queryKey: ['settlements'] });
+    onSuccess: async (res, {review,scope}) => {
+      if(!sameClaimScope(scope,getActiveQueryScope()))return;
+      if(res.closedClaimId!==null)await applyCommittedClaimWithdrawal(queryClient,scope,{accountId:scope.userId,tripId:review.tripId,transactionId:review.transactionId,claimId:res.closedClaimId});
+      if(!sameClaimScope(scope,getActiveQueryScope()))return;
+      invalidateTripSettlementQueries(queryClient, review.tripId, true);
       void queryClient.invalidateQueries({ queryKey: ['balances'] });
       void queryClient.invalidateQueries({ queryKey: ['friends'] });
-      showToast.info('Payment Reverted', 'Transaction reset back to pending.');
+      showToast.info(res.closedClaimId!==null?'Claim withdrawn':'Transfer reset','The reviewed transaction returned to pending.');
     },
-    onError: (err) => {
-      showToast.fromError(err, 'Revert Failed');
+    onError: (_err, {review,scope}) => {
+      if(!sameClaimScope(scope,getActiveQueryScope()))return;
+      // Even a failed transport may have committed; never infer which claim
+      // closed, or display a false terminal state. Refresh authoritative data.
+      invalidateTripSettlementQueries(queryClient,review.tripId,true);
+      showToast.error('Withdrawal not confirmed','The claim may have changed. Review the refreshed transaction before retrying.');
     },
   });
 }

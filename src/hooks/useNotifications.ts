@@ -6,6 +6,8 @@ import {
 import { useAuth } from '@/features/auth/AuthContext';
 import { queryKeys } from './queryKeys';
 import { showToast } from '@/stores/toast.store';
+import { getActiveQueryScope } from '@/lib/queryScope';
+import { applyClaimWithdrawals, knownClaimWithdrawals, sameClaimScope } from '@/lib/settlementClaimNotifications';
 
 interface NotificationsListPayload {
   notifications: NotificationItem[];
@@ -60,13 +62,16 @@ export function useNotifications(
     refetchInterval: options?.refetchInterval ?? false,
     retry: false,
     queryFn: async (): Promise<NotificationsListPayload> => {
+      const scope=getActiveQueryScope();
       const response = await notificationsApi.getNotifications(filters);
-      const payload: NotificationsListPayload = response.data || {
+      const raw: NotificationsListPayload = response.data || {
         notifications: [],
         pagination: { total: 0, page: 1, limit: 20, pages: 1 },
       };
+      const {payload}=applyClaimWithdrawals(raw,knownClaimWithdrawals(queryClient,scope));
       // Keep the header bell badge and Notifications page counter in lockstep (WAK-26)
       if (
+        sameClaimScope(scope,getActiveQueryScope()) &&
         !filters?.unreadOnly &&
         !filters?.type &&
         typeof payload.unreadCount === 'number'

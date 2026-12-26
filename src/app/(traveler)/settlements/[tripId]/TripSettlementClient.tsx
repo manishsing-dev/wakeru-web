@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useInfiniteTripExpenses } from '@/hooks/useExpenses';
@@ -23,6 +23,8 @@ import {
 } from '@/hooks/useSettlements';
 import { useTrip } from '@/hooks/useTrips';
 import { formatCurrency, formatDate, getInitials } from '@/lib/formatters';
+import { getActiveQueryScope } from '@/lib/queryScope';
+import { isExactSettlementParticipant, reviewedClaimId, reviewSettlementReversal, reversalReceipt, type ReversalReceipt } from '@/lib/settlementClaimReview';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type { IExpense } from '@/types/expense.types';
@@ -66,7 +68,8 @@ interface TripSettlementTx {
   claimedAmountBase?: number;
   status?: string;
   paymentMethod?: string;
-  claimId?: string;
+  claimId?: string | null;
+  version?: number;
   settledExpenseIds?: string[];
   initiatedAt?: string;
   confirmedAt?: string;
@@ -101,12 +104,6 @@ interface HistoryRecord {
 }
 
 type SettlementFilter = 'all' | 'you_owe' | 'to_receive' | 'awaiting' | 'completed';
-
-function getParticipantId(p: string | ParticipantRef | undefined): string {
-  if (!p) return '';
-  if (typeof p === 'string') return p.trim();
-  return String(p.firebaseUid || p.userId || p._id || p.id || '').trim();
-}
 
 function getParticipantCandidateIds(p: unknown): string[] {
   if (!p) return [];
@@ -152,6 +149,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   const [expandedTxnId, setExpandedTxnId] = useState<string | null>(null);
   const [breakdownModalTxn, setBreakdownModalTxn] = useState<TripSettlementTx | null>(null);
   const [upiModalLink, setUpiModalLink] = useState<string | null>(null);
+  const reversalReceiptRef=useRef<ReversalReceipt|null>(null);
   const [rejectTxnId, setRejectTxnId] = useState<string | null>(null);
   const [rejectClaimId, setRejectClaimId] = useState<string | undefined>(undefined);
   const [rejectReason, setRejectReason] = useState('');
@@ -212,6 +210,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   const settlementRecord = (settlementData as
     | {
         settlement?: {
+          tripId?:string;
           transactions?: TripSettlementTx[];
           baseCurrency?: string;
           totalTransactions?: number;
@@ -224,6 +223,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         };
       }
     | undefined)?.settlement;
+  const claimReviewCurrent=settlementRecord?.tripId===tripId&&!isError&&!isFetching&&!settlementRecord?.isStale;
   const transactions = useMemo(
     () => settlementRecord?.transactions ?? [],
     [settlementRecord],
@@ -354,10 +354,16 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     });
   };
 
-  const handleConfirm = (txnId: string, claimId?: string) => {
+  const handleConfirm = (tx:TripSettlementTx) => {
+    const claimId=reviewedClaimId(tx);
+    if(!claimReviewCurrent||claimId===undefined||typeof tx.to!=='string'||!currentUids.has(tx.to)){
+      showToast.info('Review latest claim','Refresh the settlement before confirming a payment.');
+      refreshAll();
+      return;
+    }
     confirmTransaction(
-      { tripId, transactionId: txnId, claimId },
-      { onSuccess: refreshAll },
+      { tripId, transactionId: tx._id, claimId:claimId??undefined },
+      { onSuccess: refreshAll,onError:refreshAll },
     );
   };
 
@@ -395,17 +401,31 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     );
   };
 
-  const handleRevert = (txnId: string) => {
+  const handleRevert = (tx:TripSettlementTx) => {
+    const review=claimReviewCurrent?reviewSettlementReversal(tx,currentUids,tripId,settlementRecord?.tripId):null;
+    if(!review){
+      showToast.info('Review latest claim','Refresh and confirm the current claim identity before withdrawing.');
+      refreshAll();
+      return;
+    }
+    const scope=getActiveQueryScope();
+    const receipt=reversalReceipt(reversalReceiptRef.current,scope,review,()=>globalThis.crypto?.randomUUID?.());
+    if(!receipt){
+      showToast.error('Secure withdrawal unavailable','Refresh in a secure browser before submitting.');
+      return;
+    }
+    reversalReceiptRef.current=receipt;
     showConfirmDialog({
-      title: 'Undo Payment Claim?',
-      message:
-        'This withdraws your unconfirmed payment claim and resets the transfer back to pending.',
-      confirmLabel: 'Withdraw Claim',
+      title: review.claimId!==null?'Undo Payment Claim?':'Revert Unconfirmed Transfer?',
+      message: review.claimId!==null
+        ? 'This withdraws only the reviewed unconfirmed payment claim and resets its transfer back to pending.'
+        : 'This resets the reviewed legacy unconfirmed transfer to pending, without closing a named claim.',
+      confirmLabel: review.claimId!==null?'Withdraw Claim':'Revert Transfer',
       destructive: true,
       onConfirm: () => {
         revertPayment(
-          { tripId, transactionId: txnId },
-          { onSuccess: refreshAll },
+          {review,scope,idempotencyKey:receipt.key},
+          {onSuccess:refreshAll,onError:refreshAll},
         );
       },
     });
@@ -421,6 +441,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         claimId: rejectClaimId,
       },
       {
+        onError:refreshAll,
         onSuccess: () => {
           setRejectTxnId(null);
           setRejectClaimId(undefined);
@@ -597,6 +618,11 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   ) => {
     const status = (tx.status || 'pending').toLowerCase();
     const btnSize = 'sm' as const;
+    const exactReceiver=typeof tx.to==='string'&&currentUids.has(tx.to);
+    const claimIdentity=reviewedClaimId(tx);
+    const canConfirmClaim=claimReviewCurrent&&claimIdentity!==undefined;
+    const canReviewReversal=claimReviewCurrent&&Boolean(reviewSettlementReversal(tx,currentUids,tripId,settlementRecord?.tripId));
+
 
     return (
       <div className={`flex flex-wrap items-center gap-1.5 ${compact ? 'justify-end' : ''}`}>
@@ -644,13 +670,14 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
           </Button>
         ) : null}
 
-        {role === 'receiver' && status === 'initiated' ? (
+        {exactReceiver && status === 'initiated' ? (
           <>
             <Button
               variant="primary"
               size={btnSize}
               isLoading={isConfirming}
-              onClick={() => handleConfirm(tx._id, tx.claimId)}
+              disabled={!canConfirmClaim}
+              onClick={() => handleConfirm(tx)}
             >
               Confirm
             </Button>
@@ -658,13 +685,16 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               variant="danger"
               size={btnSize}
               isLoading={isRejecting}
+              disabled={!canConfirmClaim}
               onClick={() => {
+                if(!canConfirmClaim)return;
                 setRejectTxnId(tx._id);
-                setRejectClaimId(tx.claimId);
+                setRejectClaimId(claimIdentity??undefined);
               }}
             >
               Reject
             </Button>
+            {!canConfirmClaim && <Typography variant="caption" color="textTertiary">Refresh to review the current claim.</Typography>}
           </>
         ) : null}
 
@@ -680,16 +710,20 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         ) : null}
 
         {/* Confirmed settlements are strictly locked — never expose Revert after confirmation */}
-        {(role === 'payer' || role === 'receiver') &&
+        {isExactSettlementParticipant(tx,currentUids) &&
         (status === 'initiated' || status === 'disputed') ? (
-          <Button
-            variant="ghost"
-            size={btnSize}
-            isLoading={isReverting}
-            onClick={() => handleRevert(tx._id)}
-          >
-            {status === 'initiated' ? 'Withdraw' : 'Revert'}
-          </Button>
+          <>
+            <Button
+              variant="ghost"
+              size={btnSize}
+              isLoading={isReverting}
+              disabled={!canReviewReversal}
+              onClick={() => handleRevert(tx)}
+            >
+              {status === 'initiated' ? 'Withdraw' : 'Revert'}
+            </Button>
+            {!canReviewReversal && <Typography variant="caption" color="textTertiary">Claim identity unavailable. Refresh before withdrawal.</Typography>}
+          </>
         ) : null}
 
         {role === 'observer' && status !== 'confirmed' ? (

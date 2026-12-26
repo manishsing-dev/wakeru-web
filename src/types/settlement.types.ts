@@ -37,6 +37,8 @@ export interface ISettlementTransaction {
   initiatedAt?: string;
   confirmedAt?: string;
   notes?: string;
+  claimId?: string | null;
+  version?: number;
 }
 
 export interface ISettlement {

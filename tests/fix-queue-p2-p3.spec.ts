@@ -670,7 +670,7 @@ test('WAK-01 confirmation disappears in the current tab and on another tab after
     const pending = confirmations.length===0;
     const notice = {_id:'notice1',type:'SETTLEMENT_REQUEST',title:'Payment Sent',message:'Test payment',
       isRead:!pending,isActionable:pending,createdAt:'2026-12-18T10:00:00Z',
-      data:{tripId:'trip_goa',transactionId:'tx_1',claimId:'claim1',claimStatus:pending?'pending_confirmation':'confirmed'},
+      data:{tripId:'trip_goa',transactionId:'tx_1',claimId:'claim_1',claimStatus:pending?'pending_confirmation':'confirmed'},
       actionButtons:pending?[{label:'Confirm Received',action:'confirm_payment',value:'tx_1',style:'primary'}]:[]};
     const data = url.includes('/auth/me') ? {user:TEST_USER} :
       url.includes('/notifications') ? {notifications:[notice],unreadCount:pending?1:0,pagination:{page:1,totalPages:1,total:1}} : {};
@@ -688,7 +688,7 @@ test('WAK-01 confirmation disappears in the current tab and on another tab after
   await expect(page.getByText('Confirm Received',{exact:true})).toHaveCount(0,{timeout:10000});
   await other.getByRole('button',{name:'Refresh',exact:true}).click({timeout:10000});
   await expect(other.getByText('Confirm Received',{exact:true})).toHaveCount(0,{timeout:10000});
-  expect(confirmations).toEqual([{claimId:'claim1'}]);
+  expect(confirmations).toEqual([{claimId:'claim_1'}]);
 });
 
 test('WEB-06 trip expense proxy rejects conflicting trips before forwarding and retains the retry key',async ({context,page})=>{

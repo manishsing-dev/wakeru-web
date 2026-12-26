@@ -105,13 +105,15 @@ export const settlementsApi = {
   revertPayment: async (
     tripId: string,
     transactionId: string,
-    reason?: string,
+    review: { claimId:string|null;version:number;reason?:string },
+    idempotencyKey:string,
   ): Promise<
-    ApiResponse<{ transaction: ISettlementTransaction; settlement: ISettlement }>
+    ApiResponse<{ transaction: ISettlementTransaction; settlement: ISettlement;closedClaimId:string|null }>
   > => {
     return apiClient.post(
-      `/settlements/trip/${tripId}/transactions/${transactionId}/revert`,
-      { reason },
+      `/settlements/trip/${encodeURIComponent(tripId)}/transactions/${encodeURIComponent(transactionId)}/revert`,
+      review,
+      {idempotencyKey},
     );
   },
 
