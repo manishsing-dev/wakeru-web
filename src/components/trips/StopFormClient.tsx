@@ -26,6 +26,7 @@ import { Skeleton } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Typography } from '@/design-system/components/Typography';
 import { initialStopRate, parseStopRate } from './stopExchangeRate';
+import { isStopQuotaReached } from './stopQuota';
 
 interface PlaceSearchResult {
   name?: string;
@@ -125,8 +126,10 @@ function StopFormInner({
 
   const addStop = useAddStop();
   const updateStop = useUpdateStop();
-  const { getLimitStatus } = useEntitlements();
+  const { getLimitStatus, entitlements, isLoading: entitlementLoading, isError: entitlementError } = useEntitlements();
   const stopsLimit = getLimitStatus('stopsPerTrip');
+  const quotaKnown = Boolean(entitlements) && !entitlementError;
+  const quotaReached = isStopQuotaReached(mode, stopsCount, stopsLimit.total, quotaKnown);
 
   const [name, setName] = useState(existingStop?.name || '');
   const [city, setCity] = useState(existingStop?.city || existingStop?.name || '');
@@ -394,16 +397,11 @@ function StopFormInner({
       return;
     }
 
-    if (
-      mode === 'add' &&
-      stopsLimit.total !== null &&
-      stopsCount >= stopsLimit.total
-    ) {
+    if (quotaReached) {
       showToast.warning(
         'Stop Limit Reached',
-        'Upgrade your plan to add more stops to this trip.',
+        'This trip has reached its current plan limit. Review your plan or return to the trip.',
       );
-      router.push('/plans');
       return;
     }
 
@@ -487,13 +485,45 @@ function StopFormInner({
           </div>
         </div>
 
-        {mode === 'add' && stopsLimit.total !== null ? (
+        {mode === 'add' && quotaKnown && stopsLimit.total !== null ? (
           <Badge variant="neutral" size="sm">
             {stopsCount} / {stopsLimit.total} stops used
           </Badge>
         ) : null}
       </div>
 
+      {mode === 'add' && entitlementLoading && !entitlements ? (
+        <Card variant="outlined" padding="md">
+          <Typography variant="body" role="status">Checking your destination limit…</Typography>
+        </Card>
+      ) : quotaReached ? (
+        <Card variant="outlined" padding="md" className="space-y-3">
+          <Typography variant="subtitle" weight="bold">Destination stop limit reached</Typography>
+          <Typography variant="bodySm" color="textSecondary">
+            This trip uses {stopsCount} of {stopsLimit.total} stops on your current plan.
+            You can return to your trip or review available plans. Nothing has been submitted.
+          </Typography>
+          {isDirty ? (
+            <Typography variant="caption" color="textSecondary">Your unsubmitted details are still here while you remain on this page.</Typography>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={handleRequestLeave}>Back</Button>
+            <Button type="button" variant="primary" onClick={() => {
+              if (!isDirty) {
+                router.push('/plans');
+                return;
+              }
+              showConfirmDialog({
+                title: 'Leave unsaved destination?',
+                message: 'Your unsubmitted destination details will be lost if you leave to review plans.',
+                cancelLabel: 'Stay here',
+                confirmLabel: 'Review plans',
+                onConfirm: () => router.push('/plans'),
+              });
+            }}>Review plans</Button>
+          </div>
+        </Card>
+      ) : (
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
           {/* Left Column: Destination, Currency & Schedule */}
@@ -904,6 +934,7 @@ function StopFormInner({
           </div>
         </Card>
       </form>
+      )}
     </div>
   );
 }
