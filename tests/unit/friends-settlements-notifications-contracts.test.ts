@@ -229,7 +229,9 @@ test('TripSettlementClient excludes confirmed transactions from owed/receivable 
     'utf-8',
   );
 
-  assert.equal(source.includes(".filter((t) => (t.status || 'pending').toLowerCase() !== 'confirmed')"), true);
+  assert.equal(source.includes('.filter((t) => isOutstandingSettlement(t.status))'), true);
+  // Runtime status helper coverage in settlement-export-status-wak.test.ts now
+  // also asserts unknown/missing status is excluded rather than treated as pending.
   assert.equal(source.includes('entry.amount ?? entry.amountBase'), true);
   assert.equal(source.includes('entry.timestamp || entry.createdAt'), true);
   assert.equal(source.includes('entry.notes || entry.metadata?.notes || entry.metadata?.reason'), true);

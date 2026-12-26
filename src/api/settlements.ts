@@ -181,10 +181,10 @@ export const settlementsApi = {
   exportSettlement: async (
     tripId: string,
     format: 'json' | 'csv' = 'json',
-  ): Promise<ApiResponse<Record<string, unknown>> | string> => {
-    return apiClient.get(`/settlements/trip/${tripId}/export`, {
+  ): Promise<string> => {
+    return apiClient.get<string>(`/settlements/trip/${encodeURIComponent(tripId)}/export`, {
       params: { format },
-      responseType: format === 'csv' ? 'text' : 'json',
+      responseType: 'text',
     });
   },
 
