@@ -359,6 +359,9 @@ function ListingMapPin({ businessId, latitude, longitude }: {
   const valid = Boolean(lat.trim() && lng.trim())
     && Math.abs(coordinates.latitude) <= 90 && Math.abs(coordinates.longitude) <= 180
     && (coordinates.latitude !== 0 || coordinates.longitude !== 0);
+  const savedPinValid = typeof latitude === 'number' && typeof longitude === 'number'
+    && Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180
+    && (latitude !== 0 || longitude !== 0);
   const overview = `/vendor/businesses/${businessId}/overview`;
 
   return (
@@ -369,6 +372,7 @@ function ListingMapPin({ businessId, latitude, longitude }: {
           setError('Choose a map pin or enter valid latitude and longitude.');
           return;
         }
+        setError('');
         try {
           await update.mutateAsync({ id: businessId, data: coordinates });
           router.push(overview);
@@ -379,7 +383,7 @@ function ListingMapPin({ businessId, latitude, longitude }: {
         <h2 className="text-sm font-semibold">Set map pin</h2>
         <LeafletMap
           height={240}
-          initialRegion={{ latitude: latitude || 20.59, longitude: longitude || 78.96 }}
+          initialRegion={savedPinValid ? { latitude: latitude!, longitude: longitude! } : { latitude: 20.59, longitude: 78.96 }}
           markers={valid ? [{ id: businessId, ...coordinates, name: 'Listing location', type: 'stop' }] : []}
           onMapPress={point => {
             setLat(String(point.latitude));
@@ -387,6 +391,7 @@ function ListingMapPin({ businessId, latitude, longitude }: {
             setError('');
           }}
         />
+        <p className="text-xs text-secondary">Choose the exact listing location on the map, or enter verified latitude and longitude manually if the map is unavailable. The default map view is not a saved pin.</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <Input label="Latitude" type="number" step="any" value={lat} onChangeText={setLat} />
           <Input label="Longitude" type="number" step="any" value={lng} onChangeText={setLng} />

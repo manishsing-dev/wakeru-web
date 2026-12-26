@@ -245,3 +245,120 @@ test('WAK-VENDOR-ONB-001 required guided phone inline focus, failed synthetic dr
   await expect(page.getByText('Fixture guided private draft',{exact:true}).first()).toBeVisible();
   expect(state.unexpectedWrites).toEqual([]);
 });
+
+test('WAK-VENDOR-BOOK-001 terminal exact scope, delayed refresh/filter isolation, pagination and unavailable retry',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Synthetic loopback only');
+  const {state}=await fixture(context);
+  const rows=[{id:'decline',status:'DECLINED',bookingReference:'declined-fixture'}, {id:'expire',status:'EXPIRED',bookingReference:'expired-fixture'}, ...Array.from({length:21},(_,i)=>({id:'cancel-'+i,status:'CANCELLED',bookingReference:'cancelled-'+i}))].map(row=>({...row,businessId:BIZ,currency:'INR',createdAt:'2026-12-21T08:00:00Z'}));
+  let hold='',release=()=>{},held=0,expiredAttempts=0;
+  await context.route('**'+API+'/booking-requests**',async route=>{
+    const request=route.request(),params=new URL(request.url()).searchParams;
+    if(request.method()!=='GET'){state.unexpectedWrites.push(request.method());return route.fulfill({status:405,json:{success:false}});}
+    const filter=params.get('status')||'ALL',current=Number(params.get('page'));
+    if(filter===hold){held++;await new Promise<void>(resolve=>{release=resolve;});}
+    const filtered=rows.filter(row=>filter==='ALL'||row.status===filter);
+    const data=filtered.slice((current-1)*20,current*20);
+    const pagination={page:current,limit:20,total:filtered.length,totalPages:Math.ceil(filtered.length/20)};
+    if(filter==='EXPIRED'&&++expiredAttempts===1)return route.fulfill({status:403,json:{success:false,message:'Synthetic scope denied'}});
+    if(filter==='EXPIRED'&&expiredAttempts===2)return route.fulfill({json:{success:true,data}});
+    return route.fulfill({json:{success:true,data,pagination}});
+  });
+  const filter=(name:string)=>page.getByRole('button',{name:new RegExp('^'+name,'i')});
+  const visibleRow=(ref:string)=>page.getByRole('row',{name:new RegExp(ref,'i')});
+  try{
+    await page.goto(BASE+'/bookings');
+    await expect(visibleRow('declined-fixture')).toBeVisible();
+    hold='DECLINED';await filter('declined').click();
+    await expect.poll(()=>held).toBe(1);
+    await expect(visibleRow('declined-fixture')).toHaveCount(0);
+    await expect(page.getByText(/Showing .* of .* requests/)).toHaveCount(0);
+    await filter('cancelled').click();await expect(visibleRow('cancelled-0')).toBeVisible();
+    await expect(filter('cancelled')).toHaveAttribute('aria-pressed','true');
+    await expect(filter('cancelled')).toContainText('21');
+    await expect(visibleRow('declined-fixture')).toHaveCount(0);
+    hold='';release();
+    await expect(visibleRow('cancelled-0')).toBeVisible();
+    await expect(visibleRow('declined-fixture')).toHaveCount(0);
+    await page.getByRole('button',{name:'Next',exact:true}).click();
+    await expect(page.getByText('Showing 1 of 21 requests (page 2 of 2)')).toBeVisible();
+    await expect(visibleRow('cancelled-20')).toBeVisible();
+    await filter('expired').click();
+    await expect(page.getByText('Could not load booking requests',{exact:true})).toBeVisible();
+    await expect(visibleRow('cancelled-20')).toHaveCount(0);
+    const retry=page.getByRole('button',{name:/retry|try again/i});
+    await retry.click();
+    await expect.poll(()=>expiredAttempts).toBe(2);
+    await expect(page.getByText('Could not load booking requests',{exact:true})).toBeVisible();
+    await retry.click();await expect(visibleRow('expired-fixture')).toBeVisible();
+    await expect(filter('expired')).toContainText('1');
+    await filter('cancelled').click();await expect(visibleRow('cancelled-0')).toBeVisible();
+    hold='CANCELLED';await page.getByRole('button',{name:'Refresh',exact:true}).click();
+    await expect.poll(()=>held).toBe(2);
+    await expect(visibleRow('cancelled-0')).toHaveCount(0);
+    await filter('declined').click();await expect(visibleRow('declined-fixture')).toBeVisible();
+    hold='';release();
+    await expect(visibleRow('declined-fixture')).toBeVisible();
+    await expect(visibleRow('cancelled-0')).toHaveCount(0);
+    await page.reload();await expect(filter('all requests')).toHaveAttribute('aria-pressed','true');
+    await expect(visibleRow('declined-fixture')).toBeVisible();
+    expect(state.unexpectedWrites).toEqual([]);
+  }finally{hold='';release();}
+});
+
+test('WAK-VENDOR-LOC-001 separate launch actions, unavailable map manual verified pin, photo-only upload persists coordinates',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Synthetic loopback only');
+  const {state}=await fixture(context);
+  let coords:{latitude?:number;longitude?:number}={};
+  const writes:unknown[]=[],mediaWrites:unknown[]=[];
+  const savedMedia:Record<string,unknown>[]=[];
+  await context.route(new RegExp(API+'(?:\\?.*)?$'),route=>{
+    const request=route.request();
+    if(request.method()==='PATCH'){const body=request.postDataJSON();writes.push(body);coords={...coords,...body};}
+    else if(request.method()!=='GET'){state.unexpectedWrites.push(request.method());return route.fulfill({status:405,json:{success:false}});}
+    return route.fulfill({json:{success:true,data:{...business,...coords}}});
+  });
+  await context.route('**'+API+'/setup-checklist',route=>{
+    const missingItems=[...(typeof coords.latitude==='number'&&typeof coords.longitude==='number'?[]:['Map pin coordinates']),...(savedMedia.length?[]:['At least 1 venue photo'])];
+    const profile={key:'business_profile',title:'Business Profile & Photos',status:missingItems.length?'action_required':'completed',completed:!missingItems.length,ctaLabel:'Upload Photos',href:BASE,missingItems};
+    return route.fulfill({json:{success:true,data:{businessId:BIZ,businessName:business.businessName,completedCount:missingItems.length?0:1,totalCount:1,progressPercent:missingItems.length?0:100,lifecycle:{tone:'neutral',label:'Draft'},nextStep:missingItems.length?profile:null,steps:[profile]}}});
+  });
+  await context.route('**'+API+'/media',route=>{
+    const request=route.request();
+    if(request.method()==='POST'){const body=request.postDataJSON();mediaWrites.push(body);savedMedia.push({...body,id:'fixture-photo',businessId:BIZ,moderationStatus:'PENDING'});return route.fulfill({json:{success:true,data:savedMedia[0]}});}
+    if(request.method()!=='GET'){state.unexpectedWrites.push(request.method());return route.fulfill({status:405,json:{success:false}});}
+    return route.fulfill({json:{success:true,data:savedMedia}});
+  });
+  await page.goto(BASE+'/overview');
+  const requirements=page.getByRole('group',{name:'Business profile requirements'});
+  await requirements.getByRole('button',{name:'Set map pin'}).click();
+  await expect(page).toHaveURL(/#map-pin$/);
+  await expect(page.getByText(/enter verified latitude and longitude manually/)).toBeVisible();
+  const latitude=page.getByLabel('Latitude'),longitude=page.getByLabel('Longitude'),save=page.getByRole('button',{name:'Save map pin'});
+  await expect(latitude).toHaveValue('');await expect(longitude).toHaveValue('');
+  await latitude.fill('91');await longitude.fill('73.8');await save.click();
+  await expect(page.getByText('Choose a map pin or enter valid latitude and longitude.')).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await latitude.fill('0');await save.click();
+  await expect(page).toHaveURL(/\/overview$/);
+  expect(writes).toEqual([{latitude:0,longitude:73.8}]);
+  await page.reload();
+  await expect(requirements.getByRole('button',{name:'Set map pin'})).toHaveCount(0);
+  await requirements.getByRole('button',{name:'Upload venue photo'}).click();
+  await expect(page).toHaveURL(/\/media$/);
+  await expect(page.getByText('No photos uploaded yet')).toBeVisible();
+  await page.getByRole('button',{name:'Add Your First Photo'}).click();
+  await page.getByRole('button',{name:'External HTTPS URL'}).click();
+  await page.getByLabel('Secure Media URL (https://) *').fill('https://fixture.example.test/venue.png');
+  await page.getByLabel('Caption / Alt Text').fill('Synthetic venue photo');
+  await page.getByRole('button',{name:'Upload & Submit for Review'}).click();
+  await expect.poll(()=>mediaWrites.length).toBe(1);
+  await expect(page.getByText('Photos & Videos (1)',{exact:false})).toBeVisible();
+  await page.getByRole('link',{name:'Overview',exact:true}).click();
+  await expect(page.getByText('1 of 1 steps · 100%')).toBeVisible();
+  await expect(requirements).toHaveCount(0);
+  await page.reload();await expect(page.getByText('1 of 1 steps · 100%')).toBeVisible();
+  await page.goto(BASE+'#map-pin');
+  await expect(latitude).toHaveValue('0');await expect(longitude).toHaveValue('73.8');
+  expect(coords).toEqual({latitude:0,longitude:73.8});
+  expect(writes).toHaveLength(1);expect(mediaWrites).toHaveLength(1);expect(state.unexpectedWrites).toEqual([]);
+});

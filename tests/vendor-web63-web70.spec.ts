@@ -112,7 +112,7 @@ test('vendor booking filters preserve server totals and separate terminal status
       : status ? [row(status, 0)] : ['DECLINED', 'CANCELLED', 'EXPIRED'].map(state => row(state, 0));
     return route.fulfill({ json: {
       success: true, data, pagination: status === 'CANCELLED'
-        ? { total: 21, totalPages: 2 } : { total: data.length, totalPages: 1 },
+        ? { page: current, limit: 20, total: 21, totalPages: 2 } : { page: current, limit: 20, total: data.length, totalPages: 1 },
     } });
   });
   await page.goto(base + '/bookings');

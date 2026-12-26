@@ -1,8 +1,11 @@
 'use client';
 
-import React, { use, useCallback, useEffect, useState } from 'react';
+import React, { use, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { vendorApi } from '@/api/vendor';
+import { useAuth } from '@/features/auth/AuthContext';
+import { useRegionStore } from '@/stores/region.store';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
 import type { BookingRequest } from '@/types/api';
 import { BusinessDetailDrawer } from '@/features/vendor/BusinessDetailDrawer';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
@@ -28,7 +31,7 @@ const DECLINE_PRESETS = [
 ];
 
 function getStatus(booking: BookingRequest) {
-  return String(booking.status || 'REQUESTED').toUpperCase();
+  return String(booking.status || 'UNKNOWN').trim().toUpperCase() || 'UNKNOWN';
 }
 
 function getStatusVariant(status: string) {
@@ -58,10 +61,19 @@ function displayValue(value: unknown): string {
 }
 
 export default function BusinessBookingsPage({ params }: { params: Promise<{ id: string }> }) {
-  const router = useRouter();
   const { id } = use(params);
+  const { user } = useAuth();
+  const selectedRegion = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  if (!user?._id || scope.userId !== user._id || scope.region !== selectedRegion) return <Skeleton height={280} />;
+  return <ScopedBusinessBookings key={JSON.stringify([scope.userId, scope.region, selectedRegion, id])} id={id} scope={scope} />;
+}
+
+function ScopedBusinessBookings({ id, scope }: { id: string; scope: QueryScope }) {
+  const router = useRouter();
   const [bookings, setBookings] = useState<BookingRequest[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [completedScope, setCompletedScope] = useState('');
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<BookingFilter>('ALL');
   const [page, setPage] = useState(1);
@@ -73,31 +85,23 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
   const [customReason, setCustomReason] = useState<string>('');
   const [submittingAction, setSubmittingAction] = useState(false);
 
-  const loadBookings = useCallback(async (targetPage = page, targetFilter = statusFilter) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await vendorApi.getBookingRequests(id, {
-        page: targetPage,
-        limit: 20,
-        ...(targetFilter !== 'ALL' ? { status: targetFilter } : {}),
-      });
-      const list = res.data || [];
-      setBookings(list);
-      const pag = res.pagination;
-      setTotalBookings(pag?.total ?? list.length);
-      setTotalPages(Math.max(1, pag?.totalPages ?? Math.ceil((pag?.total ?? list.length) / 20)));
-    } catch (loadError) {
-      console.error('Failed to load vendor bookings', loadError);
-      setBookings([]);
-      setError('Could not load booking requests. Try refreshing the page.');
-    } finally {
-      setLoading(false);
-    }
-  }, [id, page, statusFilter]);
+  const requestScope = JSON.stringify([scope.userId, scope.region, id, page, statusFilter, refreshVersion]);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const scopeIsCurrent = () => {
+    const current = getActiveQueryScope();
+    return mounted.current && current.userId === scope.userId && current.region === scope.region;
+  };
+  const loading = completedScope !== requestScope;
+  // Refresh the current scope, even if an action from an older page completes later.
+  const loadBookings = () => setRefreshVersion(version => version + 1);
 
   useEffect(() => {
     let active = true;
+    const isCurrent = () => {
+      const current = getActiveQueryScope();
+      return active && current.userId === scope.userId && current.region === scope.region;
+    };
     vendorApi
       .getBookingRequests(id, {
         page,
@@ -105,39 +109,58 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
         ...(statusFilter !== 'ALL' ? { status: statusFilter } : {}),
       })
       .then((res) => {
-        if (!active) return;
-        const list = res.data || [];
+        if (!isCurrent()) return;
+        const list = res.data;
+        const pag = res.pagination;
+        const variants: Record<BookingFilter, string[]> = {
+          ALL: [], REQUESTED: ['REQUESTED','PENDING'], ACCEPTED: ['ACCEPTED','CONFIRMED'],
+          DECLINED: ['DECLINED','REJECTED'], CANCELLED: ['CANCELLED','CANCELED'],
+          EXPIRED: ['EXPIRED'], COMPLETED: ['COMPLETED'],
+        };
+        if (!Array.isArray(list) || !pag || pag.page !== page || pag.limit !== 20 ||
+            !Number.isSafeInteger(pag.total) || pag.total < 0 ||
+            !Number.isSafeInteger(pag.totalPages) || pag.totalPages !== Math.ceil(pag.total / 20) ||
+            list.length !== Math.max(0, Math.min(20, pag.total - (page - 1) * 20)) ||
+            (statusFilter !== 'ALL' && list.some(row => !variants[statusFilter].includes(getStatus(row))))) {
+          throw new Error('Unverified booking response or pagination');
+        }
+        if (page > Math.max(1, pag.totalPages)) {
+          setPage(1);
+          setRefreshVersion(version => version + 1);
+          return;
+        }
         setError(null);
         setBookings(list);
-        const pag = res.pagination;
-        setTotalBookings(pag?.total ?? list.length);
-        setTotalPages(Math.max(1, pag?.totalPages ?? Math.ceil((pag?.total ?? list.length) / 20)));
+        setTotalBookings(pag.total);
+        setTotalPages(Math.max(1, pag.totalPages));
+        setCompletedScope(requestScope);
       })
       .catch((loadError: unknown) => {
         console.error('Failed to load vendor bookings', loadError);
-        if (active) {
-          setBookings([]);
-          setError('Could not load booking requests. Try refreshing the page.');
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+        if (!isCurrent()) return;
+        setBookings([]);
+        setTotalBookings(0);
+        setTotalPages(1);
+        setError('Could not load booking requests. Try refreshing the page.');
+        setCompletedScope(requestScope);
       });
     return () => {
       active = false;
     };
-  }, [id, page, statusFilter]);
+  }, [id, page, statusFilter, requestScope, scope.userId, scope.region]);
 
-  const selectedBooking = bookings.find((booking) => booking.id === selectedBookingId);
+  const selectedBooking = !loading ? bookings.find((booking) => booking.id === selectedBookingId) : undefined;
 
   const handleTransition = async (
     requestId: string,
     action: 'accept' | 'confirm' | 'complete' | 'cancel',
   ) => {
+    if (!scopeIsCurrent() || loading || submittingAction) return;
     setSubmittingAction(true);
     setError(null);
     try {
       await vendorApi.reviewBookingRequest(requestId, action);
+      if (!scopeIsCurrent()) return;
       const actionLabel: Record<typeof action, string> = {
         accept: 'accepted',
         confirm: 'confirmed',
@@ -145,15 +168,16 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
         cancel: 'cancelled',
       };
       showToast.success('Booking updated', `Request ${actionLabel[action]}.`);
-      await loadBookings();
+      loadBookings();
     } catch (actionError) {
+      if (!scopeIsCurrent()) return;
       console.error(`Action ${action} failed`, actionError);
       showToast.error(
         'Could not update booking',
         actionError instanceof Error ? actionError.message : 'Please try again.',
       );
     } finally {
-      setSubmittingAction(false);
+      if (scopeIsCurrent()) setSubmittingAction(false);
     }
   };
 
@@ -164,23 +188,25 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
   };
 
   const handleConfirmDecline = async () => {
-    if (!declineTargetId) return;
+    if (!declineTargetId || !scopeIsCurrent() || loading || submittingAction) return;
     setSubmittingAction(true);
     try {
       const reason = declineReason === 'Other' ? customReason.trim() : declineReason;
       await vendorApi.declineBookingRequest(declineTargetId, reason || 'Dates unavailable');
+      if (!scopeIsCurrent()) return;
       setDeclineTargetId(null);
       setSelectedBookingId(null);
       showToast.info('Request declined', 'The traveler has been notified.');
-      await loadBookings();
+      loadBookings();
     } catch (declineError) {
+      if (!scopeIsCurrent()) return;
       console.error('Decline action failed', declineError);
       showToast.error(
         'Could not decline booking',
         declineError instanceof Error ? declineError.message : 'Please try again.',
       );
     } finally {
-      setSubmittingAction(false);
+      if (scopeIsCurrent()) setSubmittingAction(false);
     }
   };
 
@@ -267,7 +293,9 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
             onClick={() => {
               setStatusFilter(filter);
               setPage(1);
+              setRefreshVersion(version => version + 1);
               setSelectedBookingId(null);
+              setDeclineTargetId(null);
             }}
             aria-pressed={statusFilter === filter}
             className="rounded-full border px-3 py-1.5 text-xs font-semibold"
@@ -294,14 +322,14 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
         ))}
       </div>
 
-      {loading && bookings.length === 0 ? (
+      {loading ? (
         <Skeleton height={280} />
       ) : error ? (
         <RetryErrorState
           title="Could not load booking requests"
           message={error}
           isRetrying={loading}
-          onRetry={() => void loadBookings(page, statusFilter)}
+          onRetry={loadBookings}
         />
       ) : bookings.length === 0 ? (
         <Card variant="outlined">
@@ -394,6 +422,7 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
                   onClick={() => {
                     setSelectedBookingId(null);
                     setPage((p) => Math.max(1, p - 1));
+                    setRefreshVersion(version => version + 1);
                   }}
                 >
                   Previous
@@ -405,6 +434,7 @@ export default function BusinessBookingsPage({ params }: { params: Promise<{ id:
                   onClick={() => {
                     setSelectedBookingId(null);
                     setPage((p) => Math.min(totalPages, p + 1));
+                    setRefreshVersion(version => version + 1);
                   }}
                 >
                   Next
