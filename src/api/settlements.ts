@@ -21,13 +21,13 @@ export const settlementsApi = {
     return apiClient.post(`/settlements/trip/${tripId}/calculate`);
   },
 
-  initiatePayment: async (
+  getPaymentLink: async (
     tripId: string,
     transactionId: string,
   ): Promise<
-    ApiResponse<{ transaction: ISettlementTransaction; upiDeepLink: string }>
+    ApiResponse<{ upiDeepLink: string }>
   > => {
-    return apiClient.post(`/settlements/trip/${tripId}/pay`, { transactionId });
+    return apiClient.get(`/settlements/trip/${encodeURIComponent(tripId)}/transactions/${encodeURIComponent(transactionId)}/payment-link`);
   },
 
   confirmPayment: async (

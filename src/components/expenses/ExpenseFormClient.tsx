@@ -28,6 +28,8 @@ import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
 import {
+  areShareWeightsValid,
+  parseShareWeight,
   buildExpenseSplitPayload,
   isPercentageSplitBalanced,
   validateExpenseFormState,
@@ -455,17 +457,19 @@ function ExpenseFormInner({
   const totalShares = useMemo(
     () =>
       activeMembers.reduce(
-        (sum, m) => sum + Math.max(0, Number.parseInt(sharesByMember[m.userId] || '0', 10) || 0),
+        (sum, m) => sum + (parseShareWeight(sharesByMember[m.userId] ?? '1') ?? 0),
         0,
       ),
     [activeMembers, sharesByMember],
   );
 
+  const sharesAreValid = areShareWeightsValid(activeMembers, sharesByMember);
+
   const canContinueStep1 =
     (splitMethod !== 'equal' || equalMemberIds.length > 0) &&
     (splitMethod !== 'percentage' || percentIsValid) &&
     (splitMethod !== 'exact' || exactIsValid) &&
-    (splitMethod !== 'shares' || totalShares > 0);
+    (splitMethod !== 'shares' || (sharesAreValid && totalShares > 0));
 
   const saveBlockers = useMemo(
     () =>
@@ -482,6 +486,7 @@ function ExpenseFormInner({
         exactIsValid,
         exactDecimals,
         totalShares,
+        sharesAreValid,
       }),
     [
       selectedTripId,
@@ -496,6 +501,7 @@ function ExpenseFormInner({
       exactIsValid,
       exactDecimals,
       totalShares,
+      sharesAreValid,
     ],
   );
   const primarySaveBlocker = saveBlockers[0] ?? null;
@@ -753,7 +759,7 @@ function ExpenseFormInner({
   };
 
   const handleStepShares = (userId: string, delta: number) => {
-    const current = Math.max(0, Number.parseInt(sharesByMember[userId] || '0', 10) || 0);
+    const current = (parseShareWeight(sharesByMember[userId] ?? '1') ?? 0);
     const next = Math.max(0, current + delta);
     setSharesByMember((prev) => ({ ...prev, [userId]: String(next) }));
   };
@@ -849,8 +855,8 @@ function ExpenseFormInner({
         );
         return;
       }
-      if (splitMethod === 'shares' && totalShares <= 0) {
-        showToast.warning('Invalid Shares', 'Assign at least 1 share before continuing.');
+      if (splitMethod === 'shares' && (!sharesAreValid || totalShares <= 0)) {
+        showToast.warning('Invalid Shares', sharesAreValid ? 'Assign at least 1 share before continuing.' : 'Enter whole, nonnegative share units (no fractions).');
         return;
       }
     }
@@ -2234,8 +2240,8 @@ function ExpenseFormInner({
                           <Typography variant="caption" weight="semibold" color="textSecondary">
                             Share Units Per Member
                           </Typography>
-                          <Badge variant={totalShares > 0 ? 'info' : 'warning'} size="sm">
-                            {totalShares} total {totalShares === 1 ? 'share' : 'shares'}
+                          <Badge variant={sharesAreValid && totalShares > 0 ? 'info' : 'warning'} size="sm">
+                            {sharesAreValid ? `${totalShares} total ${totalShares === 1 ? 'share' : 'shares'}` : 'Whole share units required'}
                           </Badge>
                         </div>
                         <Button
@@ -2249,10 +2255,7 @@ function ExpenseFormInner({
                       </div>
 
                       {activeMembers.map((member) => {
-                        const unitCount = Math.max(
-                          0,
-                          Number.parseInt(sharesByMember[member.userId] || '0', 10) || 0,
-                        );
+                        const unitCount = parseShareWeight(sharesByMember[member.userId] ?? '1') ?? 0;
                         return (
                           <div
                             key={member.userId}
@@ -2293,6 +2296,8 @@ function ExpenseFormInner({
                                   step="1"
                                   min="0"
                                   value={sharesByMember[member.userId] ?? '1'}
+                                  aria-label={`Share units for ${member.displayName}`}
+                                  error={parseShareWeight(sharesByMember[member.userId] ?? '1') === null ? 'Whole numbers only' : undefined}
                                   onChangeText={(val) =>
                                     setSharesByMember((prev) => ({
                                       ...prev,

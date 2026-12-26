@@ -16,6 +16,7 @@ import {
 } from '@/hooks/useExpenses';
 import { formatCurrency, formatDate, getCategoryMeta, getInitials } from '@/lib/formatters';
 import { getTripCoverImage } from '@/lib/tripImage';
+import { getExpenseNoteDisplay } from '@/lib/expenseNoteDisplay';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type { IExpense, ISplit } from '@/types/expense.types';
@@ -200,6 +201,7 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
     );
   }
 
+  const displayNote = getExpenseNoteDisplay(expense.notes);
   const localCurrency = expense.localCurrency || expense.currency || 'INR';
   const baseCurrency = expense.baseCurrency || localCurrency;
   const amountLocal = expense.amountLocal ?? expense.amount ?? 0;
@@ -840,7 +842,7 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
               )}
             </div>
 
-            {expense.notes && (
+            {displayNote !== null && (
               <div
                 className="rounded-xl border p-3"
                 style={{
@@ -852,7 +854,7 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
                   Notes
                 </Typography>
                 <Typography variant="bodySm" color="textPrimary" className="mt-1">
-                  {expense.notes}
+                  {displayNote}
                 </Typography>
               </div>
             )}

@@ -9,7 +9,7 @@ import {
   useConfirmTransaction,
   useDisputePayment,
   useExportSettlement,
-  useInitiatePayment,
+  useGetPaymentLink,
   useRejectPayment,
   useRemindPayer,
   useRetryPayment,
@@ -167,6 +167,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   const {
     data: settlementData,
     isLoading,
+    isFetching,
     isError,
     refetch: refetchSettlement,
   } = useSettlement(tripId, { refetchInterval: 8_000 });
@@ -183,7 +184,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   } = useSettlementHistory(tripId);
 
   const { mutate: calculateSettlement, isPending: isCalculating } = useCalculateSettlement();
-  const { mutate: initiatePayment, isPending: isInitiating } = useInitiatePayment();
+  const { mutate: getPaymentLink, isPending: isInitiating } = useGetPaymentLink();
   const { mutate: retryPayment, isPending: isRetrying } = useRetryPayment();
   const { mutate: settleSingle, isPending: isSettlingSingle } = useSettleSingle();
   const { mutate: confirmTransaction, isPending: isConfirming } = useConfirmTransaction();
@@ -219,6 +220,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
           confirmedCount?: number;
           disputedCount?: number;
           isFullySettled?: boolean;
+          isStale?: boolean;
         };
       }
     | undefined)?.settlement;
@@ -339,36 +341,17 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   };
 
   const handlePayNow = (txnId: string) => {
-    initiatePayment(
-      { tripId, transactionId: txnId },
-      {
-        onSuccess: (res) => {
-          refreshAll();
-          const upiLink = (res as { upiDeepLink?: string } | undefined)?.upiDeepLink;
-          if (upiLink) {
-            setUpiModalLink(upiLink);
-          }
-        },
-        onError: (err: unknown) => {
-          const msg = err instanceof Error ? err.message : 'Unable to initiate UPI transfer.';
-          if (msg.toLowerCase().includes('upi')) {
-            showConfirmDialog({
-              title: 'UPI Not Configured',
-              message: `${msg} You can pay via Cash or Bank and mark this transfer sent instead.`,
-              confirmLabel: 'Mark Paid via Cash/Bank',
-              onConfirm: () => {
-                settleSingle(
-                  { tripId, transactionId: txnId },
-                  { onSuccess: refreshAll },
-                );
-              },
-            });
-          } else {
-            showToast.error('Payment Notice', msg);
-          }
-        },
+    getPaymentLink({ tripId, transactionId: txnId }, {
+      onSuccess: (res) => {
+        const upiLink = res?.upiDeepLink;
+        if (typeof upiLink === 'string' && upiLink.startsWith('upi://pay?')) {
+          setUpiModalLink(upiLink);
+        } else {
+          showToast.warning('UPI unavailable', 'Pay outside Wakeru using a verified recipient address, then report the payment only after sending it.');
+        }
       },
-    );
+      onError: () => showToast.warning('UPI unavailable', 'No payment was recorded. Pay outside Wakeru and use Mark Paid only after you have sent it.'),
+    });
   };
 
   const handleConfirm = (txnId: string, claimId?: string) => {
@@ -500,19 +483,17 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   };
 
   const handleRetryPayment = (txnId: string) => {
-    retryPayment(
-      { tripId, transactionId: txnId },
-      {
-        onSuccess: (res) => {
+    showConfirmDialog({
+      title: 'Retry your payment report?',
+      message: 'Only retry this report if you have already paid the recipient outside Wakeru. This does not send money.',
+      confirmLabel: 'Retry payment report',
+      onConfirm: () => retryPayment({ tripId, transactionId: txnId }, {
+        onSuccess: () => {
           refreshAll();
-          if (res?.upiDeepLink) {
-            setUpiModalLink(res.upiDeepLink);
-          } else {
-            showToast.info('Payment Retried', 'New payment attempt initialized.');
-          }
+          showToast.info('Report retried', 'Wait for the recipient to confirm your reported payment.');
         },
-      },
-    );
+      }),
+    });
   };
 
   const toggleSelectTxn = (txnId: string) => {
@@ -627,7 +608,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               isLoading={isInitiating}
               onClick={() => handlePayNow(tx._id)}
             >
-              Pay UPI
+              Open UPI App
             </Button>
             <Button
               variant="outline"
@@ -720,9 +701,11 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     );
   };
 
-  const hasCached = Boolean(settlementData);
+  const hasCached = Array.isArray(settlementRecord?.transactions);
+  const balancesUpdating = isFetching || isCalculating;
+  const balancesStale = Boolean(settlementRecord?.isStale);
 
-  if (isLoading && !hasCached) {
+  if ((isLoading || balancesUpdating) && (!hasCached || transactions.length === 0)) {
     return (
       <div className="w-full space-y-4">
         <Skeleton height={48} />
@@ -732,12 +715,22 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     );
   }
 
-  if (isError && !settlementData) {
+  if (isError || !hasCached) {
     return (
       <RetryErrorState
         title="Unable to Load Trip Settlement"
         message="We couldn't fetch the settlement breakdown for this trip."
         onRetry={refreshAll}
+      />
+    );
+  }
+
+  if (balancesStale && transactions.length === 0) {
+    return (
+      <RetryErrorState
+        title="Settlement needs recalculation"
+        message="The last balance snapshot is out of date. Recalculate before treating this trip as settled."
+        onRetry={handleCalculate}
       />
     );
   }
@@ -939,6 +932,11 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         </div>
       </div>
 
+      {balancesUpdating || balancesStale ? (
+        <Typography variant="caption" color="textSecondary" role="status">
+          {balancesUpdating ? 'Updating balances. These are the last available values.' : 'Balances need recalculation. These are the last available values.'}
+        </Typography>
+      ) : null}
       {/* Compact KPI Bento + Group Standings Strip */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
         <Card variant="outlined" padding="md" className="flex flex-col justify-between gap-3 lg:col-span-7">
@@ -1341,7 +1339,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         isOpen={Boolean(upiModalLink)}
         onClose={() => setUpiModalLink(null)}
         title="Open UPI Payment"
-        description="Launch your UPI payment link on mobile or copy it for a mobile wallet."
+        description="Opening or closing this link does not record a payment. After paying outside Wakeru, return and select Mark Paid to report it for confirmation."
       >
         <div className="space-y-4">
           <Typography variant="caption" color="textSecondary" className="break-all">
