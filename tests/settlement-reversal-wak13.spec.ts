@@ -179,3 +179,118 @@ test('WAK-13 explicit legacy null is a reviewed transfer reset, not a named with
   await expect(page.getByText('Claim withdrawn',{exact:true})).toHaveCount(0);
   expect(state.unexpectedWrites).toEqual([]);
 });
+
+async function payerFixture(context:BrowserContext){
+  let active={...makeTx('payer-reviewed','Reviewed Payee',100,'pending',null,3),baseCurrency:'INR'};
+  let retry={...makeTx('payer-retry','Retry Payee',45,'rejected','claim_rejected',5),baseCurrency:'INR'};
+  const link={...makeTx('payer-link','Link Payee',50,'pending',null,1),baseCurrency:'INR'};
+  const missing={...makeTx('payer-missing','Missing Review Payee',45,'pending',undefined,2),baseCurrency:'INR'};
+  const settlement=()=>({_id:'fixture-settlement',tripId:TRIP,baseCurrency:'INR',currency:'INR',transactions:[active,retry,link,missing],totalSettlementVolume:240,isFullySettled:false,isStale:false});
+  const state={mode:'malformed' as 'malformed'|'uncertain'|'normal',linkProof:false,linkReads:0,writes:[] as {path:string;body:Record<string,unknown>;key:string}[],unexpectedWrites:[] as string[],change:()=>{active={...active,version:4,amountBase:125};},snapshot:settlement};
+  const notice={_id:'payer-notice',id:'payer-notice',title:'Synthetic payer notice',userId:OWNER.id,type:'SETTLEMENT_REQUEST',message:'Synthetic stale payer notice',isRead:false,isActionable:true,createdAt:'2026-12-26T12:00:00Z',data:{tripId:TRIP,transactionId:active.id,claimId:'claim_old'},actionButtons:[{label:'Report this payment',action:'mark_paid',value:active.id,style:'primary'}]};
+  await context.addCookies([{name:'wakeru_access_token',value:'qa_fixture_reviewed_payer',url:LOCAL}]);
+  await context.addInitScript(()=>localStorage.setItem('wakeru_consent_preferences_v1',JSON.stringify({hasRecordedDecision:true,source:'banner',updatedAt:new Date().toISOString(),location:false,camera:false,contacts:false,marketing:false,analytics:false})));
+  await context.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url()),path=url.pathname,method=req.method();
+    if(url.origin!==LOCAL)return route.abort();
+    if(!path.startsWith('/api/'))return route.continue();
+    const ok=(data:unknown)=>route.fulfill({json:{success:true,data}});
+    if(path.includes('/auth/me'))return ok({user:OWNER,vendor:null,hasVendorAccount:false,regionCode:'IN'});
+    if(path.includes('/readiness'))return route.fulfill({json:{status:'ready'}});
+    if(path===API+'/transactions/payer-link/payment-link'&&method==='GET'){
+      state.linkReads++;
+      const upiDeepLink='upi://pay?pa=fixture%40test&am=50.00&cu=INR';
+      return ok(state.linkProof?{upiDeepLink,transactionId:link.id,version:link.version,claimId:null,baseCurrency:'INR',baseCurrencyExponent:2,amountBase:50,amountBaseMinor:'5000'}:{upiDeepLink});
+    }
+    if((path===API+'/transactions/payer-reviewed/settle'||path===API+'/retry')&&method==='POST'){
+      const body=req.postDataJSON(),key=req.headers()['idempotency-key'];state.writes.push({path,body,key});
+      const current=path.endsWith('/retry')?retry:active;
+      if(body.claimId!==current.claimId||body.version!==current.version||!uuid.test(key))return route.fulfill({status:409,json:{success:false,message:'Synthetic reviewed row changed'}});
+      const initiated={...current,status:'initiated',claimId:'claim_fixture_'+(current.version!+1),version:current.version!+1,claimedAmountBase:body.partialAmount??current.amountBase};
+      if(path.endsWith('/retry')){retry=initiated;return ok({transaction:retry});}
+      if(state.mode==='uncertain')return route.fulfill({status:504,json:{success:false,message:'Synthetic uncertain report'}});
+      if(state.mode==='malformed')return ok({transaction:{...initiated,claimedAmountBase:undefined},settlement:settlement()});
+      active=initiated;return ok({transaction:active,settlement:settlement()});
+    }
+    if(method!=='GET'){state.unexpectedWrites.push(method+' '+path);return route.fulfill({status:405,json:{success:false,message:'Synthetic fixture only'}});}
+    if(path===API)return ok({settlement:settlement()});
+    if(path===API+'/summary')return ok({tripId:TRIP,memberBalances:[]});
+    if(path===API+'/history')return ok({history:[]});
+    if(path==='/api/v1/trips/'+TRIP)return ok({trip:{_id:TRIP,id:TRIP,title:'Fixture Claim Journey',baseCurrency:'INR',members:[{userId:OWNER.id,displayName:OWNER.displayName,role:'owner'},{userId:recipient,displayName:'Fixture Recipient',role:'member'}],stops:[]}});
+    if(path.includes('/expenses/trip/'))return ok({expenses:[],pagination:{page:1,totalPages:1,total:0}});
+    if(path==='/api/v1/notifications')return ok({notifications:[notice],unreadCount:1,pagination:{page:1,total:1,pages:1,totalPages:1,hasMore:false}});
+    if(path==='/api/v1/notifications/unread-count')return ok({unreadCount:1});
+    if(path==='/api/v1/notifications/stats')return ok({stats:{}});
+    return ok({});
+  });
+  return state;
+}
+
+test('WAK payer report review: stale before write, exact partial proof, malformed/uncertain receipt reuse after reload and reviewed retry',async({context,page,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Synthetic loopback only');
+  const state=await payerFixture(context);
+  await page.goto(PATH);
+  const row=page.getByRole('row').filter({hasText:'Reviewed Payee'});
+  const mark=row.getByRole('button',{name:'Mark Paid',exact:true});
+  const modal=page.getByRole('dialog',{name:'Confirm Offline Payment Claim'});
+  const amount=modal.getByLabel('Payment amount (INR)');
+  const send=modal.getByRole('button',{name:'Send payment claim'});
+  await expect(mark).toBeEnabled();
+  await expect(page.getByRole('row').filter({hasText:'Missing Review Payee'}).getByRole('button',{name:'Mark Paid'})).toBeDisabled();
+  await mark.click();await expect(modal).toBeVisible();
+  await amount.fill('0.001');await send.click();
+  await expect(page.getByText('Invalid payment amount',{exact:true})).toBeVisible();expect(state.writes).toHaveLength(0);
+  await amount.fill('12.34');state.change();await send.click();
+  await expect(page.getByText('Review current transfer',{exact:true})).toBeVisible();
+  expect(state.writes).toHaveLength(0);await expect(modal).toBeVisible();await expect(amount).toHaveValue('12.34');
+  await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+  await mark.click();await expect(modal.getByText(/INR ₹125\.00/)).toBeVisible();
+  await amount.fill('12.34');await modal.getByLabel('Reference Note (Optional)').fill('Synthetic reference');
+  await send.click();
+  await expect.poll(()=>state.writes.length).toBe(1);
+  expect(state.writes[0].body).toEqual({claimId:null,version:4,paymentMethod:'cash',notes:'Synthetic reference',partialAmount:12.34});
+  expect(state.writes[0].key).toMatch(uuid);
+  await expect(page.getByText('Payment report not confirmed',{exact:true}).first()).toBeVisible();
+  await expect(modal).toBeVisible();await expect(page.getByText('Payment report recorded',{exact:true})).toHaveCount(0);
+  await amount.fill('20');await send.click();
+  await expect(page.getByText('Report not submitted',{exact:true})).toBeVisible();expect(state.writes).toHaveLength(1);
+  await page.reload();await mark.click();await amount.fill('12.34');await modal.getByLabel('Reference Note (Optional)').fill('Synthetic reference');
+  state.mode='uncertain';await send.click();await expect.poll(()=>state.writes.length).toBeGreaterThanOrEqual(4);
+  await expect(send).toBeEnabled();await expect(modal).toBeVisible();
+  for(const write of state.writes)expect(write).toEqual(state.writes[0]);
+  state.mode='normal';const previous=state.writes.length;await send.click();
+  await expect.poll(()=>state.writes.length).toBe(previous+1);
+  expect(state.writes.at(-1)).toEqual(state.writes[0]);
+  await expect(page.getByText('Payment report recorded',{exact:true})).toBeVisible();
+  await expect(modal).toBeHidden();
+  await expect(row.getByText('Awaiting confirmation of ₹12.34')).toBeVisible();
+  expect(state.snapshot().transactions[0]).toMatchObject({amountBase:125,claimedAmountBase:12.34,version:5,status:'initiated'});
+  const retry=page.getByRole('row').filter({hasText:'Retry Payee'}).getByRole('button',{name:'Retry',exact:true});
+  await retry.click();await page.getByRole('dialog').getByRole('button',{name:'Retry payment report',exact:true}).click();
+  await expect.poll(()=>state.writes.at(-1)?.path).toBe(API+'/retry');
+  expect(state.writes.at(-1)?.body).toEqual({transactionId:'payer-retry',claimId:'claim_rejected',version:5});
+  expect(state.writes.at(-1)?.key).toMatch(uuid);
+  await expect(page.getByRole('row').filter({hasText:'Retry Payee'}).getByText('Awaiting confirmation of ₹45.00')).toBeVisible();
+  expect(state.unexpectedWrites).toEqual([]);
+});
+
+test('WAK payer notice CTA opens exact current review with no write and GET UPI requires explicit proof',async({context,page,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Synthetic loopback only');
+  const state=await payerFixture(context);
+  await page.goto('/notifications');
+  await page.getByRole('button',{name:'Report this payment',exact:true}).click();
+  await expect(page).toHaveURL(/reviewTransfer=payer-reviewed/);
+  await expect(page.getByText('Review the current transfer',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Review payment report'})).toBeVisible();
+  expect(state.writes).toHaveLength(0);expect(state.unexpectedWrites).toEqual([]);
+  const link=page.getByRole('row').filter({hasText:'Link Payee'}).getByRole('button',{name:'Open UPI App',exact:true});
+  await link.click();await expect(page.getByText('UPI link not verified',{exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog',{name:'Open UPI Payment'})).toHaveCount(0);
+  state.linkProof=true;await link.click();
+  const modal=page.getByRole('dialog',{name:'Open UPI Payment'});
+  await expect(modal).toBeVisible();
+  await expect(modal.getByRole('link',{name:'Open UPI App'})).toHaveAttribute('href','upi://pay?pa=fixture%40test&am=50.00&cu=INR');
+  // Never click the external link.
+  await modal.getByRole('button',{name:'Close',exact:true}).click();
+  expect(state.linkReads).toBe(2);expect(state.writes).toHaveLength(0);expect(state.unexpectedWrites).toEqual([]);
+});

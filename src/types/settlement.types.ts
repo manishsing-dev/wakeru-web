@@ -26,6 +26,7 @@ export interface ISettlementTransaction {
   toUserName: string;
   toUserUpi?: string;
   amountBase?: number;
+  claimedAmountBase?: number;
   baseCurrency?: string;
   amount: number;
   currency: string;

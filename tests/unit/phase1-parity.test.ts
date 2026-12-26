@@ -205,7 +205,7 @@ test('Phase 1C: settlementsApi sends dispute reason, retry, settle-selected, and
   const { settlementsApi } = loadTsModule<{
     settlementsApi: {
       disputePayment: (tripId: string, transactionId: string, reason: string) => Promise<unknown>;
-      retryPayment: (tripId: string, transactionId: string) => Promise<unknown>;
+      retryPayment: (tripId: string, transactionId: string, body: {claimId:string|null;version:number}, key:string) => Promise<unknown>;
       settleSelected: (tripId: string, transactionIds: string[]) => Promise<unknown>;
       getSummary: (tripId: string) => Promise<unknown>;
       exportSettlement: (tripId: string, format: 'json' | 'csv') => Promise<unknown>;
@@ -213,7 +213,7 @@ test('Phase 1C: settlementsApi sends dispute reason, retry, settle-selected, and
   }>('src/api/settlements.ts');
 
   await settlementsApi.disputePayment('trip-1', 'txn-1', 'Amount mismatch');
-  await settlementsApi.retryPayment('trip-1', 'txn-1');
+  await settlementsApi.retryPayment('trip-1', 'txn-1', {claimId:null,version:3}, '00000000-0000-4000-8000-000000000100');
   await settlementsApi.settleSelected('trip-1', ['txn-1', 'txn-2']);
   await settlementsApi.getSummary('trip-1');
   const csv = await settlementsApi.exportSettlement('trip-1', 'csv');
@@ -224,7 +224,7 @@ test('Phase 1C: settlementsApi sends dispute reason, retry, settle-selected, and
     transactionId: 'txn-1',
     reason: 'Amount mismatch',
   });
-  assert.deepEqual(JSON.parse(requests[1].body), { transactionId: 'txn-1' });
+  assert.deepEqual(JSON.parse(requests[1].body), { transactionId: 'txn-1', claimId:null, version:3 });
   assert.deepEqual(JSON.parse(requests[2].body), {
     transactionIds: ['txn-1', 'txn-2'],
   });

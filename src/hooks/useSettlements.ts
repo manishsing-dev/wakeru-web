@@ -9,6 +9,7 @@ import { settlementsApi } from '@/api/settlements';
 import { showToast } from '@/stores/toast.store';
 import { queryKeys } from './queryKeys';
 import { confirmsReviewedReversal, type ReversalReview } from '@/lib/settlementClaimReview';
+import { confirmsPayerReport, type PayerReview, type PayerReportBody } from '@/lib/settlementPayerReview';
 import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
 import { applyCommittedClaimWithdrawal, sameClaimScope } from '@/lib/settlementClaimNotifications';
 
@@ -235,48 +236,35 @@ export function useSettleSelected() {
   });
 }
 
-export function useSettleSingle() {
-  const queryClient = useQueryClient();
-
+type ReviewedPayerInput = {review:PayerReview;scope:QueryScope;body:PayerReportBody;idempotencyKey:string};
+function useReviewedPayerReport(action:'settle'|'retry') {
+  const queryClient=useQueryClient();
   return useMutation({
-    mutationFn: async ({
-      tripId,
-      transactionId,
-      paymentMethod,
-      notes,
-      partialAmount,
-    }: {
-      tripId: string;
-      transactionId: string;
-      paymentMethod?: 'cash' | 'bank_transfer' | 'upi' | 'other';
-      notes?: string;
-      partialAmount?: number;
-    }) => {
-      const response = await settlementsApi.settleSingle(tripId, transactionId, {
-        paymentMethod,
-        notes,
-        partialAmount,
-      });
-      return response.data as typeof response.data & SettlementNotificationMeta;
+    mutationFn: async ({review,scope,body,idempotencyKey}:ReviewedPayerInput) => {
+      if(!sameClaimScope(scope,getActiveQueryScope())||body.claimId!==review.claimId||body.version!==review.version)
+        throw new Error('Review the current account and transfer before submitting.');
+      const response=action==='settle'
+        ? await settlementsApi.settleSingle(review.tripId,review.transactionId,body,idempotencyKey)
+        : await settlementsApi.retryPayment(review.tripId,review.transactionId,{claimId:body.claimId,version:body.version},idempotencyKey);
+      if(!confirmsPayerReport(response.data,review,body,action))
+        throw new Error('Payment report outcome not confirmed. Review the latest transfer before retrying.');
+      return response.data;
     },
-    onSuccess: (data, { tripId }) => {
-      invalidateTripSettlementQueries(queryClient, tripId);
-      showToast.success(
-        'Payment Marked as Sent 💸',
-        'Recipient notified to confirm receipt.',
-      );
-      if (data?.notificationStatus === 'FAILED') {
-        showToast.info(
-          'Notification Pending',
-          'Payment recorded. Notification delivery will retry.',
-        );
-      }
+    onSuccess: (data,{review,scope}) => {
+      if(!sameClaimScope(scope,getActiveQueryScope()))return;
+      invalidateTripSettlementQueries(queryClient,review.tripId,true);
+      showToast.success('Payment report recorded','Wait for the recipient to confirm receipt. No money was moved by Wakeru.');
+      if(data&&'notificationStatus' in data&&data.notificationStatus==='FAILED')
+        showToast.info('Notification Pending','The report was recorded. Notification delivery will retry.');
     },
-    onError: (err) => {
-      showToast.fromError(err, 'Action Failed');
+    onError: (_err,{review,scope}) => {
+      if(!sameClaimScope(scope,getActiveQueryScope()))return;
+      invalidateTripSettlementQueries(queryClient,review.tripId,true);
+      showToast.error('Payment report not confirmed','Review the refreshed transfer before retrying. Do not send another payment.');
     },
   });
 }
+export function useSettleSingle(){ return useReviewedPayerReport('settle'); }
 
 export function useRejectPayment() {
   const queryClient = useQueryClient();
@@ -455,31 +443,7 @@ export function useSettlementSummary(
   });
 }
 
-export function useRetryPayment() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async ({
-      tripId,
-      transactionId,
-    }: {
-      tripId: string;
-      transactionId: string;
-    }) => {
-      const response = await settlementsApi.retryPayment(tripId, transactionId);
-      return response.data as {
-        transaction?: Record<string, unknown>;
-        upiDeepLink?: string;
-      };
-    },
-    onSuccess: (_res, { tripId }) => {
-      invalidateTripSettlementQueries(queryClient, tripId);
-    },
-    onError: (err) => {
-      showToast.fromError(err, 'Retry Payment Failed');
-    },
-  });
-}
+export function useRetryPayment(){ return useReviewedPayerReport('retry'); }
 
 export function useExportSettlement() {
   return useMutation({

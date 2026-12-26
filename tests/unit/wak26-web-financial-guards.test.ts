@@ -82,7 +82,8 @@ test('WAK-UPI-01 payment link API calls GET; explicit report remains separate', 
   const handler = ui.slice(ui.indexOf('  const handlePayNow ='),ui.indexOf('  const handleConfirm ='));
   assert.match(handler,/getPaymentLink\(/);
   assert.doesNotMatch(handler, /settleSingle\(|retryPayment\(|initiatePayment\(/);
-  assert.match(handler, /upi:\/\/pay\?/);
+  assert.match(handler, /reviewedPayerLinkProof\(/);
+  assert.match(handler, /freshPayerReview\(/);
 });
 
 test('WAK-PLAN-BOOK-003 manual bookings do not render simulated ticket barcodes and preserve reference-only notice', async () => {

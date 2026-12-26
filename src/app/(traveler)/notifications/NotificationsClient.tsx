@@ -368,7 +368,13 @@ export function NotificationsClient() {
       return;
     }
 
-    if (normalizedAction === 'open_upi' || normalizedAction === 'view_settlement') {
+    if (normalizedAction === 'open_upi') {
+      done();
+      router.push(tripId ? `/settlements/${encodeURIComponent(tripId)}${payload.transactionId ? '?reviewTransfer='+encodeURIComponent(payload.transactionId) : ''}` : '/settlements');
+      return;
+    }
+
+    if (normalizedAction === 'view_settlement') {
       if (!item.isRead) markAsRead(item._id);
       done();
       router.push(tripId ? `/settlements/${tripId}` : '/settlements');
@@ -439,23 +445,14 @@ export function NotificationsClient() {
     }
 
     if (normalizedAction === 'mark_paid') {
-      if (!tripId || !transactionId) {
-        done();
-        router.push(tripId ? `/settlements/${tripId}` : '/settlements');
-        return;
+      // A notice may reference an older balance, version or claim. Open the
+      // current authorized transfer for explicit review; never mutate or mark
+      // the notice resolved merely because this CTA was clicked.
+      done();
+      if (tripId && transactionId) {
+        showToast.info('Review current payment','Open the transfer and review its current amount before reporting payment.');
       }
-      try {
-        await settlementsApi.settleSingle(tripId, transactionId);
-        resolveNotificationLocally(item._id, !item.isRead);
-        showToast.success('Payment Marked Sent', 'Recipient notified to confirm.');
-      } catch (err) {
-        if (isAlreadyHandledError(err)) {
-          resolveNotificationLocally(item._id, !item.isRead);
-        }
-        showToast.fromError(err, 'Action Failed');
-      } finally {
-        done();
-      }
+      router.push(tripId ? `/settlements/${encodeURIComponent(tripId)}${transactionId ? '?reviewTransfer='+encodeURIComponent(transactionId) : ''}` : '/settlements');
       return;
     }
 
