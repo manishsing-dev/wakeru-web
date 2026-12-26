@@ -253,10 +253,12 @@ function TicketActionRow({
         variant="ghost"
         size="sm"
         isLoading={isDeleting}
+        disabled={isDeleting || isLinked}
+        title={isLinked ? "A linked booking cannot be deleted independently of its itinerary" : undefined}
         onClick={onDelete}
         leftIcon={<AppIcon name="trash-2" size={13} />}
       >
-        Delete
+        {isLinked ? "Delete (linked)" : "Delete"}
       </Button>
     </div>
   );

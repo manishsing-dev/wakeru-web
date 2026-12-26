@@ -18,6 +18,7 @@ import {
 } from '@/hooks/useTravelPlan';
 import { formatCurrency, formatShortDate } from '@/lib/formatters';
 import { bookingCostsByStatus, isCancelledBooking } from '@/lib/bookingCostSummary';
+import { isBookingLinkConflict, isValidLinkedBookingDate, isValidLinkedTransitTime, type BookingEditTarget } from './bookingScheduleOwnership';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type {
@@ -45,6 +46,8 @@ interface TravelPlanLogisticsSectionsProps {
   plan: ITravelPlan;
   canEdit: boolean;
   onOpenItineraryDate?: (isoDate: string) => void;
+  initialBookingEdit?: BookingEditTarget | null;
+  onRefreshPlan?: () => void;
 }
 
 type LogisticsTab = 'all' | 'flights' | 'stays' | 'transport';
@@ -157,12 +160,73 @@ const TOKEN_SELECT_STYLE: React.CSSProperties = {
   outlineColor: 'var(--token-component-colors-input-focus)',
 };
 
+function flightDraftFromBooking(baseCurrency: string, flight?: IFlightDetail) {
+  return {
+    type: flight?.type ?? 'departure',
+    airline: flight?.airline ?? '',
+    flightNo: flight?.flightNo ?? '',
+    from: flight?.from ?? '',
+    to: flight?.to ?? '',
+    date: flight?.date ? flight.date.slice(0, 10) : '',
+    time: flight?.time ?? '',
+    duration: flight?.duration ?? '',
+    terminal: flight?.terminal ?? '',
+    gate: flight?.gate ?? '',
+    bookingRef: flight?.bookingRef ?? flight?.confirmationNo ?? '',
+    cost: String(flight?.cost ?? 0),
+    currency: flight?.currency ?? baseCurrency,
+    status: flight?.status ?? 'confirmed',
+  };
+}
+
+function stayDraftFromBooking(baseCurrency: string, stay?: IAccommodationDetail) {
+  return {
+    hotelName: stay?.hotelName ?? '',
+    address: stay?.address ?? '',
+    checkIn: stay?.checkIn ? stay.checkIn.slice(0, 10) : '',
+    checkOut: stay?.checkOut ? stay.checkOut.slice(0, 10) : '',
+    confirmationNo: stay?.confirmationNo ?? '',
+    contact: stay?.contact ?? '',
+    cost: String(stay?.cost ?? 0),
+    currency: stay?.currency ?? baseCurrency,
+    notes: stay?.notes ?? '',
+  };
+}
+
+function transportDraftFromBooking(baseCurrency: string, item?: ITransportDetail, defaultType: TransportMode = 'train') {
+  const normalizedType: TransportMode =
+    item?.type === 'car-rental'
+      ? 'car rental'
+      : TRANSPORT_TYPES.some((t) => t.value === item?.type)
+        ? (item?.type as TransportMode)
+        : item
+          ? 'other'
+          : defaultType;
+  return {
+    type: normalizedType,
+    operator: item?.operator ?? '',
+    pnr: item?.pnr ?? '',
+    from: item?.from ?? '',
+    to: item?.to ?? '',
+    date: item?.date ? item.date.slice(0, 10) : '',
+    time: item?.time ?? '',
+    duration: item?.duration ?? '',
+    bookingRef: item?.bookingRef ?? '',
+    cost: String(item?.cost ?? 0),
+    currency: item?.currency ?? baseCurrency,
+    notes: item?.notes ?? '',
+  };
+
+}
+
 export function TravelPlanLogisticsSections({
   tripId,
   baseCurrency,
   plan,
   canEdit,
   onOpenItineraryDate,
+  initialBookingEdit,
+  onRefreshPlan,
 }: TravelPlanLogisticsSectionsProps) {
   const router = useRouter();
   const { data: upcomingFlights = [] } = useUpcomingFlights(tripId);
@@ -186,62 +250,24 @@ export function TravelPlanLogisticsSections({
   const addItineraryDayMutation = useAddItineraryDay(tripId);
   const updateItineraryDayMutation = useUpdateItineraryDay(tripId);
 
+  const initialFlight = canEdit && initialBookingEdit?.type === 'flight' ? plan.flightDetails?.find(item => item._id === initialBookingEdit.id) : undefined;
+  const initialStay = canEdit && initialBookingEdit?.type === 'stay' ? plan.accommodationDetails?.find(item => item._id === initialBookingEdit.id) : undefined;
+  const initialTransport = canEdit && initialBookingEdit?.type === 'transport' ? plan.transportDetails?.find(item => item._id === initialBookingEdit.id) : undefined;
   const [activeTab, setActiveTab] = useState<LogisticsTab>('all');
+  const [bookingSaveError, setBookingSaveError] = useState('');
   const [chooserOpen, setChooserOpen] = useState(false);
   const [qrTarget, setQrTarget] = useState<QrPassTarget | null>(null);
 
-  // Flight modal state
-  const [flightModalOpen, setFlightModalOpen] = useState(false);
-  const [editingFlightId, setEditingFlightId] = useState<string | null>(null);
-  const [flightDraft, setFlightDraft] = useState({
-    type: 'departure' as IFlightDetail['type'],
-    airline: '',
-    flightNo: '',
-    from: '',
-    to: '',
-    date: '',
-    time: '',
-    duration: '',
-    terminal: '',
-    gate: '',
-    bookingRef: '',
-    cost: '0',
-    currency: baseCurrency,
-    status: 'pending' as NonNullable<IFlightDetail['status']>,
-  });
-
-  // Accommodation modal state
-  const [stayModalOpen, setStayModalOpen] = useState(false);
-  const [editingStayId, setEditingStayId] = useState<string | null>(null);
-  const [stayDraft, setStayDraft] = useState({
-    hotelName: '',
-    address: '',
-    checkIn: '',
-    checkOut: '',
-    confirmationNo: '',
-    contact: '',
-    cost: '0',
-    currency: baseCurrency,
-    notes: '',
-  });
-
-  // Transport modal state
-  const [transportModalOpen, setTransportModalOpen] = useState(false);
-  const [editingTransportId, setEditingTransportId] = useState<string | null>(null);
-  const [transportDraft, setTransportDraft] = useState({
-    type: 'train' as TransportMode,
-    operator: '',
-    pnr: '',
-    from: '',
-    to: '',
-    date: '',
-    time: '',
-    duration: '',
-    bookingRef: '',
-    cost: '0',
-    currency: baseCurrency,
-    notes: '',
-  });
+  // An itinerary booking edit target starts the exact existing booking editor on mount.
+  const [flightModalOpen, setFlightModalOpen] = useState(Boolean(initialFlight));
+  const [editingFlightId, setEditingFlightId] = useState<string | null>(initialFlight?._id ?? null);
+  const [flightDraft, setFlightDraft] = useState(() => flightDraftFromBooking(baseCurrency, initialFlight));
+  const [stayModalOpen, setStayModalOpen] = useState(Boolean(initialStay));
+  const [editingStayId, setEditingStayId] = useState<string | null>(initialStay?._id ?? null);
+  const [stayDraft, setStayDraft] = useState(() => stayDraftFromBooking(baseCurrency, initialStay));
+  const [transportModalOpen, setTransportModalOpen] = useState(Boolean(initialTransport));
+  const [editingTransportId, setEditingTransportId] = useState<string | null>(initialTransport?._id ?? null);
+  const [transportDraft, setTransportDraft] = useState(() => transportDraftFromBooking(baseCurrency, initialTransport));
 
   const flights = useMemo(() => plan.flightDetails ?? [], [plan.flightDetails]);
   const stays = useMemo(() => plan.accommodationDetails ?? [], [plan.accommodationDetails]);
@@ -295,8 +321,12 @@ export function TravelPlanLogisticsSections({
       return;
     }
     const isoDate = (opts.date || '').slice(0, 10);
-    if (!isoDate) {
-      showToast.warning('Date required', 'Add a check-in or travel date first.');
+    if (!isValidLinkedBookingDate(isoDate)) {
+      showToast.warning('Date required', 'Add a valid check-in or travel date first.');
+      return;
+    }
+    if (opts.bookingType !== 'stay' && !isValidLinkedTransitTime(opts.time || '')) {
+      showToast.warning('Travel time required', 'Enter the actual travel time in the booking before linking it.');
       return;
     }
     if (key && linkingKeysRef.current.has(key)) return;
@@ -327,7 +357,7 @@ export function TravelPlanLogisticsSections({
     }
 
     const activityItem = {
-      time: opts.time || (opts.bookingType === 'stay' ? '15:00' : '10:00'),
+      time: opts.bookingType === 'stay' ? '15:00' : opts.time!,
       activity: opts.title,
       category: opts.category,
       ...(opts.location ? { location: opts.location } : {}),
@@ -383,66 +413,23 @@ export function TravelPlanLogisticsSections({
   };
 
   const openFlightModal = (flight?: IFlightDetail) => {
+    setBookingSaveError('');
     setEditingFlightId(flight?._id ?? null);
-    setFlightDraft({
-      type: flight?.type ?? 'departure',
-      airline: flight?.airline ?? '',
-      flightNo: flight?.flightNo ?? '',
-      from: flight?.from ?? '',
-      to: flight?.to ?? '',
-      date: flight?.date ? flight.date.slice(0, 10) : '',
-      time: flight?.time ?? '',
-      duration: flight?.duration ?? '',
-      terminal: flight?.terminal ?? '',
-      gate: flight?.gate ?? '',
-      bookingRef: flight?.bookingRef ?? flight?.confirmationNo ?? '',
-      cost: String(flight?.cost ?? 0),
-      currency: flight?.currency ?? baseCurrency,
-      status: flight?.status ?? 'confirmed',
-    });
+    setFlightDraft(flightDraftFromBooking(baseCurrency, flight));
     setFlightModalOpen(true);
   };
 
   const openStayModal = (stay?: IAccommodationDetail) => {
+    setBookingSaveError('');
     setEditingStayId(stay?._id ?? null);
-    setStayDraft({
-      hotelName: stay?.hotelName ?? '',
-      address: stay?.address ?? '',
-      checkIn: stay?.checkIn ? stay.checkIn.slice(0, 10) : '',
-      checkOut: stay?.checkOut ? stay.checkOut.slice(0, 10) : '',
-      confirmationNo: stay?.confirmationNo ?? '',
-      contact: stay?.contact ?? '',
-      cost: String(stay?.cost ?? 0),
-      currency: stay?.currency ?? baseCurrency,
-      notes: stay?.notes ?? '',
-    });
+    setStayDraft(stayDraftFromBooking(baseCurrency, stay));
     setStayModalOpen(true);
   };
 
   const openTransportModal = (item?: ITransportDetail, defaultType: TransportMode = 'train') => {
+    setBookingSaveError('');
     setEditingTransportId(item?._id ?? null);
-    const normalizedType: TransportMode =
-      item?.type === 'car-rental'
-        ? 'car rental'
-        : TRANSPORT_TYPES.some((t) => t.value === item?.type)
-          ? (item?.type as TransportMode)
-          : item
-            ? 'other'
-            : defaultType;
-    setTransportDraft({
-      type: normalizedType,
-      operator: item?.operator ?? '',
-      pnr: item?.pnr ?? '',
-      from: item?.from ?? '',
-      to: item?.to ?? '',
-      date: item?.date ? item.date.slice(0, 10) : '',
-      time: item?.time ?? '',
-      duration: item?.duration ?? '',
-      bookingRef: item?.bookingRef ?? '',
-      cost: String(item?.cost ?? 0),
-      currency: item?.currency ?? baseCurrency,
-      notes: item?.notes ?? '',
-    });
+    setTransportDraft(transportDraftFromBooking(baseCurrency, item, defaultType));
     setTransportModalOpen(true);
   };
 
@@ -461,6 +448,12 @@ export function TravelPlanLogisticsSections({
 
   const handleSaveFlight = async (e: React.FormEvent) => {
     e.preventDefault();
+    setBookingSaveError('');
+    if (editingFlightId && linkedBookingDates.has(`flight:${editingFlightId}`) &&
+        (!isValidLinkedBookingDate(flightDraft.date) || !isValidLinkedTransitTime(flightDraft.time))) {
+      setBookingSaveError('A linked transit booking requires its actual travel date and time (24-hour format).');
+      return;
+    }
     const payload = {
       type: flightDraft.type,
       airline: flightDraft.airline.trim(),
@@ -488,11 +481,16 @@ export function TravelPlanLogisticsSections({
       }
       setFlightModalOpen(false);
     } catch (err) {
+      if (isBookingLinkConflict(err)) setBookingSaveError(err instanceof Error ? err.message : 'The linked itinerary schedule could not be updated.');
       showToast.fromError(err, 'Could not save flight');
     }
   };
 
   const handleDeleteFlight = (flightId: string, label: string) => {
+    if (linkedBookingDates.has(`flight:${flightId}`)) {
+      showToast.info('Linked booking', 'This booking has an itinerary link and cannot be deleted independently.');
+      return;
+    }
     showConfirmDialog({
       title: 'Delete flight',
       message: `Remove ${label} from saved flights?`,
@@ -509,6 +507,11 @@ export function TravelPlanLogisticsSections({
 
   const handleSaveStay = async (e: React.FormEvent) => {
     e.preventDefault();
+    setBookingSaveError('');
+    if (editingStayId && linkedBookingDates.has(`stay:${editingStayId}`) && !isValidLinkedBookingDate(stayDraft.checkIn)) {
+      setBookingSaveError('A linked stay requires a valid check-in date.');
+      return;
+    }
     if (stayDraft.checkIn && stayDraft.checkOut && stayDraft.checkOut < stayDraft.checkIn) {
       showToast.error('Invalid dates', 'Check-out date must be after or equal to check-in date.');
       return;
@@ -539,11 +542,16 @@ export function TravelPlanLogisticsSections({
       }
       setStayModalOpen(false);
     } catch (err) {
+      if (isBookingLinkConflict(err)) setBookingSaveError(err instanceof Error ? err.message : 'The linked itinerary schedule could not be updated.');
       showToast.fromError(err, 'Could not save stay');
     }
   };
 
   const handleDeleteStay = (accommodationId: string, label: string) => {
+    if (linkedBookingDates.has(`stay:${accommodationId}`)) {
+      showToast.info('Linked booking', 'This booking has an itinerary link and cannot be deleted independently.');
+      return;
+    }
     showConfirmDialog({
       title: 'Delete stay',
       message: `Remove ${label} from accommodations?`,
@@ -560,6 +568,12 @@ export function TravelPlanLogisticsSections({
 
   const handleSaveTransport = async (e: React.FormEvent) => {
     e.preventDefault();
+    setBookingSaveError('');
+    if (editingTransportId && linkedBookingDates.has(`transport:${editingTransportId}`) &&
+        (!isValidLinkedBookingDate(transportDraft.date) || !isValidLinkedTransitTime(transportDraft.time))) {
+      setBookingSaveError('A linked transit booking requires its actual travel date and time (24-hour format).');
+      return;
+    }
     const payload = {
       type: transportDraft.type,
       operator: transportDraft.operator.trim(),
@@ -588,11 +602,16 @@ export function TravelPlanLogisticsSections({
       }
       setTransportModalOpen(false);
     } catch (err) {
+      if (isBookingLinkConflict(err)) setBookingSaveError(err instanceof Error ? err.message : 'The linked itinerary schedule could not be updated.');
       showToast.fromError(err, 'Could not save transport');
     }
   };
 
   const handleDeleteTransport = (transportId: string, label: string) => {
+    if (linkedBookingDates.has(`transport:${transportId}`)) {
+      showToast.info('Linked booking', 'This booking has an itinerary link and cannot be deleted independently.');
+      return;
+    }
     showConfirmDialog({
       title: 'Delete transport leg',
       message: `Remove ${label} from local transport?`,
@@ -753,6 +772,9 @@ export function TravelPlanLogisticsSections({
       </div>
 
       <div className="space-y-6 p-4 sm:p-6">
+        {initialBookingEdit && !initialFlight && !initialStay && !initialTransport ? (
+          <p role="status" className="rounded-lg border p-3 text-sm">The linked booking could not be found in this plan. Review the available bookings; no booking was changed.</p>
+        ) : null}
         {/* Upcoming Flight Callout */}
         {activeUpcomingFlights.length > 0 ? (
           <div
@@ -1169,6 +1191,8 @@ export function TravelPlanLogisticsSections({
         }
       >
         <form id="plan-flight-form" onSubmit={(e) => void handleSaveFlight(e)} className="space-y-3">
+          {bookingSaveError ? <div role="alert" className="rounded-lg border p-3 text-sm"><strong>Booking change not saved.</strong> {bookingSaveError} Your draft remains here; review the linked itinerary before retrying. {onRefreshPlan ? <Button type="button" size="sm" variant="outline" onClick={onRefreshPlan}>Refresh itinerary</Button> : null}</div> : null}
+          {editingFlightId && linkedBookingDates.has(`flight:${editingFlightId}`) ? <p role="note" className="text-xs">This booking is linked to the itinerary. Save changes here; the server must confirm any linked schedule change.</p> : null}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label
               className="flex flex-col gap-1.5 text-xs font-semibold"
@@ -1328,6 +1352,8 @@ export function TravelPlanLogisticsSections({
         }
       >
         <form id="plan-stay-form" onSubmit={(e) => void handleSaveStay(e)} className="space-y-3">
+          {bookingSaveError ? <div role="alert" className="rounded-lg border p-3 text-sm"><strong>Booking change not saved.</strong> {bookingSaveError} Your draft remains here; review the linked itinerary before retrying. {onRefreshPlan ? <Button type="button" size="sm" variant="outline" onClick={onRefreshPlan}>Refresh itinerary</Button> : null}</div> : null}
+          {editingStayId && linkedBookingDates.has(`stay:${editingStayId}`) ? <p role="note" className="text-xs">This booking is linked to the itinerary. Save changes here; the server must confirm any linked schedule change.</p> : null}
           <Input
             label="Property name"
             placeholder="e.g. Zostel Manali"
@@ -1413,11 +1439,9 @@ export function TravelPlanLogisticsSections({
           </div>
         }
       >
-        <form
-          id="plan-transport-form"
-          onSubmit={(e) => void handleSaveTransport(e)}
-          className="space-y-3"
-        >
+        <form id="plan-transport-form" onSubmit={(e) => void handleSaveTransport(e)} className="space-y-3">
+          {bookingSaveError ? <div role="alert" className="rounded-lg border p-3 text-sm"><strong>Booking change not saved.</strong> {bookingSaveError} Your draft remains here; review the linked itinerary before retrying. {onRefreshPlan ? <Button type="button" size="sm" variant="outline" onClick={onRefreshPlan}>Refresh itinerary</Button> : null}</div> : null}
+          {editingTransportId && linkedBookingDates.has(`transport:${editingTransportId}`) ? <p role="note" className="text-xs">This booking is linked to the itinerary. Save changes here; the server must confirm any linked schedule change.</p> : null}
           <div>
             <p
               className="mb-1.5 text-xs font-semibold"

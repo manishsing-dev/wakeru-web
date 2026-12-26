@@ -51,6 +51,7 @@ import { showToast } from '@/stores/toast.store';
 import { BackgroundPattern } from '@/components/background-patterns';
 import { PublishBlueprintModal } from '@/components/community/PublishBlueprintModal';
 import { TravelPlanWorkspace } from './TravelPlanWorkspace';
+import { mayRetainPlannerDraft } from './bookingScheduleOwnership';
 import { TripExpenseTimeline } from './TripExpenseTimeline';
 import { TripOverviewDashboard } from './TripOverviewDashboard';
 import { TripStopsSection } from './TripStopsSection';
@@ -115,7 +116,7 @@ function settlementStatusVariant(
 
 export function TripDetailsClient({ tripId }: { tripId: string }) {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isAuthenticated, isInitialized } = useAuth();
   const [activeTab, setActiveTab] = useState<TripTabId>('Overview');
   const [addMemberModal, setAddMemberModal] = useState(false);
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
@@ -126,6 +127,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
 
   const {
     data: trip,
+    isPlaceholderData: tripPlaceholder,
     isLoading,
     isError,
     error,
@@ -159,6 +161,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   });
   const {
     data: travelPlan,
+    isPlaceholderData: planPlaceholder,
     isLoading: travelPlanLoading,
     isError: travelPlanError,
     error: travelPlanErrObj,
@@ -198,6 +201,15 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   const isOwner = useMemo(() => isUserTripOwner(trip, user), [trip, user]);
   const isAdmin = useMemo(() => isUserTripAdmin(trip, user), [trip, user]);
   const canEdit = useMemo(() => isUserTripEditor(trip, user), [trip, user]);
+  const retainPlannerDraft = travelPlanError && mayRetainPlannerDraft({
+    error: travelPlanErrObj,
+    authenticated: isAuthenticated && isInitialized && Boolean(user),
+    canEdit,
+    tripId,
+    tripRecordId: trip?._id || trip?.id,
+    planTripId: travelPlan?.tripId,
+    placeholder: tripPlaceholder || planPlaceholder,
+  });
   const { data: joinRequests = [] } = usePendingJoinRequests(
     tripId,
     isAdmin && ((trip?.pendingJoinRequestsCount ?? 1) > 0 || activeTab === 'Members'),
@@ -821,7 +833,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               <Skeleton height={160} />
               <Skeleton height={220} />
             </div>
-          ) : travelPlanError ? (
+          ) : travelPlanError && !retainPlannerDraft ? (
             <RetryErrorState
               title="Could not load travel plan"
               message={
@@ -831,7 +843,14 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               }
               onRetry={() => void refetchTravelPlan()}
             />
-          ) : travelPlan ? (
+          ) : travelPlan && !planPlaceholder ? (
+            <>
+            {retainPlannerDraft ? (
+              <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm">
+                Latest itinerary refresh failed. The last loaded plan and your open draft are retained.
+                <Button variant="outline" size="sm" onClick={() => void refetchTravelPlan()}>Retry itinerary refresh</Button>
+              </div>
+            ) : null}
             <TravelPlanWorkspace
               tripId={tripId}
               tripTitle={trip.title}
@@ -845,7 +864,9 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               plan={travelPlan}
               canEdit={canEdit}
               onOpenMoreTools={() => setMoreToolsOpen(true)}
+              onRefreshPlan={() => void refetchTravelPlan()}
             />
+            </>
           ) : (
             <EmptyState
               icon="map"

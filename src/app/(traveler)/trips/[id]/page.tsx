@@ -16,5 +16,5 @@ export default async function TripDetailsPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <TripDetailsClient tripId={id} />;
+  return <TripDetailsClient key={id} tripId={id} />;
 }

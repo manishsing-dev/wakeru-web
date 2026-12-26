@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tripsApi } from '@/api/trips';
+import { APIError } from '@/api/client';
 import type {
   IActivationValidation,
   IBudgetAnalysis,
@@ -247,6 +248,11 @@ export function useUpdateItineraryDay(tripId: string) {
       dayId: string;
       data: Record<string, unknown>;
     }) => tripsApi.updateItineraryDay(tripId, dayId, data),
+    onError: (error) => {
+      if (error instanceof APIError && error.status === 409 && error.code === 'BOOKING_LINK_CONFLICT') {
+        void queryClient.invalidateQueries({ queryKey: planKey(tripId) });
+      }
+    },
     onSuccess: (response) => {
       syncPlanQueries(queryClient, tripId, response.data);
     },
@@ -276,6 +282,11 @@ export function useDeleteItineraryDay(tripId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (dayId: string) => tripsApi.deleteItineraryDay(tripId, dayId),
+    onError: (error) => {
+      if (error instanceof APIError && error.status === 409 && error.code === 'BOOKING_LINK_CONFLICT') {
+        void queryClient.invalidateQueries({ queryKey: planKey(tripId) });
+      }
+    },
     onSuccess: (response) => {
       syncPlanQueries(queryClient, tripId, response.data);
     },
@@ -328,6 +339,11 @@ export function useUpdateFlight(tripId: string) {
       flightId: string;
       data: Record<string, unknown>;
     }) => tripsApi.updateFlight(tripId, flightId, data),
+    onError: (error) => {
+      if (error instanceof APIError && error.status === 409 && error.code === 'BOOKING_LINK_CONFLICT') {
+        void queryClient.invalidateQueries({ queryKey: planKey(tripId) });
+      }
+    },
     onSuccess: (response) => {
       syncPlanQueries(queryClient, tripId, response.data, ['flights-upcoming', 'budget']);
     },
@@ -338,6 +354,11 @@ export function useDeleteFlight(tripId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (flightId: string) => tripsApi.deleteFlight(tripId, flightId),
+    onError: (error) => {
+      if (error instanceof APIError && error.status === 409 && error.code === 'BOOKING_LINK_CONFLICT') {
+        void queryClient.invalidateQueries({ queryKey: planKey(tripId) });
+      }
+    },
     onSuccess: (response) => {
       syncPlanQueries(queryClient, tripId, response.data, ['flights-upcoming', 'budget']);
     },
@@ -365,6 +386,11 @@ export function useUpdateAccommodation(tripId: string) {
       accommodationId: string;
       data: Record<string, unknown>;
     }) => tripsApi.updateAccommodation(tripId, accommodationId, data),
+    onError: (error) => {
+      if (error instanceof APIError && error.status === 409 && error.code === 'BOOKING_LINK_CONFLICT') {
+        void queryClient.invalidateQueries({ queryKey: planKey(tripId) });
+      }
+    },
     onSuccess: (response) => {
       syncPlanQueries(queryClient, tripId, response.data, ['budget']);
     },
@@ -376,6 +402,11 @@ export function useDeleteAccommodation(tripId: string) {
   return useMutation({
     mutationFn: (accommodationId: string) =>
       tripsApi.deleteAccommodation(tripId, accommodationId),
+    onError: (error) => {
+      if (error instanceof APIError && error.status === 409 && error.code === 'BOOKING_LINK_CONFLICT') {
+        void queryClient.invalidateQueries({ queryKey: planKey(tripId) });
+      }
+    },
     onSuccess: (response) => {
       syncPlanQueries(queryClient, tripId, response.data, ['budget']);
     },
@@ -403,6 +434,11 @@ export function useUpdateTransport(tripId: string) {
       transportId: string;
       data: Record<string, unknown>;
     }) => tripsApi.updateTransport(tripId, transportId, data),
+    onError: (error) => {
+      if (error instanceof APIError && error.status === 409 && error.code === 'BOOKING_LINK_CONFLICT') {
+        void queryClient.invalidateQueries({ queryKey: planKey(tripId) });
+      }
+    },
     onSuccess: (response) => {
       syncPlanQueries(queryClient, tripId, response.data, ['budget']);
     },
@@ -414,6 +450,11 @@ export function useDeleteTransport(tripId: string) {
   return useMutation({
     mutationFn: (transportId: string) =>
       tripsApi.deleteTransport(tripId, transportId),
+    onError: (error) => {
+      if (error instanceof APIError && error.status === 409 && error.code === 'BOOKING_LINK_CONFLICT') {
+        void queryClient.invalidateQueries({ queryKey: planKey(tripId) });
+      }
+    },
     onSuccess: (response) => {
       syncPlanQueries(queryClient, tripId, response.data, ['budget']);
     },

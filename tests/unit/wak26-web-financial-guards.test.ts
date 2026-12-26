@@ -186,3 +186,59 @@ test('WAK-EXP-CLAIM-001 only explicit 409 claim conflict is a blocked allocation
   assert.match(form,/Review the settlement in a new tab/);
   assert.match(form,/This message does not confirm a change to any payment claim/);
 });
+
+test('WAK-PLAN-BOOK-SYNC-001 linked activity edit preserves exact server-owned fields and only changes notes', async () => {
+  const { bookingEditTarget, isBookingOwnedActivity, withLinkedActivityNotes, isBookingLinkConflict, isValidLinkedBookingDate, isValidLinkedTransitTime } =
+    await import('../../src/app/(traveler)/trips/[id]/bookingScheduleOwnership.ts');
+  const source = {
+    _id:'activity', activity:'Flight A → B', time:'08:30 AM', location:'B', category:'transit' as const,
+    linkedBookingId:'flight-id', linkedBookingType:'flight' as const, linkedBookingStatus:'confirmed', notes:'old',
+    cost:500,currency:'INR',
+  };
+  assert.equal(isBookingOwnedActivity(source),true);
+  assert.equal(isBookingOwnedActivity({...source,linkedBookingId:undefined,linkedBookingType:undefined}),false);
+  assert.deepEqual(bookingEditTarget(source),{type:'flight',id:'flight-id'});
+  assert.equal(bookingEditTarget({...source,linkedBookingId:undefined}),null);
+  assert.deepEqual(withLinkedActivityNotes(source,'  fresh  '),{...source,notes:'fresh'});
+  assert.equal(source.notes,'old');
+  assert.equal(isBookingLinkConflict({status:409,code:'BOOKING_LINK_CONFLICT'}),true);
+  assert.equal(isBookingLinkConflict({status:409,code:'OTHER_CONFLICT'}),false);
+  assert.equal(isBookingLinkConflict({status:500,code:'BOOKING_LINK_CONFLICT'}),false);
+  assert.equal(isValidLinkedBookingDate('2026-02-30'),false);
+  assert.equal(isValidLinkedBookingDate('2026-12-18'),true);
+  assert.equal(isValidLinkedTransitTime(''),false);
+  assert.equal(isValidLinkedTransitTime('24:00'),false);
+  assert.equal(isValidLinkedTransitTime('14:45'),true);
+});
+
+test('WAK-PLAN-BOOK-SYNC-001 notes, linked booking editor, disabled removal and conflict stay wired without sequential mutation', async () => {
+  const {readFileSync} = await import('node:fs');
+  const root = new URL('../../',import.meta.url);
+  const planPath = 'src/app/(traveler)/trips/[id]/';
+  const timeline = readFileSync(new URL(planPath+'TripItineraryTimeline.tsx',root),'utf8');
+  const workspace = readFileSync(new URL(planPath+'TravelPlanWorkspace.tsx',root),'utf8');
+  const logistics = readFileSync(new URL(planPath+'TravelPlanLogisticsSections.tsx',root),'utf8');
+  assert.match(timeline,/withLinkedActivityNotes\(linkedActivity, activityNotes\)/);
+  assert.match(timeline,/disabled=\{updateDayMutation.isPending \|\| isBookingOwnedActivity\(activity\)\}/);
+  assert.match(timeline,/disabled=\{getEntryActivities\(activeEntry\).some\(isBookingOwnedActivity\)\}/);
+  assert.match(timeline,/onOpenBookingEditor\(linkedTarget\)/);
+  assert.match(workspace,/initialBookingEdit=\{bookingEditTarget\}/);
+  assert.match(logistics,/initialFlight\?_id|initialFlight\?\._id/);
+  const save = logistics.slice(logistics.indexOf('const handleSaveFlight'),logistics.indexOf('const handleDeleteFlight'));
+  assert.match(save,/updateFlightMutation.mutateAsync/);
+  assert.doesNotMatch(save,/updateItineraryDayMutation|addItineraryDayMutation/);
+  assert.match(save,/isBookingLinkConflict/);
+  assert.match(logistics,/Booking change not saved/);
+});
+
+test('WAK-PLAN-BOOK-SYNC-001 transient planner refresh may retain only matching authorized editor draft', async () => {
+  const { mayRetainPlannerDraft } = await import('../../src/app/(traveler)/trips/[id]/bookingScheduleOwnership.ts');
+  const base = {error:{status:503}, authenticated:true, canEdit:true, tripId:'trip-a',tripRecordId:'trip-a',planTripId:'trip-a',placeholder:false};
+  assert.equal(mayRetainPlannerDraft(base),true);
+  for (const status of [401,403,404,409]) assert.equal(mayRetainPlannerDraft({...base,error:{status}}),false);
+  assert.equal(mayRetainPlannerDraft({...base,planTripId:'trip-b'}),false);
+  assert.equal(mayRetainPlannerDraft({...base,tripRecordId:'trip-b'}),false);
+  assert.equal(mayRetainPlannerDraft({...base,authenticated:false}),false);
+  assert.equal(mayRetainPlannerDraft({...base,canEdit:false}),false);
+  assert.equal(mayRetainPlannerDraft({...base,placeholder:true}),false);
+});

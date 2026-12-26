@@ -11,6 +11,7 @@ import {
 } from '@/hooks/useTravelPlan';
 import { formatCurrency } from '@/lib/formatters';
 import { itineraryMoveIntent } from './itineraryMoveIntent';
+import { bookingEditTarget, isBookingLinkConflict, isBookingOwnedActivity, withLinkedActivityNotes, type BookingEditTarget } from './bookingScheduleOwnership';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type {
@@ -61,6 +62,8 @@ interface TripItineraryTimelineProps {
   selectedDateKey?: string;
   onSelectDateKey?: (dateKey: string) => void;
   externalAddTrigger?: number;
+  onOpenBookingEditor?: (target: BookingEditTarget) => void;
+  onRefreshPlan?: () => void;
 }
 
 type ModalMode =
@@ -235,6 +238,8 @@ export function TripItineraryTimeline({
   selectedDateKey: controlledDateKey,
   onSelectDateKey,
   externalAddTrigger = 0,
+  onOpenBookingEditor,
+  onRefreshPlan,
 }: TripItineraryTimelineProps) {
   const router = useRouter();
   const carouselRef = useRef<HTMLDivElement>(null);
@@ -249,6 +254,7 @@ export function TripItineraryTimeline({
   const movingRef = useRef(false);
 
   const [modalMode, setModalMode] = useState<ModalMode | null>(null);
+  const [entrySaveError, setEntrySaveError] = useState('');
   const [dayMenuOpen, setDayMenuOpen] = useState(false);
   const [autoPlanPreviewOpen, setAutoPlanPreviewOpen] = useState(false);
   const [moveModal, setMoveModal] = useState<{
@@ -364,6 +370,7 @@ export function TripItineraryTimeline({
     setActivityLocation('');
     setActivityNotes('');
     setActivityCategory('activity');
+    setEntrySaveError('');
     setModalMode({ type: 'activity', entry });
   };
 
@@ -390,6 +397,7 @@ export function TripItineraryTimeline({
     setActivityLocation(activity.location || '');
     setActivityNotes(activity.notes || '');
     setActivityCategory(activity.category || 'activity');
+    setEntrySaveError('');
     setModalMode({ type: 'edit-activity', entry, activityIndex, activity });
   };
 
@@ -399,12 +407,17 @@ export function TripItineraryTimeline({
     setDestination(entry.destination || '');
     setTheme(entry.day?.theme || '');
     setDayMenuOpen(false);
+    setEntrySaveError('');
     setModalMode({ type: 'edit-day', entry });
   };
 
   const handleDeleteActivity = (entry: TimelineEntry, activityIndex: number, label: string) => {
     const dayId = entry.day?._id;
     if (!dayId) return;
+    if (getEntryActivities(entry)[activityIndex] && isBookingOwnedActivity(getEntryActivities(entry)[activityIndex])) {
+      showToast.info('Linked booking', 'Manage this activity from its booking.');
+      return;
+    }
     showConfirmDialog({
       title: 'Remove activity',
       message: `Remove "${label}" from ${timelineLabel(entry)}?`,
@@ -428,6 +441,10 @@ export function TripItineraryTimeline({
     const dayId = entry.day?._id;
     setDayMenuOpen(false);
     if (!dayId) return;
+    if (getEntryActivities(entry).some(isBookingOwnedActivity)) {
+      showToast.info('Linked booking', 'This day contains booking-owned activities and cannot be cleared.');
+      return;
+    }
     showConfirmDialog({
       title: 'Clear itinerary day',
       message: `Clear planned activities on ${timelineLabel(entry)}?`,
@@ -494,7 +511,12 @@ export function TripItineraryTimeline({
 
   const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const activity: IItineraryActivity | undefined = activityName.trim()
+    setEntrySaveError('');
+    const linkedActivity = modalMode?.type === 'edit-activity' && isBookingOwnedActivity(modalMode.activity)
+      ? modalMode.activity : null;
+    const activity: IItineraryActivity | undefined = linkedActivity
+      ? withLinkedActivityNotes(linkedActivity, activityNotes)
+      : activityName.trim()
       ? {
           time: activityTime.trim(),
           activity: activityName.trim(),
@@ -518,7 +540,7 @@ export function TripItineraryTimeline({
           await updateDayMutation.mutateAsync({
             dayId: modalMode.entry.day._id,
             data: {
-              date: date || modalMode.entry.date,
+              ...(!getEntryActivities(modalMode.entry).some(isBookingOwnedActivity) ? { date: date || modalMode.entry.date } : {}),
               destination: destValue || '',
               ...(nextStopId ? { stopId: nextStopId } : { stopId: selectedStopId || null }),
               theme: theme.trim(),
@@ -572,6 +594,7 @@ export function TripItineraryTimeline({
       setModalMode(null);
       showToast.success('Saved', 'Your itinerary has been updated.');
     } catch (error) {
+      if (isBookingLinkConflict(error)) setEntrySaveError(error instanceof Error ? error.message : 'The server could not save a booking-owned schedule change.');
       showToast.fromError(error, 'Could not save itinerary');
     }
   };
@@ -757,7 +780,7 @@ export function TripItineraryTimeline({
                   type="button"
                   onClick={() => openEditActivity(activeEntry, originalIndex, activity)}
                   aria-label={`Edit ${activity.activity}`}
-                  title="Edit activity"
+                  title={isBookingOwnedActivity(activity) ? "Edit notes or open booking" : "Edit activity"}
                   className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border transition-colors hover:bg-surface-muted"
                   style={{
                     borderColor: 'var(--token-semantic-colors-border-subtle)',
@@ -769,12 +792,12 @@ export function TripItineraryTimeline({
                 </button>
                 <button
                   type="button"
-                  disabled={updateDayMutation.isPending}
+                  disabled={updateDayMutation.isPending || isBookingOwnedActivity(activity)}
                   onClick={() =>
                     handleDeleteActivity(activeEntry, originalIndex, activity.activity)
                   }
                   aria-label={`Remove ${activity.activity}`}
-                  title="Remove activity"
+                  title={isBookingOwnedActivity(activity) ? "Linked activities are managed from the booking" : "Remove activity"}
                   className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border transition-colors hover:bg-surface-muted disabled:opacity-50"
                   style={{
                     borderColor: 'var(--token-semantic-colors-border-subtle)',
@@ -792,6 +815,8 @@ export function TripItineraryTimeline({
     );
   };
 
+  const editingLinkedActivity = modalMode?.type === 'edit-activity' && isBookingOwnedActivity(modalMode.activity) ? modalMode.activity : null;
+  const linkedTarget = editingLinkedActivity ? bookingEditTarget(editingLinkedActivity) : null;
   const activePillParts = activeEntry ? formatDayPillParts(activeEntry.date) : { dayNum: '1', weekday: '', full: '' };
   const modalDayLabel = formatDayPillParts(
     modalMode?.type === 'activity' || modalMode?.type === 'edit-activity'
@@ -1009,11 +1034,13 @@ export function TripItineraryTimeline({
                       <button
                         type="button"
                         onClick={() => handleDeleteDay(activeEntry)}
-                        className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium hover:bg-surface-muted"
+                        disabled={getEntryActivities(activeEntry).some(isBookingOwnedActivity)}
+                        title={getEntryActivities(activeEntry).some(isBookingOwnedActivity) ? "This day contains a linked booking" : undefined}
+                        className="flex w-full cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium hover:bg-surface-muted"
                         style={{ color: 'var(--token-semantic-colors-feedback-error-text)' }}
                       >
                         <AppIcon name="trash-2" size={13} />
-                        Clear day
+                        {getEntryActivities(activeEntry).some(isBookingOwnedActivity) ? "Clear day (linked booking)" : "Clear day"}
                       </button>
                     ) : null}
                   </div>
@@ -1164,6 +1191,25 @@ export function TripItineraryTimeline({
           onSubmit={(event) => void handleSave(event)}
           className="space-y-4"
         >
+          {entrySaveError ? (
+            <div role="alert" className="rounded-lg border p-3 text-sm">
+              <strong>Schedule change not saved.</strong> {entrySaveError} Your draft remains here. Review the current booking before trying again.
+              {onRefreshPlan ? <Button type="button" size="sm" variant="outline" onClick={onRefreshPlan}>Refresh itinerary</Button> : null}
+            </div>
+          ) : null}
+          {editingLinkedActivity ? (
+            <div className="space-y-2 rounded-lg border p-3 text-sm">
+              <p>This linked booking owns the date, time, title and location. You can edit notes here; open its booking to change the schedule.</p>
+              {linkedTarget && onOpenBookingEditor ? (
+                <Button type="button" variant="outline" size="sm" onClick={() => onOpenBookingEditor(linkedTarget)}>
+                  Open booking editor
+                </Button>
+              ) : <p>Review this linked item in Bookings.</p>}
+              <p className="text-xs">Save any notes before leaving this form.</p>
+            </div>
+          ) : modalMode?.type === 'edit-day' && getEntryActivities(modalMode.entry).some(isBookingOwnedActivity) ? (
+            <p role="note" className="text-xs">This date is held by a linked booking. Change the schedule from Bookings; destination and focus are still editable.</p>
+          ) : null}
           {/* Activity Name FIRST when adding/editing activity */}
           {modalMode?.type !== 'edit-day' ? (
             <>
@@ -1172,7 +1218,8 @@ export function TripItineraryTimeline({
                 placeholder="e.g. Lunch in Fontainhas"
                 value={activityName}
                 onChangeText={setActivityName}
-                autoFocus
+                disabled={Boolean(editingLinkedActivity)}
+                autoFocus={!editingLinkedActivity}
                 required={
                   modalMode?.type === 'activity' || modalMode?.type === 'edit-activity'
                 }
@@ -1183,6 +1230,7 @@ export function TripItineraryTimeline({
                   label="Time (optional · empty = Anytime)"
                   type="time"
                   value={activityTime}
+                  disabled={Boolean(editingLinkedActivity)}
                   onChangeText={setActivityTime}
                 />
 
@@ -1193,6 +1241,7 @@ export function TripItineraryTimeline({
                   Category
                   <select
                     value={activityCategory}
+                    disabled={Boolean(editingLinkedActivity)}
                     onChange={(e) => setActivityCategory(e.target.value as ActivityCategory)}
                     className="w-full border px-3 py-2 font-medium"
                     style={TOKEN_SELECT_STYLE}
@@ -1210,6 +1259,7 @@ export function TripItineraryTimeline({
                 label="Location (optional)"
                 placeholder="Venue or neighbourhood"
                 value={activityLocation}
+                disabled={Boolean(editingLinkedActivity)}
                 onChangeText={setActivityLocation}
               />
 
