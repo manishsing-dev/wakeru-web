@@ -34,8 +34,6 @@ import { Modal } from '@/design-system/components/Modal';
 import {
   FlightTicketCard,
   StayTicketCard,
-  TicketBarcodeSvg,
-  TicketQrSvg,
   TransportTicketCard,
   getTransportMeta,
   type QrPassTarget,
@@ -80,7 +78,7 @@ const BOOKING_CHOOSER_OPTIONS: BookingChooserOption[] = [
   {
     id: 'flight',
     label: 'Flight',
-    subtitle: 'Boarding pass, terminal & gate',
+    subtitle: 'Flight booking, terminal & gate',
     icon: 'plane-takeoff',
     accent: '#0284c7',
     kind: 'flight',
@@ -1106,21 +1104,18 @@ export function TravelPlanLogisticsSections({
       <Modal
         isOpen={Boolean(qrTarget)}
         onClose={() => setQrTarget(null)}
-        title={qrTarget?.title || 'Digital Ticket Pass'}
+        title="Manual booking reference"
         description={qrTarget?.subtitle}
         size="sm"
         variant="center"
       >
         {qrTarget ? (
           <div className="flex flex-col items-center gap-4 py-2 text-center">
-            <div
-              className="rounded-2xl border bg-white p-4 shadow-sm"
-              style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
-            >
-              <TicketQrSvg code={qrTarget.code} size={172} />
-            </div>
+            <p className="font-semibold">{qrTarget.title}</p>
+            <p role="note" className="text-sm" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+              Reference only — not valid for boarding or check-in. Use the original carrier or accommodation provider document.
+            </p>
             <div className="flex w-full flex-col items-center gap-1 text-slate-900 dark:text-slate-100">
-              <TicketBarcodeSvg code={qrTarget.code} />
               <span
                 className="mt-1 rounded-full px-3 py-1 font-mono text-xs font-bold"
                 style={{
@@ -1128,7 +1123,7 @@ export function TravelPlanLogisticsSections({
                   color: 'var(--token-semantic-colors-text-primary)',
                 }}
               >
-                REF: {qrTarget.code}
+                {qrTarget.code ? `REF: ${qrTarget.code}` : 'No booking reference entered'}
               </span>
             </div>
           </div>
