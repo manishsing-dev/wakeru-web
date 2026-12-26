@@ -51,3 +51,23 @@ test('WAK-UPI-01 payment link API calls GET; explicit report remains separate', 
   assert.doesNotMatch(handler, /settleSingle\(|retryPayment\(|initiatePayment\(/);
   assert.match(handler, /upi:\/\/pay\?/);
 });
+
+test('WAK-PLAN-BOOK-003 manual bookings do not render simulated ticket barcodes and preserve reference-only notice', async () => {
+  const { readFileSync } = await import('node:fs');
+  const cards = readFileSync(new URL('../../src/app/(traveler)/trips/[id]/BookingTicketCards.tsx', import.meta.url),'utf8');
+  const modal = readFileSync(new URL('../../src/app/(traveler)/trips/[id]/TravelPlanLogisticsSections.tsx', import.meta.url),'utf8');
+  assert.doesNotMatch(cards, /TicketQrSvg|TicketBarcodeSvg|ELECTRONIC BOARDING PASS/);
+  assert.doesNotMatch(modal, /TicketQrSvg|TicketBarcodeSvg/);
+  assert.match(modal, /Reference only — not valid for boarding or check-in/);
+  assert.match(modal, /No booking reference entered/);
+  assert.match(cards, /flight.status \|\| 'pending'/);
+});
+
+test('WAK-PLAN-DEST-002 planner labels distinguish repeated destinations and preserve stop IDs', async () => {
+  const { formatPlannerStopOptions } = await import('../../src/app/(traveler)/trips/[id]/tripDestinationUtils.ts');
+  const stops = [{_id:'first',name:'Panaji',city:'Panaji'}, {_id:'second',name:'Panaji',city:'Panaji'}] as Parameters<typeof formatPlannerStopOptions>[0];
+  assert.deepEqual(formatPlannerStopOptions(stops), [
+    {id:'first',label:'Stop 1 · Panaji'}, {id:'second',label:'Stop 2 · Panaji'}
+  ]);
+  assert.equal(stops[1].name,'Panaji');
+});
