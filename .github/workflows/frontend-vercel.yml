@@ -5,6 +5,8 @@ on:
     branches:
       - master
       - main
+      - 'qa/**'
+  workflow_dispatch:
   pull_request:
     branches:
       - master
@@ -26,6 +28,8 @@ jobs:
   quality-and-build:
     name: Tokens, Lint, Typecheck, Tests & Build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout repository
