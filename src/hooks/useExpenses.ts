@@ -7,6 +7,8 @@ import {
 } from '@tanstack/react-query';
 import { expensesApi, type ExpensesQueryParams } from '@/api/expenses';
 import { useAuth } from '@/features/auth/AuthContext';
+import { getActiveQueryScope } from '@/lib/queryScope';
+import { loadPublicTripAnalyticsForScope } from '@/lib/publicTripAnalytics';
 import type { PaginatedResponse } from '@/api/client';
 import { showToast } from '@/stores/toast.store';
 import type { IExpense } from '@/types/expense.types';
@@ -374,16 +376,16 @@ export function useMarkSplitPaid() {
 }
 
 export function useTripAnalytics(tripId: string) {
+  const { isInitialized, isAuthenticated } = useAuth();
+  const scope = getActiveQueryScope();
   return useQuery({
     queryKey: queryKeys.expenses.byTripAnalytics(tripId),
-    queryFn: async () => {
-      const response = await expensesApi.getTripAnalytics(tripId);
-      return response.data;
-    },
-    enabled: Boolean(tripId),
+    queryFn: ({signal}) => loadPublicTripAnalyticsForScope(scope, () => expensesApi.getTripAnalytics(tripId,signal)),
+    enabled: isInitialized && isAuthenticated && scope.userId !== 'anon' && Boolean(tripId),
     staleTime: 45_000,
-    refetchOnWindowFocus: false,
-    // Never borrow a financial summary from a different trip.
+    refetchOnWindowFocus: true,
+    retry: false,
+    // Never borrow a financial summary from a different trip or account.
   });
 }
 

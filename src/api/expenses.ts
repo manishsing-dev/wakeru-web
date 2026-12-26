@@ -90,8 +90,9 @@ export const expensesApi = {
 
   getTripAnalytics: async (
     tripId: string,
+    signal?: AbortSignal,
   ): Promise<ApiResponse<Record<string, unknown>>> => {
-    return apiClient.get(`/expenses/trip/${tripId}/analytics`);
+    return apiClient.get(`/expenses/trip/${encodeURIComponent(tripId)}/analytics`, { signal });
   },
 
   addComment: async (
