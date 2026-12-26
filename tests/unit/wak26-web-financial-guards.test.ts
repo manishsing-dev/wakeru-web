@@ -1,19 +1,43 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { areShareWeightsValid, buildExpenseSplitPayload, parseShareWeight, validateExpenseFormState } from '../../src/components/expenses/expenseFormValidation.ts';
+import { areShareWeightsValid, buildExpenseSplitPayload, parseShareWeight, stepShareWeight, totalShareWeights, initialShareWeight, validateExpenseFormState } from '../../src/components/expenses/expenseFormValidation.ts';
 import { previewExpenseSplits } from '../../src/components/expenses/previewExpenseSplits.ts';
 import { initialStopRate, parseStopRate } from '../../src/components/trips/stopExchangeRate.ts';
 import { bookingCostSummary } from '../../src/lib/bookingCostSummary.ts';
 
-test('WAK-EXP-SHARES-001 fractional weights block preview and payload instead of truncating', () => {
-  const draft = { activeMembers:[{userId:'a'},{userId:'b'}], effectivePaidBy:'a', parsedAmount:100.01, currency:'INR', baseCurrency:'INR', exchangeRate:1, equalMemberIds:['a','b'], exactByMember:{}, percentageByMember:{}, sharesByMember:{a:'1.5', b:'1'}, splitMethod:'shares' as const };
-  assert.equal(areShareWeightsValid(draft.activeMembers,draft.sharesByMember),false);
-  assert.deepEqual(previewExpenseSplits(draft),[]);
-  assert.throws(() => buildExpenseSplitPayload(draft),RangeError);
+test('WAK-EXP-SHARES-001 valid fractional weights allocate matching exact minor units and exclude zeros', () => {
+  const draft = { activeMembers:[{userId:'a'},{userId:'b'},{userId:'c'}], effectivePaidBy:'a', parsedAmount:100.01, currency:'INR', baseCurrency:'INR', exchangeRate:1, equalMemberIds:['a','b'], exactByMember:{}, percentageByMember:{}, sharesByMember:{a:'1.5', b:'1', c:'0'}, splitMethod:'shares' as const };
+  assert.equal(areShareWeightsValid(draft.activeMembers,draft.sharesByMember),true);
+  assert.equal(totalShareWeights(draft.activeMembers,draft.sharesByMember),2.5);
+  assert.deepEqual(previewExpenseSplits(draft).map(row=>[row.userId,row.amountLocal,row.shares]),[['a',60.01,1.5],['b',40,1]]);
+  const payload = buildExpenseSplitPayload(draft);
+  assert.deepEqual('members' in payload ? payload.members?.map(row=>[row.userId,'shares' in row ? row.shares : null]) : [],[['a',1.5],['b',1]]);
+  for (const invalid of ['','-1','1.0001','1e3','Infinity','10000000','9007199254740992']) {
+    assert.equal(parseShareWeight(invalid),null);
+    const invalidDraft={...draft,sharesByMember:{a:invalid,b:'1',c:'0'}};
+    assert.deepEqual(previewExpenseSplits(invalidDraft),[]);
+    assert.throws(()=>buildExpenseSplitPayload(invalidDraft),RangeError);
+  }
+  for (const [input,expected] of [['0',0],['2',2],['0.5',0.5],['9999999.999',9999999.999]] as const) assert.equal(parseShareWeight(input),expected);
+  const noShares={...draft,sharesByMember:{a:'0',b:'0',c:'0'}};
+  assert.deepEqual(previewExpenseSplits(noShares),[]);
+  assert.throws(()=>buildExpenseSplitPayload(noShares),RangeError);
   assert.ok(validateExpenseFormState({selectedTripId:'trip',parsedAmount:100.01,title:'test',stopsCount:1,effectiveStopId:'stop',splitMethod:'shares',equalMemberIds:[],totalPercent:0,totalExact:0,totalShares:1,sharesAreValid:false}).some(x=>x.field==='split'));
-  for (const invalid of ['1.5','', '-1','1e3','Infinity','9007199254740992']) assert.equal(parseShareWeight(invalid),null);
-  assert.equal(parseShareWeight('0'),0);
-  assert.equal(parseShareWeight('2'),2);
+  assert.equal(totalShareWeights(draft.activeMembers,{a:'0.1',b:'0.2',c:'0'}),0.3);
+  assert.equal(stepShareWeight('1.005',1),'2.005');
+  assert.equal(stepShareWeight('2.005',-1),'1.005');
+  assert.equal(stepShareWeight('9999999.999',1),null);
+  assert.equal(stepShareWeight('0.5',-1),'0');
+  assert.equal(stepShareWeight('1.0001',1),null);
+});
+test('WAK-EXP-SHARES-001 existing fractional and excluded allocation hydrates exact draft', () => {
+  const expense = {splitMethod:'shares',splits:[{userId:'a',shares:1.5},{userId:'b',shares:0.5},{userId:'legacy'}]};
+  assert.equal(initialShareWeight('a',expense),'1.5');
+  assert.equal(initialShareWeight('b',expense),'0.5');
+  assert.equal(initialShareWeight('unselected',expense),'0');
+  assert.equal(initialShareWeight('legacy',expense),'');
+  assert.equal(initialShareWeight('a',{splitMethod:'equal'}),'1');
+  assert.equal(initialShareWeight('a'),'1');
 });
 test('WAK-FX-STOP-001 foreign rate requires explicit positive input; base currency stays 1', () => {
   assert.equal(initialStopRate('IDR','INR'),'');

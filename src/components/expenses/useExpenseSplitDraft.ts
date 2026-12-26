@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { IExpense } from '@/types/expense.types';
 import type { ITripMember } from '@/types/trip.types';
-import type { ExpenseSplitMethod as SplitMethod } from './expenseFormValidation';
+import { initialShareWeight, type ExpenseSplitMethod as SplitMethod } from './expenseFormValidation';
 
 function normalizeSplitMethod(value?: string): SplitMethod {
   const lower = (value || '').toLowerCase();
@@ -65,12 +65,8 @@ export function useExpenseSplitDraft(activeMembers: ITripMember[], expenseToEdit
 
   const [sharesByMemberState, setSharesByMember] = useState<Record<string, string>>(() => {
     const map: Record<string, string> = {};
-    const existing = new Map(
-      (expenseToEdit?.splits || []).map((s) => [s.userId, s.shares]),
-    );
     activeMembers.forEach((m) => {
-      const val = existing.get(m.userId);
-      map[m.userId] = val !== undefined ? String(val) : '1';
+      map[m.userId] = initialShareWeight(m.userId, expenseToEdit);
     });
     return map;
   });
@@ -124,11 +120,11 @@ export function useExpenseSplitDraft(activeMembers: ITripMember[], expenseToEdit
     const next = { ...sharesByMemberState };
     activeMembers.forEach((m) => {
       if (!Object.prototype.hasOwnProperty.call(next, m.userId)) {
-        next[m.userId] = '1';
+        next[m.userId] = initialShareWeight(m.userId, expenseToEdit);
       }
     });
     return next;
-  }, [activeMembers, sharesByMemberState]);
+  }, [activeMembers, sharesByMemberState, expenseToEdit]);
 
   return {
     splitMethod, setSplitMethod, equalMemberIds, setEqualMemberIdsState,

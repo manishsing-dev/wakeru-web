@@ -34,6 +34,10 @@ import {
   parsePercentageInput,
   areShareWeightsValid,
   parseShareWeight,
+  stepShareWeight,
+  totalShareWeights,
+  MAX_SHARE_WEIGHT,
+  SHARE_WEIGHT_HELP,
   buildExpenseSplitPayload,
   isPercentageSplitBalanced,
   validateExpenseFormState,
@@ -86,7 +90,7 @@ const SPLIT_METHODS: Array<{ key: SplitMethod; label: string; description: strin
   { key: 'equal', label: 'Equal', description: 'Split evenly among selected members' },
   { key: 'percentage', label: 'Percent %', description: 'Assign percentage shares totaling 100%' },
   { key: 'exact', label: 'Exact', description: 'Specify exact local amounts per person' },
-  { key: 'shares', label: 'Shares', description: 'Weight split by share units (1x, 2x, etc.)' },
+  { key: 'shares', label: 'Shares', description: 'Weight split by share units (0.5x, 1x, 2x, etc.)' },
   { key: 'personal', label: 'Personal', description: 'Paid & kept solely by the payer' },
 ];
 
@@ -469,11 +473,7 @@ function ExpenseFormInner({
   }, exactDecimals) !== null;
 
   const totalShares = useMemo(
-    () =>
-      activeMembers.reduce(
-        (sum, m) => sum + (parseShareWeight(sharesByMember[m.userId] ?? '1') ?? 0),
-        0,
-      ),
+    () => totalShareWeights(activeMembers, sharesByMember),
     [activeMembers, sharesByMember],
   );
 
@@ -774,10 +774,9 @@ function ExpenseFormInner({
     setSharesByMember(next);
   };
 
-  const handleStepShares = (userId: string, delta: number) => {
-    const current = (parseShareWeight(sharesByMember[userId] ?? '1') ?? 0);
-    const next = Math.max(0, current + delta);
-    setSharesByMember((prev) => ({ ...prev, [userId]: String(next) }));
+  const handleStepShares = (userId: string, delta: -1 | 1) => {
+    const next = stepShareWeight(sharesByMember[userId] ?? '1', delta);
+    if (next !== null) setSharesByMember((prev) => ({ ...prev, [userId]: next }));
   };
 
   const handleToggleTag = (tag: string) => {
@@ -872,7 +871,7 @@ function ExpenseFormInner({
         return;
       }
       if (splitMethod === 'shares' && (!sharesAreValid || totalShares <= 0)) {
-        showToast.warning('Invalid Shares', sharesAreValid ? 'Assign at least 1 share before continuing.' : 'Enter whole, nonnegative share units (no fractions).');
+        showToast.warning('Invalid Shares', sharesAreValid ? 'Assign a positive share to at least one member before continuing.' : SHARE_WEIGHT_HELP);
         return;
       }
     }
@@ -2296,7 +2295,7 @@ function ExpenseFormInner({
                             Share Units Per Member
                           </Typography>
                           <Badge variant={sharesAreValid && totalShares > 0 ? 'info' : 'warning'} size="sm">
-                            {sharesAreValid ? `${totalShares} total ${totalShares === 1 ? 'share' : 'shares'}` : 'Whole share units required'}
+                            {sharesAreValid ? `${totalShares} total ${totalShares === 1 ? 'share' : 'shares'}` : 'Invalid share units'}
                           </Badge>
                         </div>
                         <Button
@@ -2309,8 +2308,12 @@ function ExpenseFormInner({
                         </Button>
                       </div>
 
+                      <Typography variant="caption" color="textSecondary">
+                        {SHARE_WEIGHT_HELP}
+                      </Typography>
                       {activeMembers.map((member) => {
-                        const unitCount = parseShareWeight(sharesByMember[member.userId] ?? '1') ?? 0;
+                        const rawWeight = sharesByMember[member.userId] ?? '1';
+                        const unitCount = parseShareWeight(rawWeight);
                         return (
                           <div
                             key={member.userId}
@@ -2326,14 +2329,14 @@ function ExpenseFormInner({
                                 {member.displayName}
                               </Typography>
                               <Typography variant="caption" color="textTertiary" className="tabular-nums">
-                                {formatCurrency(previewAmountByUserId[member.userId] ?? 0, currency)}
+                                {sharesAreValid && totalShares > 0 ? formatCurrency(previewAmountByUserId[member.userId] ?? 0, currency) : '—'}
                               </Typography>
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
                               <button
                                 type="button"
                                 aria-label={`Decrease shares for ${member.displayName}`}
-                                disabled={unitCount <= 0}
+                                disabled={unitCount === null || unitCount <= 0}
                                 onClick={() => handleStepShares(member.userId, -1)}
                                 className="inline-flex h-9 w-9 cursor-pointer items-center justify-center border font-bold transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40"
                                 style={{
@@ -2345,14 +2348,15 @@ function ExpenseFormInner({
                               >
                                 −
                               </button>
-                              <div className="w-16">
+                              <div className="w-28 sm:w-32">
                                 <Input
                                   type="number"
-                                  step="1"
+                                  step="0.001"
                                   min="0"
-                                  value={sharesByMember[member.userId] ?? '1'}
+                                  max={MAX_SHARE_WEIGHT}
+                                  value={rawWeight}
                                   aria-label={`Share units for ${member.displayName}`}
-                                  error={parseShareWeight(sharesByMember[member.userId] ?? '1') === null ? 'Whole numbers only' : undefined}
+                                  error={unitCount === null ? 'Use up to 3 decimals within the allowed range' : undefined}
                                   onChangeText={(val) =>
                                     setSharesByMember((prev) => ({
                                       ...prev,
@@ -2365,6 +2369,7 @@ function ExpenseFormInner({
                               <button
                                 type="button"
                                 aria-label={`Increase shares for ${member.displayName}`}
+                                disabled={stepShareWeight(rawWeight, 1) === null}
                                 onClick={() => handleStepShares(member.userId, 1)}
                                 className="inline-flex h-9 w-9 cursor-pointer items-center justify-center border font-bold transition-colors hover:bg-surface-muted"
                                 style={{
