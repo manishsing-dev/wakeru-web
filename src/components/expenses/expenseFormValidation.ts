@@ -29,6 +29,18 @@ export interface ExpenseValidationInput {
   exactIsValid?: boolean;
   exactDecimals?: number;
   totalShares: number;
+  sharesAreValid?: boolean;
+}
+
+/** The shares contract uses whole, nonnegative weights. Never truncate input. */
+export function parseShareWeight(value: string): number | null {
+  if (!/^\d+$/.test(value.trim())) return null;
+  const weight = Number(value);
+  return Number.isSafeInteger(weight) && weight >= 0 ? weight : null;
+}
+
+export function areShareWeightsValid(members: SplitMemberRef[], weights: Record<string, string>): boolean {
+  return members.every(member => parseShareWeight(weights[member.userId] ?? '1') !== null);
 }
 
 export const SPLIT_TOTAL_TOLERANCE = 0.01;
@@ -113,11 +125,11 @@ export function validateExpenseFormState(
       field: 'split',
       message: `Adjust exact amounts to match ${input.parsedAmount.toFixed(input.exactDecimals ?? 2)} (currently ${input.totalExact.toFixed(input.exactDecimals ?? 2)}).`,
     });
-  } else if (input.splitMethod === 'shares' && input.totalShares <= 0) {
+  } else if (input.splitMethod === 'shares' && (input.sharesAreValid === false || input.totalShares <= 0)) {
     blockers.push({
       step: 1,
       field: 'split',
-      message: 'Assign at least 1 share before saving.',
+      message: input.sharesAreValid === false ? 'Enter whole, nonnegative share units (no fractions).' : 'Assign at least 1 share before saving.',
     });
   }
 
@@ -173,16 +185,16 @@ export function buildExpenseSplitPayload(params: {
       })),
     };
   }
+  if (!areShareWeightsValid(activeMembers, sharesByMember)) {
+    throw new RangeError('Share units must be whole, nonnegative numbers.');
+  }
   return {
     method: 'shares',
     members: activeMembers
       .map((m) => ({
         userId: m.userId,
         displayName: m.displayName,
-        shares: Math.max(
-          0,
-          Number.parseInt(sharesByMember[m.userId] || '1', 10) || 0,
-        ),
+        shares: parseShareWeight(sharesByMember[m.userId] ?? '1') ?? 0,
       }))
       .filter((m) => m.shares > 0),
   };

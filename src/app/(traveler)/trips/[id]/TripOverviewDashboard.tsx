@@ -28,6 +28,7 @@ interface TripOverviewDashboardProps {
   planningProgressOverall?: number;
   pendingSettlementsCount?: number;
   pendingSettlementAmount?: number;
+  settlementStatus?: 'ready' | 'loading' | 'unavailable' | 'stale';
   expenses: IExpense[];
   expensesLoading?: boolean;
   expensesError?: boolean;
@@ -76,6 +77,7 @@ export function TripOverviewDashboard({
   planningProgressOverall,
   pendingSettlementsCount = 0,
   pendingSettlementAmount = 0,
+  settlementStatus = 'unavailable',
   expenses,
   expensesLoading = false,
   expensesError = false,
@@ -517,7 +519,7 @@ export function TripOverviewDashboard({
                 </div>
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-sm font-bold tabular-nums" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
-                    {pendingSettlementsCount > 0
+                    {settlementStatus !== 'ready' ? (settlementStatus === 'loading' ? 'Updating balances…' : settlementStatus === 'stale' ? 'Balances need recalculation' : 'Balances unavailable') : pendingSettlementsCount > 0
                       ? `${pendingSettlementsCount} open · ${formatCurrency(pendingSettlementAmount, baseCurrency)}`
                       : 'All settled'}
                   </span>

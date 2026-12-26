@@ -17,6 +17,7 @@ import {
   useUpdateTransport,
 } from '@/hooks/useTravelPlan';
 import { formatCurrency, formatShortDate } from '@/lib/formatters';
+import { bookingCostSummary } from '@/lib/bookingCostSummary';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type {
@@ -249,12 +250,10 @@ export function TravelPlanLogisticsSections({
   const transports = useMemo(() => plan.transportDetails ?? [], [plan.transportDetails]);
   const totalBookings = flights.length + stays.length + transports.length;
 
-  const totalLogisticsCost = useMemo(() => {
-    const flightSum = flights.reduce((sum, f) => sum + (Number(f.cost) || 0), 0);
-    const staySum = stays.reduce((sum, s) => sum + (Number(s.cost) || 0), 0);
-    const transportSum = transports.reduce((sum, t) => sum + (Number(t.cost) || 0), 0);
-    return flightSum + staySum + transportSum;
-  }, [flights, stays, transports]);
+  const logisticsCosts = useMemo(
+    () => bookingCostSummary([...flights, ...stays, ...transports], baseCurrency),
+    [flights, stays, transports, baseCurrency],
+  );
 
   const linkedBookingDates = useMemo(() => {
     const map = new Map<string, string>();
@@ -671,11 +670,11 @@ export function TravelPlanLogisticsSections({
               >
                 Bookings &amp; Tickets
               </h2>
-              {totalLogisticsCost > 0 ? (
-                <Badge variant="neutral" size="sm">
-                  {formatCurrency(totalLogisticsCost, baseCurrency)}
+              {logisticsCosts.map(({ currency, amount }) => (
+                <Badge key={currency} variant="neutral" size="sm">
+                  {currency} {formatCurrency(amount, currency)}
                 </Badge>
-              ) : null}
+              ))}
             </div>
             <p
               className="truncate text-xs"
@@ -683,7 +682,7 @@ export function TravelPlanLogisticsSections({
             >
               {totalBookings === 0
                 ? 'Keep boarding passes, stays & travel tickets in one place'
-                : `${totalBookings} ${totalBookings === 1 ? 'ticket' : 'tickets'} saved`}
+                : `${totalBookings} ${totalBookings === 1 ? 'ticket' : 'tickets'} saved · recorded prices by currency`}
             </p>
           </div>
         </div>
