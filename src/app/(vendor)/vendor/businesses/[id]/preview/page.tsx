@@ -20,6 +20,7 @@ import {
 import { useRegionStore } from '@/stores/region.store';
 import { formatCurrency } from '@/lib/formatters';
 import { toMajorUnits } from '@/lib/money';
+import { serviceCurrencyCode } from '@/features/vendor/servicePrice';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
 import {
   lifecycleToneToBadgeVariant,
@@ -401,10 +402,7 @@ export default function BusinessListingPreviewPage() {
                         'Quote on request'
                       ) : (
                         <>
-                          {formatCurrency(
-                            toMajorUnits(priceMinor, svc.currency),
-                            svc.currency || 'INR',
-                          )}
+                          {serviceCurrencyCode(svc.currency) ? formatCurrency(toMajorUnits(priceMinor, svc.currency), svc.currency) : 'Currency unavailable'}
                           <span className="ml-1 text-xs font-normal text-secondary">
                             {unitLabel}
                           </span>
