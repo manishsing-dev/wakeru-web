@@ -448,7 +448,7 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     await page.route('**/api/v1/**', async route => {
       const path = new URL(route.request().url()).pathname;
       const data = path.endsWith('/auth/me') ? { user: TEST_USER } : path.endsWith('/approvals/apr_edit') ? {
-        id: 'apr_edit', action, targetTripId: 'trip_goa', clientName: 'Fixture',
+        id: 'apr_edit', action, targetTripId: 'trip_goa', clientId:'fixture-client', clientName: 'Fixture',
         status: 'pending', expired: false, expiresAt: new Date(Date.now() + 600000).toISOString(),
         preview: { tripId: 'trip_goa', expectedVersion: 5, stopId: 'stop1', baseCurrency: 'INR',
           dayId: 'day1', activityId: 'activity1', changes: [{ field, before, after }] },
@@ -600,4 +600,97 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     expect(decisions).toEqual([decision]);
   });
   }
+});
+
+const MCP_LOCAL='http://localhost:3220',MCP_APPROVAL='fixture-approval-review',MCP_ROUTE='/mcp/approvals/'+MCP_APPROVAL;
+async function approvalFixture(context:import('@playwright/test').BrowserContext){
+  const user=(account:'A'|'B')=>({_id:'fixture-mcp-'+account,id:'fixture-mcp-'+account,displayName:'Fixture Account '+account,name:'Fixture Account '+account,email:'fixture-'+account+'@example.test',role:'user',activeMode:'customer',preferences:{theme:'light',defaultCurrency:'INR',language:'en',timezone:'UTC'}});
+  const expiresAt=new Date(Date.now()+15*60_000).toISOString();
+  const state={status:'pending',mode:'normal' as 'normal'|'forbidden'|'wrong-id'|'malformed-decision',account:'A' as 'A'|'B',holdA:false,held:0,posts:[] as unknown[],unexpectedWrites:[] as string[],reads:0};
+  let release=()=>{};
+  const approval=()=>({id:state.mode==='wrong-id'?'other-fixture-approval':MCP_APPROVAL,action:'add_itinerary_activity',targetTripId:'fixture-trip',clientId:'fixture-ai',clientName:'Fixture AI',status:state.status,expired:false,expiresAt,preview:{dayNumber:2,date:'2026-12-29',activity:{activity:'Fixture private A itinerary',category:'sightseeing',time:'11:20',location:'Fixture place',notes:'Fixture authorized note'}}});
+  await context.addCookies([{name:'wakeru_access_token',value:'qa_mcp_fixture_A',url:MCP_LOCAL}]);
+  await context.addInitScript(()=>localStorage.setItem('wakeru_consent_preferences_v1',JSON.stringify({hasRecordedDecision:true,source:'banner',updatedAt:new Date().toISOString(),location:false,camera:false,contacts:false,marketing:false,analytics:false})));
+  await context.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url()),path=url.pathname,method=req.method();
+    if(url.origin!==MCP_LOCAL)return route.abort();
+    if(!path.startsWith('/api/'))return route.continue();
+    const ok=(data:unknown)=>route.fulfill({json:{success:true,data}});
+    if(path.includes('/auth/me'))return ok({user:user(state.account),vendor:null,hasVendorAccount:false,regionCode:'IN'});
+    if(path.includes('/readiness'))return route.fulfill({json:{status:'ready'}});
+    if(path==='/api/v1'+MCP_ROUTE&&method==='GET'){
+      state.reads++;const account=state.account,value=approval();
+      if(account==='A'&&state.holdA){state.held++;await new Promise<void>(resolve=>{release=resolve;});}
+      if(account==='B'||state.mode==='forbidden')return route.fulfill({status:403,json:{success:false,message:'Synthetic scope denied'}});
+      return ok(value);
+    }
+    if(path==='/api/v1'+MCP_ROUTE+'/decision'&&method==='POST'){
+      const body=req.postDataJSON();state.posts.push(body);
+      if(state.mode==='malformed-decision')return ok({id:'wrong-fixture',status:'approved'});
+      state.status=body.decision==='approve'?'approved':'denied';return ok({id:MCP_APPROVAL,status:state.status});
+    }
+    if(method!=='GET'){state.unexpectedWrites.push(method+' '+path);return route.fulfill({status:405,json:{success:false,message:'Synthetic fixture only'}});}
+    if(path.includes('/notifications/unread-count'))return ok({unreadCount:0});
+    return ok({});
+  });
+  return {state,release:()=>{state.holdA=false;release();}};
+}
+
+test('WAK-MCP-02/04 exact scoped approval, executing and partial status read-only, stale preview hidden on denial/account switch',async({page,context,baseURL})=>{
+  test.skip(baseURL!==MCP_LOCAL,'Synthetic loopback only');
+  const {state,release}=await approvalFixture(context);
+  try{
+    await page.goto(MCP_ROUTE);
+    const preview=page.getByText('Fixture private A itinerary',{exact:true});
+    const approve=page.getByRole('button',{name:'Approve action'});
+    const refresh=page.getByRole('button',{name:'Refresh approval status'});
+    await expect(preview).toBeVisible();
+    await expect(approve).toBeEnabled();
+    // User saw pending, but the server now reports executing. Preflight must prevent the POST.
+    state.status='executing';await approve.click();
+    await expect(page.getByText(/Execution is in progress or awaiting status confirmation/)).toBeVisible();
+    await expect(approve).toHaveCount(0);expect(state.posts).toEqual([]);
+    state.status='partial_failed';await refresh.click();
+    await expect(page.getByText(/Saved and failed steps are not verified here/)).toBeVisible();
+    await expect(page.getByRole('button',{name:/retry|resume|resend/i})).toHaveCount(0);
+    state.mode='forbidden';await refresh.click();
+    await expect(page.getByText(/Could not verify this approval for the current account/)).toBeVisible();
+    await expect(preview).toHaveCount(0);await expect(approve).toHaveCount(0);
+    const beforeWrongId=state.reads;state.mode='wrong-id';await refresh.click();
+    await expect.poll(()=>state.reads).toBeGreaterThan(beforeWrongId);
+    await expect(refresh).toBeEnabled();
+    await expect(page.getByText(/Could not verify this approval for the current account/)).toBeVisible();
+    await expect(preview).toHaveCount(0);
+    state.mode='normal';state.status='pending';await refresh.click();
+    await expect(approve).toBeVisible();
+    state.holdA=true;await refresh.click();
+    await expect.poll(()=>state.held).toBe(1);
+    await expect(preview).toHaveCount(0);
+    state.account='B';await context.addCookies([{name:'wakeru_access_token',value:'qa_mcp_fixture_B',url:MCP_LOCAL}]);
+    await page.reload();await expect(page.getByText(/Could not verify this approval for the current account/)).toBeVisible();
+    release();await expect(preview).toHaveCount(0);await expect(approve).toHaveCount(0);
+    expect(state.posts).toEqual([]);expect(state.unexpectedWrites).toEqual([]);
+  }finally{release();}
+});
+
+test('WAK-MCP-02 uncertain decision never reports success or enables repeat, exact later approval readback',async({page,context,baseURL})=>{
+  test.skip(baseURL!==MCP_LOCAL,'Synthetic loopback only');
+  const {state}=await approvalFixture(context);
+  await page.goto(MCP_ROUTE);
+  const approve=page.getByRole('button',{name:'Approve action'}),refresh=page.getByRole('button',{name:'Refresh approval status'});
+  await expect(approve).toBeEnabled();
+  state.mode='malformed-decision';await approve.click();
+  await expect.poll(()=>state.posts.length).toBe(1);
+  await expect(page.getByText(/Decision outcome not confirmed/)).toBeVisible();
+  await expect(page.getByText('Action Approved',{exact:true})).toHaveCount(0);
+  await expect(approve).toHaveCount(0);await expect(page.getByRole('button',{name:'Deny',exact:true})).toHaveCount(0);
+  await expect(page.getByText(/Decision already attempted/)).toBeVisible();
+  await page.locator('form').evaluate(form=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  await refresh.click();await expect(page.getByText(/Decision already attempted/)).toBeVisible();
+  expect(state.posts).toEqual([{decision:'approve'}]);
+  // Subsequent authoritative status confirms approval, not execution.
+  state.status='approved';state.mode='normal';await refresh.click();
+  await expect(page.getByText(/approval is not proof of execution/)).toBeVisible();
+  await expect(approve).toHaveCount(0);
+  expect(state.posts).toHaveLength(1);expect(state.unexpectedWrites).toEqual([]);
 });
