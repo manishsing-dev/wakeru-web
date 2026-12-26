@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { expensesApi } from '@/api/expenses';
+import { queryKeys } from '@/hooks/queryKeys';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
   useAddComment,
@@ -62,7 +63,7 @@ type ExtendedExpense = Omit<IExpense, 'comments'> & {
 export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { user } = useAuth();
+  const { user, isAuthenticated, isInitialized } = useAuth();
 
   const [commentText, setCommentText] = useState('');
   const [showReceiptModal, setShowReceiptModal] = useState(false);
@@ -73,11 +74,13 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
   const {
     data: rawExpense,
     isLoading,
+    isFetching,
     isError,
     refetch,
   } = useExpense(expenseId === 'new' ? '' : expenseId);
 
-  const expense = rawExpense as ExtendedExpense | undefined;
+  const expense = rawExpense && (rawExpense._id || rawExpense.id) === expenseId ? rawExpense as ExtendedExpense : undefined;
+  const isExpenseAuthorized = isAuthenticated && Boolean(expense) && !isError;
 
   const { mutate: archiveExpense, isPending: isArchiving } = useArchiveExpense();
   const { mutate: unarchiveExpense, isPending: isUnarchiving } = useUnarchiveExpense();
@@ -87,12 +90,12 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
   const { mutate: deleteComment } = useDeleteComment();
 
   const { data: correctionData, refetch: refetchCorrections } = useQuery({
-    queryKey: ['expense-corrections', expenseId],
+    queryKey: queryKeys.expenses.corrections(expenseId),
     queryFn: async () => {
       const res = await expensesApi.listCorrectionRequests(expenseId);
       return res.data ?? { isLockedBySettlement: false, requests: [], adjustments: [] };
     },
-    enabled: Boolean(expenseId && expenseId !== 'new'),
+    enabled: isExpenseAuthorized && Boolean(expenseId && expenseId !== 'new'),
     staleTime: 15_000,
   });
 
@@ -160,7 +163,7 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
 
   const hasCached = Boolean(expense);
 
-  if (isLoading && !hasCached) {
+  if (!isInitialized || (isLoading && !hasCached)) {
     return (
       <div className="mx-auto max-w-5xl space-y-4">
         <Skeleton height={48} />
@@ -178,7 +181,7 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
     );
   }
 
-  if (isError && !expense) {
+  if (isError || !isAuthenticated) {
     return (
       <RetryErrorState
         title="Unable to Load Expense"
@@ -202,7 +205,7 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
     );
   }
 
-  const displayNote = getExpenseNoteDisplay(expense.notes);
+  const displayNote = isFetching ? null : getExpenseNoteDisplay(expense.notes);
   const localCurrency = expense.localCurrency || expense.currency || 'INR';
   const baseCurrency = expense.baseCurrency || localCurrency;
   const amountLocal = expense.amountLocal ?? expense.amount ?? 0;

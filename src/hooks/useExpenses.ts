@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { expensesApi, type ExpensesQueryParams } from '@/api/expenses';
+import { useAuth } from '@/features/auth/AuthContext';
 import type { PaginatedResponse } from '@/api/client';
 import { showToast } from '@/stores/toast.store';
 import type { IExpense } from '@/types/expense.types';
@@ -160,16 +161,21 @@ export function useInfiniteMyExpenses(filters?: ExpensesQueryParams) {
 }
 
 export function useExpense(expenseId: string) {
+  const {isInitialized, isAuthenticated}=useAuth();
   return useQuery({
     queryKey: queryKeys.expenses.detail(expenseId),
     queryFn: async () => {
       const response = await expensesApi.getExpense(expenseId);
       return response.data?.expense ?? null;
     },
-    enabled: Boolean(expenseId),
+    enabled: isInitialized && isAuthenticated && Boolean(expenseId),
     staleTime: 45_000,
-    refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: true,
+    // A previous expense's sensitive fields must never be a placeholder.
+    retry: (count, error) => {
+      const status = (error as {status?:number})?.status;
+      return status !== 401 && status !== 403 && count < 2;
+    },
   });
 }
 

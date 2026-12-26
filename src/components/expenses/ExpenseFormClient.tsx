@@ -1,5 +1,7 @@
 'use client';
 
+import { editableExpenseNote, expenseNotePayload, isProtectedExpenseNote } from '@/lib/expenseNoteDisplay';
+
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
@@ -241,8 +243,10 @@ function ExpenseFormInner({
   const [dateStr, setDateStr] = useState<string>(() =>
     formatDateInputValue(expenseToEdit?.date),
   );
+  const protectedNote = mode === 'edit' && isProtectedExpenseNote(expenseToEdit?.notes);
+  const [notesTouched, setNotesTouched] = useState(false);
   const [notes, setNotes] = useState<string>(
-    () => expenseToEdit?.notes ?? presetNotes ?? '',
+    () => mode === 'edit' ? editableExpenseNote(expenseToEdit?.notes) : (presetNotes ?? ''),
   );
   const [tags, setTags] = useState<string[]>(() => {
     if (expenseToEdit?.tags?.length) return expenseToEdit.tags;
@@ -946,7 +950,7 @@ function ExpenseFormInner({
       amountLocal: parsedAmount,
       paidBy: effectivePaidBy,
       date: new Date(`${dateStr}T12:00:00.000Z`).toISOString(),
-      ...(notes.trim() ? { notes: notes.trim() } : {}),
+      ...expenseNotePayload(notes, mode === 'edit', expenseToEdit?.notes, notesTouched),
       ...(tags.length > 0 ? { tags } : {}),
       ...(locationPayload ? { location: locationPayload } : {}),
       split: splitPayload,
@@ -1692,9 +1696,11 @@ function ExpenseFormInner({
                       name="notes"
                       label="Notes (Optional)"
                       placeholder="Receipt number, table note, or context..."
-                      value={notes}
-                      onChangeText={setNotes}
+                      value={protectedNote ? '' : notes}
+                      disabled={protectedNote}
+                      onChangeText={(value)=>{setNotesTouched(true);setNotes(value);}}
                     />
+                    {protectedNote ? <p role="status" className="text-xs">This note is protected and will be left unchanged.</p> : null}
 
                     {/* Tags */}
                     <div className="space-y-2">
@@ -2878,7 +2884,7 @@ export function ExpenseFormClient(props: ExpenseFormClientProps) {
     );
   }
 
-  if (props.mode === 'edit' && (expenseError || !expenseToEdit)) {
+  if (props.mode === 'edit' && (expenseError || !expenseToEdit || (expenseToEdit._id || expenseToEdit.id) !== props.expenseId)) {
     return (
       <RetryErrorState
         title="Unable to Load Expense"

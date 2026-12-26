@@ -50,6 +50,7 @@ export const queryKeys = {
         ? scoped('expenses', 'mine', filters)
         : scoped('expenses', 'mine'),
     detail: (expenseId: string) => scoped('expenses', 'detail', expenseId),
+    corrections: (expenseId: string) => scoped('expenses', 'corrections', expenseId),
   },
   settlements: {
     detail: (tripId: string) => scoped('settlements', tripId),
