@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React from 'react';
 import { formatCurrency, formatShortDate } from '@/lib/formatters';
 import type {
   IAccommodationDetail,
@@ -16,7 +16,6 @@ const NUMERIC_STYLE: React.CSSProperties = {
   fontVariantNumeric: 'var(--token-semantic-typography-currency-variant)',
 };
 
-const QR_GRID_SIZE = 21;
 
 export interface QrPassTarget {
   title: string;
@@ -177,112 +176,6 @@ export function getNightsCount(checkIn?: string, checkOut?: string): number | nu
   return Math.round((end - start) / 86_400_000);
 }
 
-/** Deterministic 21x21 QR-style matrix SVG for ticket passes (no external dependency). */
-export function TicketQrSvg({ code, size = 72 }: { code: string; size?: number }) {
-  const matrix = useMemo(() => {
-    const grid: boolean[][] = Array.from({ length: QR_GRID_SIZE }, () =>
-      Array<boolean>(QR_GRID_SIZE).fill(false),
-    );
-    const stampFinder = (sx: number, sy: number) => {
-      for (let r = 0; r < 7; r += 1) {
-        for (let c = 0; c < 7; c += 1) {
-          grid[sy + r][sx + c] =
-            r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4);
-        }
-      }
-    };
-    stampFinder(0, 0);
-    stampFinder(QR_GRID_SIZE - 7, 0);
-    stampFinder(0, QR_GRID_SIZE - 7);
-    for (let i = 8; i < QR_GRID_SIZE - 8; i += 1) {
-      grid[6][i] = i % 2 === 0;
-      grid[i][6] = i % 2 === 0;
-    }
-    let hash = 2166136261;
-    const seed = code || 'WAKERU-PASS';
-    for (let i = 0; i < seed.length; i += 1) {
-      hash ^= seed.charCodeAt(i);
-      hash = Math.imul(hash, 16777619);
-    }
-    for (let r = 0; r < QR_GRID_SIZE; r += 1) {
-      for (let c = 0; c < QR_GRID_SIZE; c += 1) {
-        const inFinder =
-          (r < 8 && c < 8) ||
-          (r < 8 && c >= QR_GRID_SIZE - 8) ||
-          (r >= QR_GRID_SIZE - 8 && c < 8);
-        if (!inFinder && r !== 6 && c !== 6) {
-          hash = (Math.imul(hash, 1664525) + 1013904223) | 0;
-          grid[r][c] = (hash & 1) === 1;
-        }
-      }
-    }
-    return grid;
-  }, [code]);
-
-  const cell = size / QR_GRID_SIZE;
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox={`0 0 ${size} ${size}`}
-      role="img"
-      aria-label={`Ticket QR code for ${code}`}
-      className="block rounded-md bg-white p-1"
-    >
-      {matrix.map((row, r) =>
-        row.map((on, c) =>
-          on ? (
-            <rect
-              key={`${r}-${c}`}
-              x={c * cell}
-              y={r * cell}
-              width={cell + 0.12}
-              height={cell + 0.12}
-              fill="#0f172a"
-            />
-          ) : null,
-        ),
-      )}
-    </svg>
-  );
-}
-
-/** Deterministic vector barcode SVG modeled after boarding pass stubs. */
-export function TicketBarcodeSvg({ code }: { code: string }) {
-  const bars = useMemo(() => {
-    let hash = 5381;
-    const seed = code || 'WK-0001';
-    for (let i = 0; i < seed.length; i += 1) {
-      hash = (Math.imul(hash, 33) ^ seed.charCodeAt(i)) | 0;
-    }
-    const items: Array<{ x: number; w: number }> = [];
-    let x = 2;
-    while (x < 218) {
-      hash = (Math.imul(hash, 1664525) + 1013904223) | 0;
-      const w = (Math.abs(hash) % 3) + 1;
-      const gap = (Math.abs(hash >> 4) % 3) + 1.4;
-      if (x + w <= 218) {
-        items.push({ x, w });
-      }
-      x += w + gap;
-    }
-    return items;
-  }, [code]);
-
-  return (
-    <svg
-      viewBox="0 0 220 34"
-      className="h-8 w-full max-w-[230px]"
-      role="img"
-      aria-label={`Barcode ${code}`}
-    >
-      {bars.map((b, idx) => (
-        <rect key={idx} x={b.x} y={0} width={b.w} height={34} rx={0.4} fill="currentColor" />
-      ))}
-    </svg>
-  );
-}
-
 function TicketPerforationDivider() {
   return (
     <div className="relative flex items-center py-0.5" aria-hidden="true">
@@ -398,10 +291,10 @@ export function FlightTicketCard({
 }) {
   const fromCode = extractRouteCode(flight.from, 'DEP');
   const toCode = extractRouteCode(flight.to, 'ARR');
-  const refCode = flight.bookingRef || flight.confirmationNo || flight.flightNo || 'BOARDING';
+  const refCode = flight.bookingRef || flight.confirmationNo || '';
   const barcodeLabel = [flight.flightNo, flight.bookingRef || flight.confirmationNo]
     .filter(Boolean)
-    .join(' · ') || 'ELECTRONIC BOARDING PASS';
+    .join(' · ') || 'No booking reference entered';
 
   const statusVariant =
     flight.status === 'confirmed'
@@ -448,7 +341,7 @@ export function FlightTicketCard({
             </span>
             <div className="min-w-0">
               <p className="truncate text-sm font-extrabold tracking-tight text-white">
-                {flight.airline || 'Flight Boarding Pass'}
+                {flight.airline || 'Flight booking'}
               </p>
               <p className="truncate text-[11px] font-semibold uppercase tracking-wider text-sky-100">
                 {[flight.flightNo || 'Direct', flight.type || 'departure'].join(' · ')}
@@ -601,9 +494,9 @@ export function FlightTicketCard({
       <div className="space-y-3 px-4 pt-1 pb-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <div style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
-              <TicketBarcodeSvg code={refCode} />
-            </div>
+            <p className="text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+              Manual booking reference · not valid for boarding
+            </p>
             <p
               className="mt-1 truncate font-mono text-[10px] font-semibold tracking-wider"
               style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
@@ -618,6 +511,7 @@ export function FlightTicketCard({
               onShowQr({
                 title: `${flight.airline || 'Flight'} · ${fromCode} → ${toCode}`,
                 subtitle: [
+                  flight.status || 'pending',
                   flight.flightNo,
                   flight.date ? formatShortDate(flight.date) : '',
                   flight.time ? formatTime12h(flight.time) : '',
@@ -631,9 +525,9 @@ export function FlightTicketCard({
             className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full bg-slate-900 px-3 py-1.5 text-xs font-bold text-white transition-transform hover:scale-[1.02] active:scale-[0.98]"
           >
             <span className="grid h-5 w-5 place-items-center rounded-full bg-sky-200 text-slate-900">
-              <AppIcon name="qr-code" size={12} />
+              <AppIcon name="file-text" size={12} />
             </span>
-            <span>Show QR</span>
+            <span>View reference</span>
             <span aria-hidden="true" className="text-sky-300">
               »
             </span>
@@ -684,7 +578,7 @@ export function StayTicketCard({
   onDelete: () => void;
 }) {
   const nights = getNightsCount(stay.checkIn, stay.checkOut);
-  const confCode = stay.confirmationNo || stay.hotelName || 'STAY-PASS';
+  const confCode = stay.confirmationNo || '';
 
   return (
     <article
@@ -712,7 +606,7 @@ export function StayTicketCard({
                 {stay.hotelName || 'Accommodation Stay'}
               </p>
               <p className="truncate text-[11px] font-semibold uppercase tracking-wider text-amber-100">
-                {nights ? `${nights} ${nights === 1 ? 'night' : 'nights'} stay` : 'Hotel & Stay Voucher'}
+                {nights ? `${nights} ${nights === 1 ? 'night' : 'nights'} stay` : 'Manual hotel booking'}
               </p>
             </div>
           </div>
@@ -817,7 +711,7 @@ export function StayTicketCard({
             onClick={() =>
               onShowQr({
                 title: stay.hotelName || 'Hotel Stay',
-                subtitle: `${stay.checkIn ? formatShortDate(stay.checkIn) : 'TBD'} – ${stay.checkOut ? formatShortDate(stay.checkOut) : 'TBD'}`,
+                subtitle: `${stay.status || 'pending'} · ${stay.checkIn ? formatShortDate(stay.checkIn) : 'TBD'} – ${stay.checkOut ? formatShortDate(stay.checkOut) : 'TBD'}`,
                 code: confCode,
                 accentColor: '#d97706',
               })
@@ -828,8 +722,8 @@ export function StayTicketCard({
               color: 'var(--token-semantic-colors-text-primary)',
             }}
           >
-            <AppIcon name="qr-code" size={13} />
-            <span>Check-in Pass</span>
+            <AppIcon name="file-text" size={13} />
+            <span>View reference</span>
           </button>
         </div>
 
@@ -878,7 +772,7 @@ export function TransportTicketCard({
 }) {
   const meta = getTransportMeta(item.type);
   const isTrain = meta.typeKey === 'train';
-  const refCode = item.pnr || item.bookingRef || item.operator || `${meta.label.toUpperCase()}-PASS`;
+  const refCode = item.pnr || item.bookingRef || '';
   const fromCode = extractRouteCode(item.from, 'ORG');
   const toCode = extractRouteCode(item.to, 'DST');
 
@@ -913,7 +807,7 @@ export function TransportTicketCard({
             </span>
             <div className="min-w-0">
               <p className="truncate text-xs font-extrabold tracking-widest uppercase text-white">
-                {meta.ticketHeader}
+                {meta.label} booking record
               </p>
               <p className="truncate text-xs font-medium text-white/85">
                 {item.operator || meta.label}
@@ -942,8 +836,9 @@ export function TransportTicketCard({
             type="button"
             onClick={() =>
               onShowQr({
-                title: `${meta.ticketHeader} · ${item.from || 'Origin'} → ${item.to || 'Destination'}`,
+                title: `${meta.label} booking record · ${item.from || 'Origin'} → ${item.to || 'Destination'}`,
                 subtitle: [
+                  item.status || 'pending',
                   item.operator || meta.label,
                   item.date ? formatShortDate(item.date) : '',
                   item.time ? formatTime12h(item.time) : '',
@@ -954,13 +849,13 @@ export function TransportTicketCard({
                 accentColor: meta.accent,
               })
             }
-            title="Tap to enlarge ticket QR code"
+            title="View manual booking reference (not a ticket)"
             className="flex shrink-0 cursor-pointer flex-col items-center justify-center rounded-xl border bg-white p-1.5 shadow-xs transition-transform hover:scale-[1.03]"
             style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
           >
-            <TicketQrSvg code={refCode} size={58} />
+            <AppIcon name="file-text" size={24} />
             <span className="mt-1 font-mono text-[9px] font-bold text-slate-700">
-              {item.pnr ? item.pnr.slice(0, 10) : 'TAP QR'}
+              {refCode ? refCode.slice(0, 10) : 'No reference'}
             </span>
           </button>
 

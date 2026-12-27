@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { settlementDisplayStatus } from '@/lib/settlementDisplayStatus';
 import { useRouter } from 'next/navigation';
 import { TripChat } from './TripChat';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -142,6 +143,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   const {
     data: settlementData,
     isLoading: settlementLoading,
+    isFetching: settlementFetching,
     isError: settlementError,
     error: settlementErrObj,
     refetch: refetchSettlement,
@@ -273,6 +275,14 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
     return 'Member';
   };
 
+  const settlementReady = Array.isArray(settlementData?.settlement?.transactions);
+  const settlementStatus = settlementDisplayStatus(
+    settlementData?.settlement?.transactions,
+    settlementFetching || settlementLoading || calcSettlementMutation.isPending,
+    settlementError,
+    Boolean(settlementData?.settlement?.isStale),
+  );
+  const settlementUnavailable = settlementStatus === 'unavailable';
   const settlementTransactions = settlementData?.settlement?.transactions ?? [];
   const pendingSettlements = settlementTransactions.filter((transaction) =>
     isOpenSettlement(transaction.status),
@@ -625,7 +635,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
           onClick={() => router.push(`/settlements/${tripId}`)}
           leftIcon={<AppIcon name="check-circle" size={16} />}
         >
-          Settle Up ({pendingSettlementsCount})
+          Settle Up{settlementStatus === 'ready' ? ` (${pendingSettlementsCount})` : ''}
         </Button>
         <Button
           variant="glass"
@@ -682,6 +692,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             }
             pendingSettlementsCount={pendingSettlementsCount}
             pendingSettlementAmount={pendingSettlementAmount}
+            settlementStatus={settlementStatus}
             expenses={expenses}
             expensesLoading={expensesLoading}
             expensesError={expensesError}
@@ -1182,8 +1193,9 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                   Settle up
                 </Typography>
                 <Typography variant="caption" color="textSecondary">
-                  {pendingSettlementsCount} transfer
-                  {pendingSettlementsCount === 1 ? '' : 's'} left to settle this trip.
+                  {settlementStatus === 'ready'
+                    ? `${pendingSettlementsCount} transfer${pendingSettlementsCount === 1 ? '' : 's'} left to settle this trip.`
+                    : settlementStatus === 'loading' ? 'Updating settlement balances…' : settlementStatus === 'stale' ? 'Balances need recalculation' : 'Settlement balances unavailable'}
                 </Typography>
                 {settlementData?.settlement?.isStale ? (
                   <div className="mt-2">
@@ -1200,7 +1212,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                 TOTAL TO SETTLE
               </Typography>
               <Typography variant="h3" weight="bold" color="primary">
-                {formatCurrency(pendingSettlementAmount, baseCurrency)}
+                {settlementStatus === 'ready' ? formatCurrency(pendingSettlementAmount, baseCurrency) : '—'}
               </Typography>
             </div>
           </div>
@@ -1228,9 +1240,9 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             </Button>
           </div>
 
-          {settlementLoading && !settlementData ? (
+          {settlementStatus === 'loading' && (!settlementReady || settlementTransactions.length === 0) ? (
             <Skeleton height={160} />
-          ) : settlementError ? (
+          ) : settlementUnavailable ? (
             <RetryErrorState
               title="Could not load settlements"
               message={
@@ -1239,6 +1251,12 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                   : 'Unable to fetch settlement plan.'
               }
               onRetry={() => void refetchSettlement()}
+            />
+          ) : settlementStatus === 'stale' && settlementTransactions.length === 0 ? (
+            <RetryErrorState
+              title="Balances need recalculation"
+              message="This trip has an out-of-date balance snapshot."
+              onRetry={() => void calcSettlementMutation.mutateAsync(tripId)}
             />
           ) : settlementTransactions.length === 0 ? (
             <EmptyState

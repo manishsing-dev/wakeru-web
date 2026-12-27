@@ -64,7 +64,8 @@ export function useSettlement(
     refetchOnWindowFocus: false,
     refetchOnReconnect: true,
     refetchInterval: options?.refetchInterval ?? false,
-    placeholderData: keepPreviousData,
+    // A different trip must never inherit the previous trip’s balances.
+
   });
 }
 
@@ -83,25 +84,12 @@ export function useCalculateSettlement() {
   });
 }
 
-export function useInitiatePayment() {
-  const queryClient = useQueryClient();
-
+/** Fetching an external payment link never creates a payment claim. */
+export function useGetPaymentLink() {
   return useMutation({
-    mutationFn: async ({
-      tripId,
-      transactionId,
-    }: {
-      tripId: string;
-      transactionId: string;
-    }) => {
-      const response = await settlementsApi.initiatePayment(
-        tripId,
-        transactionId,
-      );
+    mutationFn: async ({ tripId, transactionId }: {tripId: string; transactionId: string}) => {
+      const response = await settlementsApi.getPaymentLink(tripId, transactionId);
       return response.data;
-    },
-    onSuccess: (_res, { tripId }) => {
-      invalidateTripSettlementQueries(queryClient, tripId);
     },
   });
 }

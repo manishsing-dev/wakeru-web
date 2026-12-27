@@ -19,7 +19,7 @@ import type {
   ITransportDetail,
 } from '@/types/travelPlan.types';
 import type { IStop } from '@/types/trip.types';
-import { getStopDisplayLabel, isPlaceholderStop } from './tripDestinationUtils';
+import { formatPlannerStopOptions, getStopDisplayLabel, isPlaceholderStop } from './tripDestinationUtils';
 import {
   buildChronologicalTimelineEntries,
   initialTripDate,
@@ -1222,7 +1222,7 @@ export function TripItineraryTimeline({
           {modalMode?.type === 'day' || modalMode?.type === 'edit-day' ? (
             <>
               {(() => {
-                const realStops = orderedStops.filter((s) => !isPlaceholderStop(s, tripTitle));
+                const realStops = formatPlannerStopOptions(orderedStops, tripTitle);
                 const selectedIsPlaceholder = Boolean(
                   selectedStopId &&
                     orderedStops.some(
@@ -1261,8 +1261,8 @@ export function TripItineraryTimeline({
                           <option value={selectedStopId}>General (default)</option>
                         ) : null}
                         {realStops.map((stop) => (
-                          <option key={stop._id || stop.id} value={stop._id || stop.id}>
-                            {getStopDisplayLabel(stop, tripTitle)}
+                          <option key={stop.id} value={stop.id}>
+                            {stop.label}
                           </option>
                         ))}
                       </select>

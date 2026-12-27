@@ -136,3 +136,12 @@ export function formatExpenseStopOptions(
     };
   });
 }
+
+/** Display route order for repeated destination names without changing their stored IDs or names. */
+export function formatPlannerStopOptions(stops: IStop[], tripTitle?: string) {
+  const realStops = getRealDestinationStops(stops, tripTitle);
+  return realStops.map((stop, index) => ({
+    id: stop._id || stop.id,
+    label: `Stop ${index + 1} · ${getStopDisplayLabel(stop, tripTitle)}`,
+  }));
+}

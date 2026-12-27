@@ -17,6 +17,7 @@ import {
   useUpdateTransport,
 } from '@/hooks/useTravelPlan';
 import { formatCurrency, formatShortDate } from '@/lib/formatters';
+import { bookingCostSummary } from '@/lib/bookingCostSummary';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type {
@@ -33,8 +34,6 @@ import { Modal } from '@/design-system/components/Modal';
 import {
   FlightTicketCard,
   StayTicketCard,
-  TicketBarcodeSvg,
-  TicketQrSvg,
   TransportTicketCard,
   getTransportMeta,
   type QrPassTarget,
@@ -79,7 +78,7 @@ const BOOKING_CHOOSER_OPTIONS: BookingChooserOption[] = [
   {
     id: 'flight',
     label: 'Flight',
-    subtitle: 'Boarding pass, terminal & gate',
+    subtitle: 'Flight booking, terminal & gate',
     icon: 'plane-takeoff',
     accent: '#0284c7',
     kind: 'flight',
@@ -249,12 +248,10 @@ export function TravelPlanLogisticsSections({
   const transports = useMemo(() => plan.transportDetails ?? [], [plan.transportDetails]);
   const totalBookings = flights.length + stays.length + transports.length;
 
-  const totalLogisticsCost = useMemo(() => {
-    const flightSum = flights.reduce((sum, f) => sum + (Number(f.cost) || 0), 0);
-    const staySum = stays.reduce((sum, s) => sum + (Number(s.cost) || 0), 0);
-    const transportSum = transports.reduce((sum, t) => sum + (Number(t.cost) || 0), 0);
-    return flightSum + staySum + transportSum;
-  }, [flights, stays, transports]);
+  const logisticsCosts = useMemo(
+    () => bookingCostSummary([...flights, ...stays, ...transports], baseCurrency),
+    [flights, stays, transports, baseCurrency],
+  );
 
   const linkedBookingDates = useMemo(() => {
     const map = new Map<string, string>();
@@ -671,11 +668,11 @@ export function TravelPlanLogisticsSections({
               >
                 Bookings &amp; Tickets
               </h2>
-              {totalLogisticsCost > 0 ? (
-                <Badge variant="neutral" size="sm">
-                  {formatCurrency(totalLogisticsCost, baseCurrency)}
+              {logisticsCosts.map(({ currency, amount }) => (
+                <Badge key={currency} variant="neutral" size="sm">
+                  {currency} {formatCurrency(amount, currency)}
                 </Badge>
-              ) : null}
+              ))}
             </div>
             <p
               className="truncate text-xs"
@@ -683,7 +680,7 @@ export function TravelPlanLogisticsSections({
             >
               {totalBookings === 0
                 ? 'Keep boarding passes, stays & travel tickets in one place'
-                : `${totalBookings} ${totalBookings === 1 ? 'ticket' : 'tickets'} saved`}
+                : `${totalBookings} ${totalBookings === 1 ? 'ticket' : 'tickets'} saved · recorded prices by currency`}
             </p>
           </div>
         </div>
@@ -1107,21 +1104,18 @@ export function TravelPlanLogisticsSections({
       <Modal
         isOpen={Boolean(qrTarget)}
         onClose={() => setQrTarget(null)}
-        title={qrTarget?.title || 'Digital Ticket Pass'}
+        title="Manual booking reference"
         description={qrTarget?.subtitle}
         size="sm"
         variant="center"
       >
         {qrTarget ? (
           <div className="flex flex-col items-center gap-4 py-2 text-center">
-            <div
-              className="rounded-2xl border bg-white p-4 shadow-sm"
-              style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
-            >
-              <TicketQrSvg code={qrTarget.code} size={172} />
-            </div>
+            <p className="font-semibold">{qrTarget.title}</p>
+            <p role="note" className="text-sm" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+              Reference only — not valid for boarding or check-in. Use the original carrier or accommodation provider document.
+            </p>
             <div className="flex w-full flex-col items-center gap-1 text-slate-900 dark:text-slate-100">
-              <TicketBarcodeSvg code={qrTarget.code} />
               <span
                 className="mt-1 rounded-full px-3 py-1 font-mono text-xs font-bold"
                 style={{
@@ -1129,7 +1123,7 @@ export function TravelPlanLogisticsSections({
                   color: 'var(--token-semantic-colors-text-primary)',
                 }}
               >
-                REF: {qrTarget.code}
+                {qrTarget.code ? `REF: ${qrTarget.code}` : 'No booking reference entered'}
               </span>
             </div>
           </div>

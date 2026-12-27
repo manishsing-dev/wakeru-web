@@ -25,6 +25,8 @@ import { Card } from '@/design-system/components/Card';
 import { Skeleton } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Typography } from '@/design-system/components/Typography';
+import { initialStopRate, parseStopRate } from './stopExchangeRate';
+import { isStopQuotaReached } from './stopQuota';
 
 interface PlaceSearchResult {
   name?: string;
@@ -124,8 +126,10 @@ function StopFormInner({
 
   const addStop = useAddStop();
   const updateStop = useUpdateStop();
-  const { getLimitStatus } = useEntitlements();
+  const { getLimitStatus, entitlements, isLoading: entitlementLoading, isError: entitlementError } = useEntitlements();
   const stopsLimit = getLimitStatus('stopsPerTrip');
+  const quotaKnown = Boolean(entitlements) && !entitlementError;
+  const quotaReached = isStopQuotaReached(mode, stopsCount, stopsLimit.total, quotaKnown);
 
   const [name, setName] = useState(existingStop?.name || '');
   const [city, setCity] = useState(existingStop?.city || existingStop?.name || '');
@@ -140,10 +144,15 @@ function StopFormInner({
   const [countryCode, setCountryCode] = useState(initialIsoCode);
   const [currency, setCurrency] = useState(existingStop?.currency || baseCurrency);
   const [exchangeRate, setExchangeRate] = useState(
-    existingStop?.currentExchangeRate
-      ? String(existingStop.currentExchangeRate)
-      : '1',
+    initialStopRate(existingStop?.currency || baseCurrency, baseCurrency, existingStop?.currentExchangeRate),
   );
+  const currencyRef = useRef(currency);
+  const chooseCurrency = (nextCurrency: string) => {
+    if (currencyRef.current === nextCurrency) return;
+    currencyRef.current = nextCurrency;
+    setCurrency(nextCurrency);
+    setExchangeRate(initialStopRate(nextCurrency, baseCurrency));
+  };
   const [budget, setBudget] = useState(
     existingStop?.budget ? String(existingStop.budget) : '',
   );
@@ -181,9 +190,7 @@ function StopFormInner({
       country: initialCountryName,
       countryCode: initialIsoCode,
       currency: existingStop?.currency || baseCurrency,
-      exchangeRate: existingStop?.currentExchangeRate
-        ? String(existingStop.currentExchangeRate)
-        : '1',
+      exchangeRate: initialStopRate(existingStop?.currency || baseCurrency, baseCurrency, existingStop?.currentExchangeRate),
       budget: existingStop?.budget ? String(existingStop.budget) : '',
       startDate: existingStop?.startDate ? existingStop.startDate.split('T')[0] : '',
       endDate: existingStop?.endDate ? existingStop.endDate.split('T')[0] : '',
@@ -323,7 +330,7 @@ function StopFormInner({
               (curInfo as Record<string, unknown> | null)?.code ||
               '',
           ).trim();
-          if (resolvedCurrency) setCurrency(resolvedCurrency);
+          if (resolvedCurrency) chooseCurrency(resolvedCurrency);
         }
       }
     } finally {
@@ -350,7 +357,7 @@ function StopFormInner({
         '',
     ).trim();
     if (resolvedCur) {
-      setCurrency(resolvedCur);
+      chooseCurrency(resolvedCur);
     }
   };
 
@@ -390,16 +397,11 @@ function StopFormInner({
       return;
     }
 
-    if (
-      mode === 'add' &&
-      stopsLimit.total !== null &&
-      stopsCount >= stopsLimit.total
-    ) {
+    if (quotaReached) {
       showToast.warning(
         'Stop Limit Reached',
-        'Upgrade your plan to add more stops to this trip.',
+        'This trip has reached its current plan limit. Review your plan or return to the trip.',
       );
-      router.push('/plans');
       return;
     }
 
@@ -414,7 +416,11 @@ function StopFormInner({
     }
 
     const numericBudget = budget.trim() ? Number(budget) : undefined;
-    const numericRate = exchangeRate.trim() ? Number(exchangeRate) : 1;
+    const numericRate = parseStopRate(currency, baseCurrency, exchangeRate);
+    if (numericRate === null) {
+      showToast.warning('Exchange Rate Required', 'Enter a positive conversion rate for this foreign-currency stop.');
+      return;
+    }
 
     const payload: Record<string, unknown> = {
       name: name.trim(),
@@ -422,8 +428,7 @@ function StopFormInner({
       emoji,
       country: isoCode || undefined,
       currency,
-      currentExchangeRate:
-        Number.isFinite(numericRate) && numericRate > 0 ? numericRate : 1,
+      currentExchangeRate: numericRate,
       budget:
         numericBudget && Number.isFinite(numericBudget) && numericBudget > 0
           ? numericBudget
@@ -480,13 +485,45 @@ function StopFormInner({
           </div>
         </div>
 
-        {mode === 'add' && stopsLimit.total !== null ? (
+        {mode === 'add' && quotaKnown && stopsLimit.total !== null ? (
           <Badge variant="neutral" size="sm">
             {stopsCount} / {stopsLimit.total} stops used
           </Badge>
         ) : null}
       </div>
 
+      {mode === 'add' && entitlementLoading && !entitlements ? (
+        <Card variant="outlined" padding="md">
+          <Typography variant="body" role="status">Checking your destination limit…</Typography>
+        </Card>
+      ) : quotaReached ? (
+        <Card variant="outlined" padding="md" className="space-y-3">
+          <Typography variant="subtitle" weight="bold">Destination stop limit reached</Typography>
+          <Typography variant="bodySm" color="textSecondary">
+            This trip uses {stopsCount} of {stopsLimit.total} stops on your current plan.
+            You can return to your trip or review available plans. Nothing has been submitted.
+          </Typography>
+          {isDirty ? (
+            <Typography variant="caption" color="textSecondary">Your unsubmitted details are still here while you remain on this page.</Typography>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={handleRequestLeave}>Back</Button>
+            <Button type="button" variant="primary" onClick={() => {
+              if (!isDirty) {
+                router.push('/plans');
+                return;
+              }
+              showConfirmDialog({
+                title: 'Leave unsaved destination?',
+                message: 'Your unsubmitted destination details will be lost if you leave to review plans.',
+                cancelLabel: 'Stay here',
+                confirmLabel: 'Review plans',
+                onConfirm: () => router.push('/plans'),
+              });
+            }}>Review plans</Button>
+          </div>
+        </Card>
+      ) : (
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
           {/* Left Column: Destination, Currency & Schedule */}
@@ -557,7 +594,7 @@ function StopFormInner({
                       onClick={() => {
                         setCountry(c.name);
                         setCountryCode(code);
-                        setCurrency(c.currency);
+                        chooseCurrency(c.currency);
                       }}
                     >
                       {c.emoji} {c.name}
@@ -600,7 +637,7 @@ function StopFormInner({
                 <select
                   id={currencySelectId}
                   value={currency}
-                  onChange={(e) => setCurrency(e.target.value)}
+                  onChange={(e) => chooseCurrency(e.target.value)}
                   className="w-full border px-3 py-2 font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
                   style={TOKEN_SELECT_STYLE}
                 >
@@ -615,8 +652,11 @@ function StopFormInner({
               <Input
                 label={`1 ${currency} → ${baseCurrency}`}
                 type="number"
-                step="0.0001"
+                step="any"
                 min="0"
+                disabled={currency === baseCurrency}
+                required={currency !== baseCurrency}
+                error={currency !== baseCurrency && parseStopRate(currency, baseCurrency, exchangeRate) === null ? 'Enter a positive conversion rate.' : undefined}
                 value={exchangeRate}
                 onChangeText={setExchangeRate}
               />
@@ -740,7 +780,7 @@ function StopFormInner({
                           setHasPin(true);
                           setName((prev) => (prev.trim() ? prev : label));
                           setAddress(item.address || label);
-                          if (item.currency) setCurrency(item.currency);
+                          if (item.currency) chooseCurrency(item.currency);
                           if (item.countryCode) {
                             const normalizedCode = item.countryCode.trim().toUpperCase();
                             setCountryCode(normalizedCode);
@@ -755,7 +795,7 @@ function StopFormInner({
                                     (curInfo as Record<string, unknown> | null)?.code ||
                                     '',
                                 ).trim();
-                                if (resolvedCur) setCurrency(resolvedCur);
+                                if (resolvedCur) chooseCurrency(resolvedCur);
                               })
                               .catch(() => {});
                           }
@@ -894,6 +934,7 @@ function StopFormInner({
           </div>
         </Card>
       </form>
+      )}
     </div>
   );
 }
@@ -921,6 +962,7 @@ function StopFormInner({
 // import { GlassCard } from '@/design-system/components/GlassCard';
 // import { Input } from '@/design-system/components/Input';
 // import { Typography } from '@/design-system/components/Typography';
+
 
 // interface PlaceSearchResult {
 //   name?: string;
