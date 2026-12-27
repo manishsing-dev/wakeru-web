@@ -159,12 +159,13 @@ export const localVendorApi = {
       data,
     ),
 
-  getBusinessById: (id: string, options?: { view?: 'summary' | 'full'; signal?: AbortSignal }) =>
+  getBusinessById: (id: string, options?: { view?: 'summary' | 'full'; signal?: AbortSignal;regionCode?:RequestOptions['regionCode'] }) =>
     apiClient.get<{ success: boolean; data: Business }>(
       `/vendor/businesses/${id}`,
       {
         ...(options?.view ? { params: { view: options.view } } : {}),
         ...(options?.signal ? { signal: options.signal } : {}),
+        regionCode:options?.regionCode,
       },
     ),
 
@@ -660,10 +661,10 @@ export const localVendorApi = {
       { status },
     ),
 
-  getAnalytics: (businessId: string, timeframe?: string) =>
+  getAnalytics: (businessId: string, timeframe?: string,options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{ success: boolean; data: Record<string, unknown> }>(
       `/vendor/businesses/${businessId}/analytics`,
-      { params: { timeframe } },
+      {...options,params:{timeframe}},
     ),
 
   getInboxConversations: (businessId?: string) =>

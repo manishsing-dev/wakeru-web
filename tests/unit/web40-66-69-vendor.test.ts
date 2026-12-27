@@ -30,29 +30,16 @@ test('WEB-66: gallery photo reorder uses a single batch request and blocks overl
   assert.match(mediaSrc, /if \(reorderMediaMutation\.isPending\) return;/);
 });
 
-test('WEB-69: vendor analytics CSV export includes listing metadata, explicit unknown period boundaries, and generated-date filename', () => {
-  const analyticsSrc = fs.readFileSync(
-    path.join(root, 'src', 'app', '(vendor)', 'vendor', 'businesses', '[id]', 'analytics', 'page.tsx'),
-    'utf8',
-  );
-
-  for (const label of [
-    "'Listing Name'",
-    "'Listing ID'",
-    "'Period Start'",
-    "'Period End'",
-    "'Period Status'",
-    "'Reporting Time Zone'",
-    "'Generated At'",
-  ]) {
-    assert.ok(analyticsSrc.includes(label), `Missing CSV row ${label}`);
-  }
-  assert.match(analyticsSrc, /wakeru-analytics-\$\{safeSlug\}-\$\{timeframe\}-\$\{generatedDate\}\.csv/);
-  assert.match(analyticsSrc, /\['Period Start', ''\]/);
-  assert.match(analyticsSrc, /\['Period End', ''\]/);
-  assert.doesNotMatch(analyticsSrc, /rangeDays - 1/);
+test('WEB-69: unverified legacy vendor analytics has no fabricated period or export', () => {
+  const analyticsSrc=fs.readFileSync(path.join(root,'src','app','(vendor)','vendor','businesses','[id]','analytics','page.tsx'),'utf8');
+  const hookSrc=fs.readFileSync(path.join(root,'src','hooks','useLocal.ts'),'utf8');
+  assert.match(analyticsSrc,/<Button[^>]*disabled>Export CSV<\/Button>/);
+  assert.match(analyticsSrc,/Exact query timestamps are not supplied/);
+  assert.match(analyticsSrc,/No analytics metrics were requested/);
+  assert.doesNotMatch(analyticsSrc,/revenueMajor|adSpendMajor|rangeDays - 1|createObjectURL/);
+  assert.match(hookSrc,/data.vendorId!==verified.vendorId\|\|data.regionCode!==verified.region/);
+  assert.match(hookSrc,/availability:'report_unverified'/);
 });
-
 
 test('WEB-69 vendor CSV formula-like listing names are treated as literal text before quoting', async () => {
   const { spreadsheetSafeListingName, serializeVendorAnalyticsCsv } = await import('../../src/lib/vendorAnalyticsCsv.ts');
@@ -63,7 +50,7 @@ test('WEB-69 vendor CSV formula-like listing names are treated as literal text b
   assert.equal(serializeVendorAnalyticsCsv([['Listing Name', spreadsheetSafeListingName('Fixture, "North"')], ['Revenue (INR)', '-10.50'], ['Period Start','']]), '"Listing Name","Fixture, ""North"""\r\n"Revenue (INR)","-10.50"\r\n"Period Start",""');
   assert.equal(serializeVendorAnalyticsCsv([['Listing Name', spreadsheetSafeListingName(' =1+1')]]), `"Listing Name","' =1+1"`);
   const source = fs.readFileSync(path.join(root, 'src', 'app', '(vendor)', 'vendor', 'businesses', '[id]', 'analytics', 'page.tsx'), 'utf8');
-  assert.match(source, /\['Listing Name', spreadsheetSafeListingName\(listingName\)\]/);
-  assert.match(source, /revenueMajor\.toFixed\(decimals\)/);
-  assert.match(source, /adSpendMajor\.toFixed\(decimals\)/);
+  // The serializer remains safe for future verified reports; legacy UI cannot call it.
+  assert.doesNotMatch(source,/createObjectURL|serializeVendorAnalyticsCsv|revenueMajor|adSpendMajor/);
+  assert.match(source,/<Button[^>]*disabled>Export CSV<\/Button>/);
 });

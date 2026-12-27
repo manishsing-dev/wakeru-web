@@ -1188,16 +1188,22 @@ export function useVendorCampaigns(businessId?: string) {
   });
 }
 
-export function useVendorAnalytics(businessId?: string, timeframe?: string) {
-  return useQuery({
-    queryKey: queryKeys.local.vendorAnalytics(businessId || '', timeframe),
-    queryFn: async () => {
-      if (!businessId) return null;
-      const res = await localVendorApi.getAnalytics(businessId, timeframe);
-      return res.data ?? null;
-    },
-    enabled: Boolean(businessId),
-  });
+/** Legacy analytics has no authoritative period, completeness or denomination
+ * contract. Require explicit scoped business metadata before even requesting it,
+ * and never cache an unverified metrics payload. */
+export function useVendorAnalytics(businessId:string,timeframe:'7d'|'30d'|'90d'|'1y',scope:VendorFinanceScope){
+  return useVendorFinanceRead(['local','vendor','analytics',businessId,timeframe],async(verified,signal)=>{
+    const business=await localVendorApi.getBusinessById(businessId,{view:'summary',signal,regionCode:verified.region});
+    const data=business.data as unknown as Record<string,unknown>|null;
+    if(business.success!==true||!data||data.id!==businessId||data.vendorId!==verified.vendorId||data.regionCode!==verified.region)
+      return {availability:'scope_unverified' as const};
+    if(signal.aborted||!sameClaimScope(verified,getActiveQueryScope()))throw Error('Analytics account changed');
+    const res=await localVendorApi.getAnalytics(businessId,timeframe,{signal,regionCode:verified.region});
+    if(res.success!==true)throw Error('Analytics report unavailable');
+    // The current endpoint can return indistinguishable zeros on failure, raw
+    // mixed currencies, and no exact period/completeness. Do not retain them.
+    return {availability:'report_unverified' as const};
+  },Boolean(businessId),scope);
 }
 
 // ============================================================

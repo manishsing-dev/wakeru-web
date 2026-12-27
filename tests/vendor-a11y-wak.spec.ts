@@ -1,5 +1,4 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
 
 const LOCAL='http://localhost:3220',BIZ='fixture-a11y-business',BASE='/vendor/businesses/'+BIZ,API='/api/v1'+BASE;
 const OWNER={_id:'fixture-vendor-a11y',id:'fixture-vendor-a11y',role:'vendor',roles:['vendor'],activeMode:'vendor',displayName:'Fixture Vendor',name:'Fixture Vendor',email:'fixture@example.test',preferences:{theme:'light',defaultCurrency:'INR',timezone:'UTC'}};
@@ -8,11 +7,11 @@ const services=['Portrait Session','Event Package'].map((name,i)=>({id:'fixture-
 const business={id:BIZ,businessName:'Fixture existing draft',category:'photographer',country:'India',state:'Goa',city:'Panaji',address:'Fixture Street',description:'Fixture original description',currency:'INR',regionCode:'IN',status:'draft',kycState:'DRAFT'};
 const draftId='fixture-guided-draft';
 
-async function fixture(context:BrowserContext,options:{guided?:boolean;listingName?:string}={}){
+async function fixture(context:BrowserContext,options:{guided?:boolean;listingName?:string;legacyAnalytics?:boolean}={}){
   const savedBusiness={...business,businessName:options.listingName??business.businessName};
-  const state={manualGeo:false,holdRange:'',blocked:0,rangeRequests:[] as string[],draftWrites:[] as Record<string,unknown>[],unexpectedWrites:[] as string[],saved:undefined as Record<string,unknown>|undefined};
+  const state={manualGeo:false,holdRange:'',holdSummaryOnce:false,summaryReads:0,denySession:false,sessionRegion:'IN',blocked:0,rangeRequests:[] as string[],draftWrites:[] as Record<string,unknown>[],unexpectedWrites:[] as string[],saved:undefined as Record<string,unknown>|undefined};
   const callbacks:(()=>void)[]=[];
-  const release=()=>{state.holdRange='';callbacks.splice(0).forEach(fn=>fn());};
+  const release=()=>{state.holdRange='';state.holdSummaryOnce=false;callbacks.splice(0).forEach(fn=>fn());};
   await context.addCookies([{name:'wakeru_access_token',value:'qa_vendor_a11y_fixture',url:LOCAL}]);
   await context.addInitScript(()=>localStorage.setItem('wakeru_consent_preferences_v1',JSON.stringify({hasRecordedDecision:true,source:'banner',updatedAt:new Date().toISOString(),location:false,camera:false,contacts:false,marketing:false,analytics:false})));
   await context.route('**/*',async route=>{
@@ -29,11 +28,19 @@ async function fixture(context:BrowserContext,options:{guided?:boolean;listingNa
     if(method!=='GET'){state.unexpectedWrites.push(method+' '+path);return route.fulfill({status:405,json:{success:false,message:'Fixture read-only except synthetic draft save'}});}
     if(path.includes('/auth/me'))return ok({user:OWNER,vendor:{id:'fixture-vendor-account',businessName:'Fixture Vendor'},hasVendorAccount:true,regionCode:'IN'});
     if(path.includes('/readiness'))return route.fulfill({json:{ready:true}});
-    if(path.includes('/vendor/session'))return ok({hasVendorAccount:true,vendor:{id:'fixture-vendor-account'},role:'vendor',authenticated:true});
+    if(path.includes('/vendor/session'))return state.denySession?route.fulfill({status:403,json:{success:false,message:'Synthetic session denial'}}):ok({hasVendorAccount:true,vendor:{id:'fixture-vendor-account',regionCode:state.sessionRegion},role:'vendor',authenticated:true});
     if(path.includes('/platform/flags'))return ok({adsEnabled:true,marketplaceEnabled:true});
     if(path==='/api/v1/vendor/businesses')return ok(options.guided?(state.saved?[state.saved]:[]):[savedBusiness]);
     if(path==='/api/v1/vendor/dashboard/summary')return ok({businessesCount:options.guided?(state.saved?1:0):1,currency:'INR'});
-    if(path===API)return ok(savedBusiness);
+    if(path===API){
+      if(options.legacyAnalytics&&url.searchParams.get('view')==='summary'){
+        state.summaryReads++;
+        if(state.holdSummaryOnce){state.holdSummaryOnce=false;state.blocked++;await new Promise<void>(resolve=>callbacks.push(resolve));}
+        const summary={...savedBusiness};delete (summary as Partial<typeof summary>).regionCode;
+        try{return await ok(summary);}catch{return;}
+      }
+      return ok(savedBusiness);
+    }
     if(path==='/api/v1/vendor/businesses/'+draftId)return state.saved?ok(state.saved):route.fulfill({status:404,json:{success:false}});
     if(path===API+'/services'||path==='/api/v1/services/businesses/'+BIZ+'/manage')return ok(services);
     if(path.endsWith('/master/bootstrap'))return ok({regionCode:'IN',categories:[],amenities:[],destinations:[],blueprints:[],priceUnits:[],businessCategories:[{slug:'photographer',name:'Event photography',isActive:true}]});
@@ -175,40 +182,40 @@ test('WAK-VENDOR-A11Y-001 / ONB-002 named geo fields, required status, keyboard,
   expect(state.unexpectedWrites).toEqual([]);
 });
 
-test('WAK-VENDOR-A11Y-003 keyboard selected range, populated counts, slow prior range and CSV no fabricated date bounds',async({page,context,baseURL})=>{
+test('WAK-VENDOR-A11Y-003 keyboard range preserved, unverified current legacy report unavailable and CSV disabled',async({page,context,baseURL})=>{
   test.skip(baseURL!==LOCAL,'Synthetic loopback only');
-  const {state,release}=await fixture(context,{listingName:' =1+1, "Fixture"'});
+  const {state,release}=await fixture(context,{legacyAnalytics:true,listingName:' =1+1, "Fixture"'});
+  let downloads=0;page.on('download',()=>downloads++);
   try{
     await page.goto(BASE+'/analytics');
     const ranges=page.getByRole('group',{name:'Analytics date range'}),pressed=ranges.getByRole('button',{pressed:true});
     const exportButton=page.getByRole('button',{name:'Export CSV'});
     await expect(pressed).toHaveCount(1);await expect(pressed).toHaveText('30 Days');
-    await expect(page.getByText('300',{exact:true}).first()).toBeVisible();
-    state.holdRange='1y';
+    await expect(page.getByText('Analytics Unavailable',{exact:true})).toBeVisible();
+    await expect(page.getByText(/No analytics metrics were requested/)).toBeVisible();
+    await expect(exportButton).toBeDisabled();
+    expect(state.rangeRequests).toEqual([]);
+    state.holdSummaryOnce=true;
     await ranges.getByRole('button',{name:'1 Year'}).click();
     await expect(pressed).toHaveText('1 Year');await expect(exportButton).toBeDisabled();
     await expect.poll(()=>state.blocked).toBeGreaterThan(0);
     const seven=ranges.getByRole('button',{name:'7 Days'});
     await seven.press('Enter');await expect(seven).toBeFocused();
     await expect(pressed).toHaveCount(1);await expect(pressed).toHaveText('7 Days');
-    await expect(page.getByText('70',{exact:true}).first()).toBeVisible();
+    await expect(page.getByText('Analytics Unavailable',{exact:true})).toBeVisible();
     release();
-    await expect(page.getByText('70',{exact:true}).first()).toBeVisible();
-    await expect(page.getByText('3,650',{exact:true})).toHaveCount(0);
+    await expect(page.getByText(/Selected rolling timeframe: 7d/)).toBeVisible();
     await expect(page.getByText(/Exact query timestamps are not supplied/)).toBeVisible();
-    await expect(exportButton).toBeEnabled();
-    const promise=page.waitForEvent('download');await exportButton.click();const file=await promise;
-    const csv=await readFile((await file.path())!,'utf8');
-    expect(csv).toContain('"Timeframe","7d"');
-    expect(csv).toContain('"Views","70"');
-    expect(csv).toContain(`"Listing Name","' =1+1, ""Fixture"""`);
-    expect(csv).toContain('"Revenue (INR)","1250.50"');
-    expect(csv).toContain('"Period Start",""');
-    expect(csv).toContain('"Period End",""');
-    expect(csv).toContain('Exact start/end not supplied by server');
-    expect(csv).toContain('source completeness not independently verified');
-    expect(file.suggestedFilename()).toMatch(/-7d-\d{4}-\d{2}-\d{2}\.csv$/);
-    expect(state.rangeRequests).toEqual(expect.arrayContaining(['30d','1y','7d']));
+    expect(await page.locator('main').innerText()).not.toMatch(/3,650|1250\.50|Total Views|Generated Revenue/);
+    await expect(exportButton).toBeDisabled();
+    expect(downloads).toBe(0);expect(state.rangeRequests).toEqual([]);
+    const before=state.summaryReads;
+    state.denySession=true;await page.reload();
+    await expect(page.getByText(/Verify the current vendor account and region/)).toBeVisible();
+    expect(state.summaryReads).toBe(before);expect(state.rangeRequests).toEqual([]);
+    state.denySession=false;state.sessionRegion='US';await page.reload();
+    await expect(page.getByText(/Verify the current vendor account and region/)).toBeVisible();
+    expect(state.summaryReads).toBe(before);expect(state.rangeRequests).toEqual([]);
     expect(state.unexpectedWrites).toEqual([]);
   }finally{release();}
 });
