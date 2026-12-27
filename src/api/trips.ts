@@ -349,6 +349,14 @@ export const tripsApi = {
     return apiClient.post(`/trips/${tripId}/plan/itinerary/generate`);
   },
 
+  linkManualBooking: async (
+    tripId: string,
+    data: import('@/lib/atomicPlannerBookingLink').AtomicBookingLinkBody,
+    options?: Pick<RequestOptions, 'regionCode' | 'skipAuthRefresh' | 'skipRetry' | 'idempotencyKey' | 'headers'>,
+  ): Promise<ApiResponse<unknown>> => {
+    return apiClient.post(`/trips/${encodeURIComponent(tripId)}/plan/itinerary/booking-links`, data, options);
+  },
+
   addItineraryDay: async (
     tripId: string,
     data: Record<string, unknown>,
