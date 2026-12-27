@@ -10,6 +10,7 @@ import { useRegionStore } from '@/stores/region.store';
 import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
 import { sameClaimScope } from '@/lib/settlementClaimNotifications';
 import { liveReservationVoucher } from '@/lib/reservationVoucherProof';
+import { ownedBookingStatus } from '@/lib/ownedBookingStatus';
 import {
   buildMasterLookupIndex,
   filterActiveSorted,
@@ -272,8 +273,31 @@ export function useTravelerBookingDetail(id?: string) {
       const res=await localDiscoverApi.getTravelerBookingDetail(id);
       if(!sameClaimScope(scope,getActiveQueryScope()))throw Error('Booking account changed');
       const data=res?.data??null;
-      if(data&&data.id!==id)throw Error('Booking identity unavailable');
+      if(data){
+        const owned=data as BookingRequest & {travelerUserId?:string|null;regionCode?:string|null};
+        if(owned.id!==id||!(owned.travelerUserId===scope.userId||(owned.travelerUserId===null&&Boolean(owned.travelerHash)))||
+          (owned.regionCode!=null&&owned.regionCode!==scope.region))throw Error('Booking ownership or identity unavailable');
+      }
       return data;
+    },
+    enabled:Boolean(id)&&scope.userId!=='anon',
+    staleTime:0,
+    retry:false,
+  });
+}
+
+/** Authoritative read-only payment state; no stale or cached checkout decisions. */
+export function useOwnedBookingPaymentStatus(id?:string){
+  const scope=getActiveQueryScope();
+  return useQuery({
+    queryKey:[...queryKeys.local.travelerBookingDetail(id||''),'payment-status'],
+    queryFn:async()=>{
+      if(!id)return null;
+      const result=await localDiscoverApi.getTravelerBookingPaymentStatus(id);
+      if(!sameClaimScope(scope,getActiveQueryScope()))throw Error('Booking account changed');
+      const status=ownedBookingStatus(result?.data,id);
+      if(!status)throw Error('Owned payment status unavailable');
+      return status;
     },
     enabled:Boolean(id)&&scope.userId!=='anon',
     staleTime:0,

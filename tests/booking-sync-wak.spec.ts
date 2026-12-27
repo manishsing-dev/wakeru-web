@@ -154,9 +154,25 @@ async function checkoutFixture(context:import('@playwright/test').BrowserContext
     ['bad',booking('bad')],
     ['good',booking('good',{priceSnapshotMinor:0})],
     ['denied',booking('denied')],
+    ['status-only',booking('status-only')],
+    ['legacy-host',booking('legacy-host',{status:'ACCEPTED'})],
   ]);
-  const state={rows,writes:[] as {id:string;body:Record<string,unknown>;key:string}[],unexpectedWrites:[] as string[],external:[] as string[],deny:new Set<string>(),reservationReads:0};
+  const state={rows,writes:[] as {id:string;body:Record<string,unknown>;key:string}[],unexpectedWrites:[] as string[],external:[] as string[],deny:new Set<string>(),denyStatus:new Set<string>(),statusOverrides:new Map<string,Record<string,unknown>>(),statusReads:0,reservationReads:0};
   let reservation:Record<string,unknown>|null=null;
+  const legacy={id:'fixture-reservation-legacy',bookingRequestId:'legacy-host',travelerUserId:owner.id,regionCode:'IN',businessId:'fixture-business',serviceId:'fixture-service',paymentMode:'PAY_AT_HOST',status:'confirmed',priceSnapshotMinor:500,currency:'JPY',bookingReference:'QA-legacy',businessName:'Fixture legacy host'};
+  rows.set('legacy-host',{...rows.get('legacy-host')!,reservation:legacy});
+  const statusFor=(id:string)=>{
+    const current=rows.get(id)!;
+    const host=Boolean(current.reservation)&&current.paymentMode==='PAY_AT_HOST';
+    const online=current.paymentMode==='ONLINE_ESCROW'||id==='status-only';
+    const legacyHost=id==='legacy-host';
+    const base={bookingRequestId:id,bookingStatus:String(current.status).toLowerCase(),paymentMode:online?'ONLINE_ESCROW':'PAY_AT_HOST',
+      recordedPaymentStatus:host&&!legacyHost?'PAY_AT_HOST_CONFIRMED':online?'CREATED':null,
+      provider:host&&!legacyHost?'pay_at_host':online?'razorpay':null,providerMode:host?'not_applicable':online?'unknown':null,
+      quote:{amountMinor:current.priceSnapshotMinor,currency:current.currency,currencyExponent:0},reservation:host?current.reservation:null,
+      captureStatus:host?(legacyHost?'pay_at_host_reservation':'pay_at_host_confirmed'):online?'pending':'not_started',captureVerified:false,fundsCaptured:host?false:null,launchAllowed:false};
+    return {...base,...state.statusOverrides.get(id)};
+  };
   await context.addCookies([{name:'wakeru_access_token',value:'qa_checkout_fixture',url:LOCAL}]);
   await context.addInitScript(()=>{localStorage.setItem('wakeru_consent_preferences_v1',JSON.stringify({hasRecordedDecision:true,source:'banner',updatedAt:new Date().toISOString(),location:false,camera:false,contacts:false,marketing:false,analytics:false}));localStorage.setItem('wakeru:voucher_bookings_v1',JSON.stringify({denied:{id:'denied',businessName:'Stale private cached booking',status:'ACCEPTED'}}));});
   await context.route('**/*',async route=>{
@@ -166,7 +182,9 @@ async function checkoutFixture(context:import('@playwright/test').BrowserContext
     const ok=(data:unknown)=>route.fulfill({json:{success:true,data}});
     if(path.includes('/auth/me'))return ok({user:owner,vendor:null,hasVendorAccount:false,regionCode:'IN'});
     if(path.includes('/readiness'))return route.fulfill({json:{status:'ready'}});
-    const match=path.match(/^\/api\/v1\/discover\/traveler\/bookings\/(\w+)$/);
+    const statusMatch=path.match(/^\/api\/v1\/discover\/traveler\/bookings\/([\w-]+)\/payment-status$/);
+    if(statusMatch&&method==='GET'){state.statusReads++;return state.deny.has(statusMatch[1])||state.denyStatus.has(statusMatch[1])?route.fulfill({status:403,json:{success:false,message:'Synthetic status denied'}}):ok(statusFor(statusMatch[1]));}
+    const match=path.match(/^\/api\/v1\/discover\/traveler\/bookings\/([\w-]+)$/);
     if(match&&method==='GET')return state.deny.has(match[1])?route.fulfill({status:403,json:{success:false,message:'Synthetic owner denied'}}):ok(rows.get(match[1])??null);
     const checkout=path.match(/^\/api\/v1\/discover\/bookings\/(\w+)\/checkout$/);
     if(checkout&&method==='POST'){
@@ -179,7 +197,7 @@ async function checkoutFixture(context:import('@playwright/test').BrowserContext
       reservation=r;rows.set(id,{...current,status:'CONFIRMED',reservation:r});
       return ok({bookingPayment:pay,reservation:r,paymentMode:'PAY_AT_HOST',requiresGatewayCheckout:false});
     }
-    if(path.startsWith('/api/v1/discover/traveler/reservations/')&&method==='GET'){state.reservationReads++;return ok(reservation);}
+    if(path.startsWith('/api/v1/discover/traveler/reservations/')&&method==='GET'){state.reservationReads++;return ok(path.endsWith(legacy.id)?legacy:reservation);}
     if(method!=='GET'){state.unexpectedWrites.push(method+' '+path);return route.fulfill({status:405,json:{success:false,message:'Synthetic fixture only'}});}
     if(path.includes('/discover/businesses/'))return ok({id:'fixture-business',businessName:'Fixture Business',currency:'JPY'});
     if(path.includes('/trips'))return ok({trips:[],pagination:{page:1,total:0,totalPages:0}});
@@ -313,4 +331,40 @@ test('WAK voucher P0 other-category booking drawer keeps public details but with
   for(const secret of ['fixture-other-secret-pin','fixture-other-secret-password','fixture-other-secret-qr','fixture-other-arbitrary-value'])
     await expect(dialog.getByText(secret,{exact:false})).toHaveCount(0);
   expect(state.writes).toEqual([]);
+});
+
+test('WAK owned payment status blocks hidden pending order and mismatched/unavailable proof; no orphan guarantee or online launch',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Synthetic loopback only');
+  const state=await checkoutFixture(context);
+  const checkout=page.getByRole('button',{name:'Complete Checkout'}),refresh=page.getByRole('button',{name:'Refresh booking status'});
+  await page.goto('/bookings/status-only');
+  await expect(page.getByText('Checkout status needs review',{exact:true})).toBeVisible();
+  // Booking row still says PAY_AT_HOST; owned status sees a pending online order.
+  await expect(checkout).toHaveCount(0);
+  expect(state.writes).toEqual([]);
+  await page.goto('/bookings/stale');
+  await expect(page.getByText('No local payment recorded',{exact:true})).toBeVisible();
+  await expect(page.getByText(/does not prove there is no external pending payment intent/)).toBeVisible();
+  await expect(checkout).toBeEnabled();
+  state.statusOverrides.set('stale',{quote:{amountMinor:501,currency:'JPY',currencyExponent:0}});
+  await refresh.click();await expect(page.getByText('Payment status unavailable',{exact:true})).toBeVisible();
+  await expect(checkout).toHaveCount(0);expect(state.writes).toEqual([]);
+  state.statusOverrides.delete('stale');state.denyStatus.add('stale');
+  await refresh.click();await expect(page.getByText('Payment status unavailable',{exact:true})).toBeVisible();
+  await expect(checkout).toHaveCount(0);
+  state.denyStatus.delete('stale');await refresh.click();await expect(checkout).toBeEnabled();
+  await checkout.click();
+  const modal=page.getByRole('dialog',{name:'Confirm Reservation Checkout'});
+  await expect(modal.getByText('Online payment unavailable',{exact:true})).toBeVisible();
+  state.statusOverrides.set('stale',{captureStatus:'pending',paymentMode:'ONLINE_ESCROW',recordedPaymentStatus:'CREATED',provider:'razorpay',providerMode:'unknown'});
+  await modal.getByRole('button',{name:/Reserve Now · Pay at Venue/}).click();
+  await expect(page.getByText('Review current booking',{exact:true})).toBeVisible();
+  await expect(page.getByText('Checkout status needs review',{exact:true})).toBeVisible();
+  expect(state.writes).toEqual([]);expect(state.external).toEqual([]);
+  await page.goto('/bookings/legacy-host');
+  await expect(page.getByText('Verified reservation · Pay at venue',{exact:true})).toBeVisible();
+  await expect(checkout).toHaveCount(0);
+  await page.getByRole('button',{name:'Open Voucher Pass'}).click();
+  await expect(page).toHaveURL(/\/reservations\/fixture-reservation-legacy$/);
+  expect(state.writes).toEqual([]);expect(state.unexpectedWrites).toEqual([]);expect(context.pages()).toHaveLength(1);
 });

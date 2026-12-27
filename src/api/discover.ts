@@ -308,6 +308,9 @@ export const localDiscoverApi = {
       `/discover/traveler/bookings/${id}`,
     ),
 
+  getTravelerBookingPaymentStatus: (id:string) =>
+    apiClient.get<{success:boolean;data:unknown}>(`/discover/traveler/bookings/${encodeURIComponent(id)}/payment-status`,{skipRetry:true}),
+
   getTravelerReservationDetail: (id: string) =>
     apiClient.get<{ success: boolean; data: Reservation }>(
       `/discover/traveler/reservations/${id}`,

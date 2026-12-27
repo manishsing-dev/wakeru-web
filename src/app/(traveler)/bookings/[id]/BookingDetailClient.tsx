@@ -6,6 +6,7 @@ import {
   useBusinessDetail,
   useCancelBookingRequest,
   useCheckoutBooking,
+  useOwnedBookingPaymentStatus,
   useTravelerBookingDetail,
 } from '@/hooks/useLocal';
 import { formatDate } from '@/lib/formatters';
@@ -13,7 +14,8 @@ import { localDiscoverApi } from '@/api/discover';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useRegionStore } from '@/stores/region.store';
 import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
-import { formatBookingQuote, reviewHostCheckout, sameHostCheckout, hasKnownCheckoutHistory, verifiedHostCheckoutAck, verifiedHostReservationFromBooking, verifiesOwnedHostReservation, hostCheckoutReceipt, type HostCheckoutReview } from '@/lib/bookingCheckoutReview';
+import { formatBookingQuote, sameHostCheckout, hasKnownCheckoutHistory, verifiedHostCheckoutAck, verifiesOwnedHostReservation, hostCheckoutReceipt, type HostCheckoutReview } from '@/lib/bookingCheckoutReview';
+import { matchesOwnedBookingStatus,reviewHostWithPaymentStatus,verifiedHostReservationWithStatus } from '@/lib/ownedBookingStatus';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -65,6 +67,7 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
     refetch,
   } = useTravelerBookingDetail(bookingId);
 
+  const paymentStatusQuery=useOwnedBookingPaymentStatus(bookingId);
   const { data: business } = useBusinessDetail(isError?undefined:booking?.businessId);
   const cancelMutation = useCancelBookingRequest();
   const checkoutMutation = useCheckoutBooking();
@@ -113,11 +116,17 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
   );
 
   const quoteDisplay=formatBookingQuote(booking);
-  const currentReview=!isFetching?reviewHostCheckout(booking,bookingId,scope.userId):null;
+  const checkingStatus=isFetching||paymentStatusQuery.isFetching;
+  const rawStatus=!checkingStatus&&!paymentStatusQuery.isError?paymentStatusQuery.data??null:null;
+  const currentStatus=matchesOwnedBookingStatus(rawStatus,booking)?rawStatus:null;
+  const currentReview=reviewHostWithPaymentStatus(booking,bookingId,scope.userId,currentStatus);
   const canCancel = !isFetching&&(status === 'REQUESTED' || status === 'PENDING');
   const canCheckout=Boolean(currentReview&&!checkoutUnconfirmed);
-  const reservationId=!isFetching?verifiedHostReservationFromBooking(booking,bookingId,scope.userId):null;
-  const needsCheckoutReview=!isFetching&&hasKnownCheckoutHistory(booking)&&!reservationId;
+  const reservationId=verifiedHostReservationWithStatus(booking,bookingId,scope.userId,currentStatus);
+  const needsCheckoutReview=checkoutUnconfirmed&&!reservationId||!checkingStatus&&!reservationId&&(
+    hasKnownCheckoutHistory(booking)||currentStatus?.captureStatus==='pending'||currentStatus?.captureStatus==='review_required'
+  );
+  const refreshBookingStatus=()=>Promise.all([refetch(),paymentStatusQuery.refetch()]);
   const cancellationReason =
     (
       booking as {
@@ -160,9 +169,9 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
     checkoutLock.current=true;setCheckoutPreparing(true);
     let submitted=false;
     try{
-      const fresh=await refetch();
+      const [fresh,freshStatus]=await refreshBookingStatus();
       if(!scopeCurrent())return;
-      if(fresh.isError||!sameHostCheckout(review,reviewHostCheckout(fresh.data,bookingId,scope.userId))){
+      if(fresh.isError||freshStatus.isError||!sameHostCheckout(review,reviewHostWithPaymentStatus(fresh.data,bookingId,scope.userId,freshStatus.data??null))){
         setCheckoutOpen(false);
         showToast.warning('Review current booking','The quoted booking or checkout status changed. No checkout was submitted.');
         return;
@@ -174,9 +183,9 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
       const res=await checkoutMutation.mutateAsync({bookingRequestId:review.bookingId,paymentMode:'PAY_AT_HOST',idempotencyKey:key,scope});
       if(!scopeCurrent())return;
       const resvId=verifiedHostCheckoutAck(res?.data,review);
-      const owned=await refetch();
+      const [owned,ownedStatus]=await refreshBookingStatus();
       if(!scopeCurrent())return;
-      if(!resvId||owned.isError||verifiedHostReservationFromBooking(owned.data,bookingId,scope.userId)!==resvId){
+      if(!resvId||owned.isError||ownedStatus.isError||verifiedHostReservationWithStatus(owned.data,bookingId,scope.userId,ownedStatus.data??null)!==resvId){
         setCheckoutUnconfirmed(true);
         showToast.warning('Reservation not confirmed','Review the latest booking status before attempting another checkout. No online payment was launched.');
         return;
@@ -195,7 +204,7 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
       if(submitted){
         setCheckoutUnconfirmed(true);setCheckoutOpen(false);
         showToast.warning('Reservation not confirmed','Review the current booking before attempting another checkout. No online payment was launched.');
-        void refetch();
+        void refreshBookingStatus();
       }else showToast.warning('Checkout unavailable','Could not review the current booking. No checkout was submitted.');
     }finally{checkoutLock.current=false;if(scopeCurrent())setCheckoutPreparing(false);}
   };
@@ -204,11 +213,12 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
     if(!reservationId||checkoutLock.current||!scopeCurrent())return;
     checkoutLock.current=true;setCheckoutPreparing(true);
     try{
-      const owned=await refetch();
-      if(!scopeCurrent()||owned.isError||verifiedHostReservationFromBooking(owned.data,bookingId,scope.userId)!==reservationId)throw Error('Reservation not current');
+      const [owned,ownedStatus]=await refreshBookingStatus();
+      if(!scopeCurrent()||owned.isError||ownedStatus.isError||verifiedHostReservationWithStatus(owned.data,bookingId,scope.userId,ownedStatus.data??null)!==reservationId)throw Error('Reservation not current');
       const live=await localDiscoverApi.getTravelerReservationDetail(reservationId);
       if(!scopeCurrent())return;
-      if(!verifiesOwnedHostReservation(live?.data,owned.data,bookingId,scope.userId))throw Error('Reservation not current');
+      const legacy=ownedStatus.data?.captureStatus==='pay_at_host_reservation'&&ownedStatus.data.bookingStatus==='accepted';
+      if(!verifiesOwnedHostReservation(live?.data,owned.data,bookingId,scope.userId,legacy))throw Error('Reservation not current');
       router.push(`/reservations/${encodeURIComponent(reservationId)}`);
     }catch{if(scopeCurrent())showToast.warning('Reservation pass unavailable','Refresh the current owned booking before opening the pass.');}
     finally{checkoutLock.current=false;if(scopeCurrent())setCheckoutPreparing(false);}
@@ -263,17 +273,42 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
         </div>
       </div>
 
-      {needsCheckoutReview||checkoutUnconfirmed&&!reservationId ? (
-        <Card variant="outlined" padding="md" className="space-y-2">
-          <Typography variant="bodySm" weight="semibold">Checkout status needs review</Typography>
-          <Typography variant="caption" color="textSecondary">A reservation or existing payment attempt cannot be verified here. Do not start a replacement checkout or pay again. Refresh the booking status.</Typography>
-          <Button size="sm" variant="outline" disabled={isFetching||checkoutPreparing} onClick={()=>void refetch()}>Refresh booking status</Button>
-        </Card>
-      ):status==='ACCEPTED'&&!currentReview&&!isFetching ? (
-        <Card variant="outlined" padding="md"><Typography variant="caption" color="textSecondary">Checkout unavailable. Review the current booking ownership and exact quote first.</Typography></Card>
-      ):reservationId?(
-        <Card variant="outlined" padding="md"><Typography variant="caption" color="textSecondary">Verified reservation · Pay at venue. No online funds captured by Wakeru.</Typography></Card>
-      ):null}
+      <Card variant="outlined" padding="md" className="space-y-2" aria-label="Current payment status">
+        {checkingStatus ? (
+          <Typography variant="bodySm" color="textSecondary">Checking current payment status…</Typography>
+        ) : reservationId ? (
+          <>
+            <Typography variant="bodySm" weight="semibold">Verified reservation · Pay at venue</Typography>
+            <Typography variant="caption" color="textSecondary">No online funds captured by Wakeru.</Typography>
+          </>
+        ) : currentStatus&&['pay_at_host_confirmed','pay_at_host_reservation'].includes(currentStatus.captureStatus)&&currentStatus.fundsCaptured===false ? (
+          <>
+            <Typography variant="bodySm" weight="semibold">Pay-at-venue record</Typography>
+            <Typography variant="caption" color="textSecondary">No online funds captured by Wakeru. The current reservation is not verified as an active pass; no new checkout.</Typography>
+          </>
+        ) : needsCheckoutReview ? (
+          <>
+            <Typography variant="bodySm" weight="semibold">Checkout status needs review</Typography>
+            <Typography variant="caption" color="textSecondary">An existing payment or reservation cannot be verified as a new checkout. Do not start a replacement checkout or pay again. Online capture is not verified.</Typography>
+          </>
+        ) : !currentStatus ? (
+          <>
+            <Typography variant="bodySm" weight="semibold">Payment status unavailable</Typography>
+            <Typography variant="caption" color="textSecondary">The current owned payment status or quote could not be verified. Checkout is disabled.</Typography>
+          </>
+        ) : currentStatus.captureStatus==='not_started' ? (
+          <>
+            <Typography variant="bodySm" weight="semibold">No local payment recorded</Typography>
+            <Typography variant="caption" color="textSecondary">This does not prove there is no external pending payment intent. Online payment is unavailable. Only explicitly reviewed pay-at-venue checkout may continue if eligible.</Typography>
+          </>
+        ) : (
+          <>
+            <Typography variant="bodySm" weight="semibold">Payment record requires review</Typography>
+            <Typography variant="caption" color="textSecondary">No online capture or new checkout is verified here.</Typography>
+          </>
+        )}
+        <Button size="sm" variant="outline" disabled={checkingStatus||checkoutPreparing} onClick={()=>void refreshBookingStatus()}>Refresh booking status</Button>
+      </Card>
 
       {/* Primary Booking Summary Card */}
       <Card

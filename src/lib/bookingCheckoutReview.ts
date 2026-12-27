@@ -10,6 +10,9 @@ function status(value:unknown):string{return typeof value==='string'?value.toUpp
 export interface HostCheckoutReview {
   bookingId:string;travelerUserId:string;businessId:string;serviceId:string;amountMinor:number;currency:string;
 }
+export function bookingQuoteExponent(currency:unknown):number|null{
+  return typeof currency==='string'&&Object.prototype.hasOwnProperty.call(CURRENCY_EXPONENTS,currency)?CURRENCY_EXPONENTS[currency]:null;
+}
 function quote(value:unknown){
   const data=row(value);
   if(!data||typeof data.priceSnapshotMinor!=='number'||!Number.isSafeInteger(data.priceSnapshotMinor)||data.priceSnapshotMinor<0||
@@ -57,15 +60,15 @@ export function verifiedHostCheckoutAck(value:unknown,review:HostCheckoutReview)
   const reservationId=exactHostReservation(result.reservation,review);
   return reservationId&&pay.reservationId===reservationId?reservationId:null;
 }
-export function verifiedHostReservationFromBooking(value:unknown,bookingId:string,actor:string):string|null{
+export function verifiedHostReservationFromBooking(value:unknown,bookingId:string,actor:string,allowAcceptedLegacyReservation=false):string|null{
   const data=row(value),amount=quote(value);
   if(!data||!amount||data.id!==bookingId||data.travelerUserId!==actor||!id(data.businessId)||!id(data.serviceId)||
-    data.paymentMode!=='PAY_AT_HOST'||!['CONFIRMED','COMPLETED'].includes(status(data.status)))return null;
+    data.paymentMode!=='PAY_AT_HOST'||!['CONFIRMED','COMPLETED',...(allowAcceptedLegacyReservation?['ACCEPTED']:[])].includes(status(data.status)))return null;
   return exactHostReservation(data.reservation,{bookingId,travelerUserId:actor,businessId:data.businessId,serviceId:data.serviceId,...amount});
 }
-export function verifiesOwnedHostReservation(value:unknown,booking:unknown,bookingId:string,actor:string):boolean{
+export function verifiesOwnedHostReservation(value:unknown,booking:unknown,bookingId:string,actor:string,allowAcceptedLegacyReservation=false):boolean{
   const data=row(booking),amount=quote(booking);
-  const expected=verifiedHostReservationFromBooking(booking,bookingId,actor);
+  const expected=verifiedHostReservationFromBooking(booking,bookingId,actor,allowAcceptedLegacyReservation);
   return Boolean(expected&&data&&amount&&id(data.businessId)&&id(data.serviceId)&&
     exactHostReservation(value,{bookingId,travelerUserId:actor,businessId:data.businessId,serviceId:data.serviceId,...amount})===expected);
 }
