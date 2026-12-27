@@ -1133,6 +1133,8 @@ export interface BusinessMessage {
 
 export interface VendorPayoutAccount {
   id: string;
+  regionCode?:string;
+  providerVerificationStatus?:string;
   vendorAccountId: string;
   accountHolderName?: string | null;
   upiId?: string | null;
@@ -1169,16 +1171,23 @@ export interface VendorPayoutSettlementItem {
 }
 
 export interface VendorPayoutsResponse {
+  vendorAccountId?:string;
+  regionCode?:string;
   payoutAccount: VendorPayoutAccount | null;
   summary: {
-    currency: string;
-    completedEarningsMinor: number;
+    currency: string|null;
+    completedEarningsMinor: number|null;
     completedCount: number;
-    upcomingConfirmedMinor: number;
+    reservationValuesByCurrency?:Record<'completed'|'upcoming'|'month',Array<{currency:string|null;currencyExponent:number|null;amountMinor:number|null;count:number}>>;
+    reservationValueBasis?:string;
+    balanceEvidence?:string;
+    providerVerificationStatus?:string;
+    financialOperationsStatus?:string;
+    upcomingConfirmedMinor: number|null;
     upcomingCount: number;
-    monthEarningsMinor: number;
-    walletBalanceMinor?: string;
-    pendingEscrowMinor?: string;
+    monthEarningsMinor: number|null;
+    walletBalanceMinor?: string|null;
+    pendingEscrowMinor?: string|null;
   };
   recentSettlements: VendorPayoutSettlementItem[];
 }
@@ -1397,6 +1406,7 @@ export interface SupportTicket {
 
 export interface VendorInvoice {
   id: string;
+  paymentReceiptStatus?:string;
   regionCode?: string;
   invoiceNumber: string;
   vendorAccountId: string;
@@ -1438,6 +1448,7 @@ export interface AdminPayoutAccountRecord extends VendorPayoutAccount {
 
 export interface AdminPayoutBatchRecord {
   id: string;
+  receiptStatus?:string;
   regionCode?: string;
   vendorAccountId: string;
   payoutAccountId: string;
@@ -1457,5 +1468,5 @@ export interface AdminPayoutBatchRecord {
     accountNumberLast4?: string | null;
     kycStatus?: string;
   } | null;
-  invoices?: Array<{ id: string; invoiceNumber: string; status: string }>;
+  invoices?: Array<{ id: string; invoiceNumber: string; status: string; paymentReceiptStatus?:string }>;
 }

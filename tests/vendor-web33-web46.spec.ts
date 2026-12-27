@@ -105,8 +105,8 @@ test('WEB-33 & WEB-38: vendor payouts renders currency-aware scales and explicit
             body: JSON.stringify({
               success: true,
               data: {
-                payoutAccount: { vendorAccountId:'ven_qa',regionCode:'IN',payoutCurrency: 'JPY', payoutSchedule: 'weekly' },
-                summary: { completedEarningsMinor: 1500 },
+                vendorAccountId:'ven_qa',regionCode:'IN',payoutAccount: { vendorAccountId:'ven_qa',regionCode:'IN',payoutCurrency: 'JPY', payoutSchedule: 'weekly' },
+                summary: { currency:'JPY',walletBalanceMinor:'1500',pendingEscrowMinor:'2500',balanceEvidence:'recorded_ledger_only',completedEarningsMinor:null },
               },
             }),
           },
@@ -193,7 +193,7 @@ test('WEB-33 & WEB-38: vendor payouts renders currency-aware scales and explicit
   await expect(page.getByText('INV-KWD-1')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('button',{name:'Withdraw Balance'})).toBeDisabled();
   await expect(page.getByText(/Recorded ledger balances and statuses are not verified provider receipts/)).toBeVisible();
-  await expect(page.getByText('Recorded completed earnings',{exact:true})).toBeVisible();
+  await expect(page.getByText('Recorded completed reservation prices',{exact:true})).toBeVisible();
   await expect(page.getByText('Recorded: paid',{exact:true})).toBeVisible();
   const text = await page.locator('main').innerText();
   expect(text).toContain('1,500');
@@ -494,7 +494,7 @@ test('WEB-42 & WEB-43: org load failure blocks editing; brand logo never posts t
 
 test('WAK scoped vendor finance reads withhold mismatched owner region and denied historical data',async({page,context,baseURL})=>{
   test.skip(baseURL!=='http://localhost:3220','Isolated local fixtures only');
-  let actor='actor-one',vendor='vendor-one',region='IN',sessionRegion='IN',denySession=false,denyWallet=false,wrongWallet=false;
+  let actor='actor-one',vendor='vendor-one',region='IN',sessionRegion='IN',denySession=false,denyWallet=false,wrongWallet=false,hasPayoutAccount=true;
   let financeReads=0,writeAttempts=0;
   await context.addCookies([{name:'wakeru_access_token',value:'qa_vendor_scoped_fixture',url:baseURL!}]);
   await context.addInitScript(()=>localStorage.setItem('wakeru_consent_preferences_v1',JSON.stringify({hasRecordedDecision:true,updatedAt:new Date().toISOString(),location:false,camera:false,contacts:false,marketing:false,analytics:false})));
@@ -509,8 +509,8 @@ test('WAK scoped vendor finance reads withhold mismatched owner region and denie
     if(path.includes('/readiness'))return route.fulfill({json:{ready:true}});
     if(path.includes('/vendor/session'))return denySession?denied():ok({hasVendorAccount:true,vendor:{id:vendor,regionCode:sessionRegion,email:'fixture@example.test',status:'ACTIVE'}});
     if(['/vendor/wallet','/vendor/payouts','/vendor/ledger','/vendor/gst-statements','/vendor/invoices'].some(endpoint=>path.endsWith(endpoint)))expect(req.headers()['x-region-code']).toBe(region);
-    if(path.includes('/vendor/wallet')){financeReads++;if(denyWallet)return denied();return ok({vendorAccountId:wrongWallet?'foreign':vendor,currency:region==='IN'?'JPY':'USD',walletBalanceMinor:vendor==='vendor-one'?'765432':'0',pendingEscrowMinor:'0',balanceEvidence:'recorded_ledger_only'});}
-    if(path.includes('/vendor/payouts')){financeReads++;return ok({payoutAccount:null,summary:{currency:'INR',completedEarningsMinor:987654},recentSettlements:[]});}
+    if(path.includes('/vendor/wallet')){financeReads++;if(denyWallet)return denied();return ok({vendorAccountId:wrongWallet?'foreign':vendor,currency:hasPayoutAccount?(region==='IN'?'JPY':'USD'):'INR',walletBalanceMinor:hasPayoutAccount&&vendor==='vendor-one'?'765432':'0',pendingEscrowMinor:'0',balanceEvidence:'recorded_ledger_only'});}
+    if(path.includes('/vendor/payouts')){financeReads++;const currency=region==='IN'?'JPY':'USD';return ok({vendorAccountId:vendor,regionCode:region,payoutAccount:hasPayoutAccount?{id:'pa-'+vendor,vendorAccountId:vendor,regionCode:region,payoutCurrency:currency}:null,summary:{currency:hasPayoutAccount?currency:null,balanceEvidence:'recorded_ledger_only',walletBalanceMinor:hasPayoutAccount?(vendor==='vendor-one'?'765432':'0'):null,pendingEscrowMinor:hasPayoutAccount?'0':null,completedEarningsMinor:987654},recentSettlements:[]});}
     if(path.includes('/vendor/ledger')){financeReads++;return ok({items:[],total:0,page:1,limit:20});}
     if(path.includes('/vendor/gst-statements')){financeReads++;return ok({vendorAccountId:vendor,currency:'INR',totals:{grossVolumeMinor:'987654',taxTotalMinor:'1234'},sacSummary:[]});}
     if(path.includes('/vendor/invoices')){financeReads++;return ok([{id:'inv-'+vendor,vendorAccountId:vendor,regionCode:region,invoiceNumber:'INV-'+vendor,currency:'JPY',status:'paid',issuedAt:'2026-12-19T10:00:00Z',netPayoutMinor:'1000'}]);}
@@ -543,5 +543,54 @@ test('WAK scoped vendor finance reads withhold mismatched owner region and denie
   expect(await page.locator('main').innerText()).not.toMatch(/7,65,432|765,432/);
   await expect(page.getByText(/\$0\.00/).first()).toBeVisible();
   await expect(page.getByRole('button',{name:'Withdraw Balance'})).toBeDisabled();
+  hasPayoutAccount=false;await page.reload();
+  await expect(page.getByText('INV-vendor-two')).toBeVisible();
+  const walletRegion=page.getByRole('region',{name:'Wallet balances'});
+  await expect(walletRegion.getByText('Unavailable',{exact:true})).toHaveCount(3);
+  expect(await walletRegion.innerText()).not.toMatch(/(?:\$|₹)0\.00/);
   expect(writeAttempts).toBe(0);
+});
+
+
+test('WAK payout grouped recorded prices and provider review preserve masked existing destination',async({page,context,baseURL})=>{
+  test.skip(baseURL!=='http://localhost:3220','Synthetic local fixture only');
+  const writes:Record<string,unknown>[]=[];
+  await context.addCookies([{name:'wakeru_access_token',value:'qa_grouped_payout_fixture',url:baseURL!}]);
+  await context.addInitScript(()=>localStorage.setItem('wakeru_consent_preferences_v1',JSON.stringify({hasRecordedDecision:true,updatedAt:new Date().toISOString(),location:false,camera:false,contacts:false,marketing:false,analytics:false})));
+  const payoutAccount={id:'account-us',vendorAccountId:'vendor-us',regionCode:'US',accountHolderName:'Fixture US',iban:'****1234',bankName:'Fixture bank',swiftCode:'TESTUS11',payoutCurrency:'USD',payoutSchedule:'weekly',stripeConnectedAccountId:'recorded-provider',providerVerificationStatus:'review_required'};
+  const groups={completed:[{currency:'JPY',currencyExponent:0,amountMinor:1500,count:1},{currency:'KWD',currencyExponent:3,amountMinor:1234,count:2},{currency:null,currencyExponent:null,amountMinor:null,count:1}],upcoming:[],month:[{currency:'USD',currencyExponent:2,amountMinor:null,count:2}]};
+  const payout={vendorAccountId:'vendor-us',regionCode:'US',payoutAccount,summary:{currency:'USD',completedEarningsMinor:null,completedCount:4,upcomingConfirmedMinor:null,upcomingCount:0,monthEarningsMinor:null,reservationValuesByCurrency:groups,reservationValueBasis:'recorded_reservation_prices_not_verified_payment',balanceEvidence:'recorded_ledger_only',walletBalanceMinor:'0',pendingEscrowMinor:'0',providerVerificationStatus:'review_required',financialOperationsStatus:'review_required'},recentSettlements:[]};
+  await context.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url()),path=url.pathname;
+    if(url.origin!==baseURL)return route.abort();
+    if(!path.startsWith('/api/'))return route.continue();
+    const ok=(data:unknown)=>route.fulfill({json:{success:true,data}});
+    if(path.includes('/auth/me'))return ok({user:{id:'actor-us',_id:'actor-us',name:'Fixture',email:'fixture@example.test',role:'vendor',roles:['vendor'],activeMode:'vendor',preferences:{theme:'light',language:'en',defaultCurrency:'USD',timezone:'America/New_York'}},vendor:{id:'vendor-us',regionCode:'US'},hasVendorAccount:true,regionCode:'US'});
+    if(path.includes('/readiness'))return route.fulfill({json:{ready:true}});
+    if(path.includes('/vendor/session'))return ok({hasVendorAccount:true,vendor:{id:'vendor-us',regionCode:'US',status:'ACTIVE',email:'fixture@example.test'}});
+    if(path==='/api/v1/vendor/payouts'){if(req.method()!=='GET'){const body=req.postDataJSON();writes.push(body);Object.assign(payoutAccount,body);return ok(payout);}return ok(payout);}
+    if(req.method()!=='GET')return route.fulfill({status:405,json:{success:false,message:'Synthetic only'}});
+    if(path.includes('/vendor/wallet'))return ok({vendorAccountId:'vendor-us',currency:'USD',walletBalanceMinor:'0',pendingEscrowMinor:'0',balanceEvidence:'recorded_ledger_only'});
+    if(path.includes('/vendor/ledger'))return ok({items:[],total:0,page:1,limit:20});
+    if(path.includes('/vendor/gst-statements'))return ok({vendorAccountId:'vendor-us',currency:'USD',totals:{},sacSummary:[]});
+    if(path.includes('/vendor/invoices'))return ok([]);
+    return ok({});
+  });
+  await page.goto('/vendor/payouts');
+  await expect(page.getByText('Recorded reservation price groups',{exact:true})).toBeVisible();
+  await expect(page.getByText(/JPY:.*1,500.*1 reservation/)).toBeVisible();
+  await expect(page.getByText(/KWD:.*1\.234.*2 reservations/)).toBeVisible();
+  await expect(page.getByText('Unknown currency: Amount unavailable · 1 reservation')).toBeVisible();
+  await expect(page.getByText('USD: Amount unavailable · 2 reservations')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Withdraw Balance'})).toBeDisabled();
+  await expect(page.getByLabel('Stripe Connected Account ID (Optional)')).toHaveCount(0);
+  await expect(page.getByLabel('Payout Currency',{exact:true})).toHaveCount(0);
+  await expect(page.getByLabel('IBAN / Routing Account')).toHaveValue('');
+  await expect(page.getByText(/A provider reference is recorded/)).toBeVisible();
+  await page.getByLabel('Bank Name').fill('Fixture revised bank');
+  await page.getByRole('button',{name:'Save Payout Account'}).click();
+  await expect(page.getByText('Saved',{exact:true})).toBeVisible();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({bankName:'Fixture revised bank',accountHolderName:'Fixture US'});
+  for(const key of ['iban','stripeConnectedAccountId','razorpayLinkedAccountId','payoutCurrency','payoutsEnabled','kycStatus'])expect(writes[0]).not.toHaveProperty(key);
 });

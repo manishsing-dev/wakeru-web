@@ -1,4 +1,4 @@
-import apiClient, { fetchClient } from './client';
+import apiClient, { fetchClient, type RegionCode } from './client';
 import {
   AdminOverviewSchema,
   PlatformFlagsSchema,
@@ -471,7 +471,7 @@ export const localAdminApi = {
       '/admin/stats',
     ),
 
-  getPayoutAccounts: (params?: { kycStatus?: string; search?: string; page?: number; limit?: number; signal?: AbortSignal }) =>
+  getPayoutAccounts: (params?: { kycStatus?: string; search?: string; page?: number; limit?: number; signal?: AbortSignal;regionCode?:RegionCode }) =>
     apiClient.get<{
       success: boolean;
       data: AdminPayoutAccountRecord[];
@@ -484,18 +484,20 @@ export const localAdminApi = {
         ...(params?.search ? { search: params.search } : {}),
       },
       ...(params?.signal ? { signal: params.signal } : {}),
+      regionCode:params?.regionCode,
     }),
 
   reviewPayoutAccountKyc: (
     accountId: string,
     data: { status: 'VERIFIED' | 'REJECTED'; payoutsEnabled?: boolean; reason?: string },
+    regionCode?:RegionCode,
   ) =>
     apiClient.patch<{ success: boolean; data: AdminPayoutAccountRecord }>(
       `/admin/payouts/accounts/${accountId}/kyc`,
-      data,
+      data,{regionCode,skipRetry:true},
     ),
 
-  getPayoutBatches: (params?: { status?: string; vendorAccountId?: string; page?: number; limit?: number; signal?: AbortSignal }) =>
+  getPayoutBatches: (params?: { status?: string; vendorAccountId?: string; page?: number; limit?: number; signal?: AbortSignal;regionCode?:RegionCode }) =>
     apiClient.get<{
       success: boolean;
       data: AdminPayoutBatchRecord[];
@@ -508,6 +510,7 @@ export const localAdminApi = {
         ...(params?.vendorAccountId ? { vendorAccountId: params.vendorAccountId } : {}),
       },
       ...(params?.signal ? { signal: params.signal } : {}),
+      regionCode:params?.regionCode,
     }),
 
   updatePayoutBatchStatus: (
@@ -519,10 +522,10 @@ export const localAdminApi = {
       data,
     ),
 
-  generatePayoutBatchInvoice: (batchId: string) =>
+  generatePayoutBatchInvoice: (batchId: string,regionCode?:RegionCode) =>
     apiClient.post<{ success: boolean; data: VendorInvoice }>(
       `/admin/payouts/batches/${batchId}/invoice`,
-      {},
+      {},{regionCode,skipRetry:true},
     ),
 
   listSupportTickets: (params?: { status?: string; priority?: string; category?: string; search?: string; page?: number; limit?: number; signal?: AbortSignal }) =>

@@ -5,6 +5,7 @@ import { localDiscoverApi } from '@/api/discover';
 import { localMasterApi, localServicesApi } from '@/api/master';
 import { localVendorApi } from '@/api/vendor';
 import { localAdminApi } from '@/api/admin';
+import { isAdminUser } from '@/lib/roleHelpers';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useRegionStore } from '@/stores/region.store';
 import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
@@ -3132,31 +3133,37 @@ export function useAdminPayoutAccounts(
   });
 }
 
+export function useAdminPayoutFinanceScope(){
+  const {user,isAuthenticated}=useAuth();
+  const region=useRegionStore(state=>state.regionCode);
+  const active=getActiveQueryScope();
+  return isAuthenticated&&isAdminUser(user)&&user?._id===active.userId&&region===active.region?{userId:active.userId,region}:null;
+}
 export function useAdminPayoutAccountsPaged(
-  filters?: { kycStatus?: string; search?: string; page?: number; limit?: number },
-  enabled = true,
-) {
+  filters?: {kycStatus?:string;search?:string;page?:number;limit?:number},enabled=true,
+){
+  const scope=useAdminPayoutFinanceScope();
   return useQuery({
-    queryKey: queryKeys.local.adminPayoutAccounts({ ...filters, _paged: 1 } as typeof filters),
-    queryFn: ({ signal }) => localAdminApi.getPayoutAccounts({ ...filters, signal }),
-    placeholderData: keepPreviousData,
-    enabled,
+    queryKey:[...queryKeys.local.adminPayoutAccounts({...filters,_paged:1} as typeof filters),scope],
+    queryFn:async({signal})=>{
+      if(!scope||!sameClaimScope(scope,getActiveQueryScope()))throw Error('Admin finance access unavailable');
+      const res=await localAdminApi.getPayoutAccounts({...filters,signal,regionCode:scope.region});
+      if(!sameClaimScope(scope,getActiveQueryScope())||res.success!==true||!Array.isArray(res.data)||!res.data.every(row=>row.regionCode===scope.region))throw Error('Admin payout account scope unavailable');
+      return res;
+    },enabled:enabled&&Boolean(scope),staleTime:0,retry:false,refetchOnMount:'always',
   });
 }
 
-export function useReviewAdminPayoutKyc() {
-  const queryClient = useQueryClient();
+export function useReviewAdminPayoutKyc(){
+  const queryClient=useQueryClient(),scope=useAdminPayoutFinanceScope();
   return useMutation({
-    mutationFn: ({
-      accountId,
-      data,
-    }: {
-      accountId: string;
-      data: { status: 'VERIFIED' | 'REJECTED'; payoutsEnabled?: boolean; reason?: string };
-    }) => localAdminApi.reviewPayoutAccountKyc(accountId, data),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['local', 'admin', 'payout-accounts'] });
+    mutationFn:async({accountId,data}:{accountId:string;data:{status:'VERIFIED'|'REJECTED';payoutsEnabled?:boolean;reason?:string}})=>{
+      if(!scope||!sameClaimScope(scope,getActiveQueryScope())||data.payoutsEnabled===true)throw Error('Current admin review required');
+      const res=await localAdminApi.reviewPayoutAccountKyc(accountId,data,scope.region);
+      if(!sameClaimScope(scope,getActiveQueryScope()))throw Error('Admin account changed');
+      return res;
     },
+    onSuccess:()=>void queryClient.invalidateQueries({queryKey:['local','admin','payout-accounts']}),
   });
 }
 
@@ -3176,14 +3183,17 @@ export function useAdminPayoutBatches(
 }
 
 export function useAdminPayoutBatchesPaged(
-  filters?: { status?: string; vendorAccountId?: string; page?: number; limit?: number },
-  enabled = true,
-) {
+  filters?:{status?:string;vendorAccountId?:string;page?:number;limit?:number},enabled=true,
+){
+  const scope=useAdminPayoutFinanceScope();
   return useQuery({
-    queryKey: queryKeys.local.adminPayoutBatches({ ...filters, _paged: 1 } as typeof filters),
-    queryFn: ({ signal }) => localAdminApi.getPayoutBatches({ ...filters, signal }),
-    placeholderData: keepPreviousData,
-    enabled,
+    queryKey:[...queryKeys.local.adminPayoutBatches({...filters,_paged:1} as typeof filters),scope],
+    queryFn:async({signal})=>{
+      if(!scope||!sameClaimScope(scope,getActiveQueryScope()))throw Error('Admin finance access unavailable');
+      const res=await localAdminApi.getPayoutBatches({...filters,signal,regionCode:scope.region});
+      if(!sameClaimScope(scope,getActiveQueryScope())||res.success!==true||!Array.isArray(res.data)||!res.data.every(row=>row.regionCode===scope.region))throw Error('Admin payout batch scope unavailable');
+      return res;
+    },enabled:enabled&&Boolean(scope),staleTime:0,retry:false,refetchOnMount:'always',
   });
 }
 
@@ -3203,13 +3213,16 @@ export function useUpdateAdminPayoutBatchStatus() {
   });
 }
 
-export function useGenerateAdminPayoutInvoice() {
-  const queryClient = useQueryClient();
+export function useGenerateAdminPayoutInvoice(){
+  const queryClient=useQueryClient(),scope=useAdminPayoutFinanceScope();
   return useMutation({
-    mutationFn: (batchId: string) => localAdminApi.generatePayoutBatchInvoice(batchId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['local', 'admin', 'payout-batches'] });
+    mutationFn:async(batchId:string)=>{
+      if(!scope||!sameClaimScope(scope,getActiveQueryScope()))throw Error('Current admin review required');
+      const res=await localAdminApi.generatePayoutBatchInvoice(batchId,scope.region);
+      if(!sameClaimScope(scope,getActiveQueryScope()))throw Error('Admin account changed');
+      return res;
     },
+    onSuccess:()=>void queryClient.invalidateQueries({queryKey:['local','admin','payout-batches']}),
   });
 }
 
