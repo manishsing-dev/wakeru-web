@@ -1,13 +1,13 @@
 name: Vendor listing synthetic browser QA
 on:
   push:
-    branches: ['qa/vendor-admin-upgrade-20261227']
+    branches: ['QA', 'qa/vendor-admin-upgrade-20261227']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   listing-fixture:
-    if: github.ref == 'refs/heads/qa/vendor-admin-upgrade-20261227'
+    if: github.ref == 'refs/heads/QA' || github.ref == 'refs/heads/qa/vendor-admin-upgrade-20261227'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:

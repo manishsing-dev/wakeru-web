@@ -5,12 +5,16 @@ on:
     branches:
       - master
       - main
+      - development
+      - QA
       - 'qa/**'
   workflow_dispatch:
   pull_request:
     branches:
       - master
       - main
+      - development
+      - QA
 
 permissions:
   contents: read
