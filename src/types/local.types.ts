@@ -1044,8 +1044,9 @@ export interface VendorDashboardData {
   todayNewRequests: number;
   pendingRequestsTotal: number;
   upcomingBookings: number;
-  monthEarningsMinor: number;
-  currency: string;
+  monthEarningsMinor: number|null;
+  currency: string|null;
+  financialSummaryAccess?: 'restricted'|'legacy_recorded_reservation_prices_unverified';
   averageRating: number | null;
   totalReviews: number;
   unreadMessages: number;

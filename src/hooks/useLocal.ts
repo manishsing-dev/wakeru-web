@@ -943,12 +943,8 @@ export function useVendorDashboard(enabled = true) {
 }
 
 export function useVendorDashboardSummary(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.local.vendorDashboardSummary,
-    queryFn: async ({ signal }) => localVendorApi.getDashboardSummary(signal),
-    enabled,
-    staleTime: 20 * 1000,
-  });
+  return useVendorFinanceRead(queryKeys.local.vendorDashboardSummary,(scope,signal)=>
+    localVendorApi.getDashboardSummary({signal,regionCode:scope.region}),enabled);
 }
 
 export function useActivateBusinessMode() {
@@ -1314,6 +1310,7 @@ export function useVendorBookingRequestsPaged(options?: {
 export function useUpdateBookingRequestStatus(scope?:VendorFinanceScope) {
   const queryClient = useQueryClient();
   const current=()=>!scope||sameClaimScope(scope,getActiveQueryScope());
+  const currentReview=(reviewed?:VendorFinanceScope)=>!reviewed||Boolean(scope&&scope.userId===reviewed.userId&&scope.region===reviewed.region&&scope.vendorId===reviewed.vendorId&&sameClaimScope(reviewed,getActiveQueryScope()));
   const matchingScope=(query:{queryKey:readonly unknown[]})=>{
     if(!scope)return true;
     const tail=query.queryKey.at(-1) as Partial<VendorFinanceScope>|undefined;
@@ -1325,20 +1322,22 @@ export function useUpdateBookingRequestStatus(scope?:VendorFinanceScope) {
     mutationFn: ({
       requestId,
       status,
-      rejectionReason,
+      rejectionReason,idempotencyKey,reviewedScope,
     }: {
       requestId: string;
       status: VendorStatusActionInput;
       rejectionReason?: string;
+      idempotencyKey?: string;
+      reviewedScope?:VendorFinanceScope;
     }) => {
-      if(!current())throw Error('Current vendor booking account changed');
-      return localVendorApi.updateBookingRequestStatus(requestId,status,rejectionReason,scope?{regionCode:scope.region}:undefined);
+      if(!current()||!currentReview(reviewedScope)||idempotencyKey&&!scope)throw Error('Current vendor booking account changed');
+      return localVendorApi.updateBookingRequestStatus(requestId,status,rejectionReason,scope?{regionCode:scope.region,skipRetry:true,skipAuthRefresh:true,idempotencyKey}:undefined);
     },
-    onMutate: async ({ requestId, status, rejectionReason }) => {
-      if(status.toUpperCase()==='COMPLETED'||!current())return;
+    onMutate: async ({ requestId, status, rejectionReason,reviewedScope }) => {
+      if(status.toUpperCase()==='COMPLETED'||!current()||!currentReview(reviewedScope))return;
       await queryClient.cancelQueries(inboundFilter);
       await queryClient.cancelQueries(vendorFilter);
-      if(!current())return;
+      if(!current()||!currentReview(reviewedScope))return;
 
       const previousAllInbound=queryClient.getQueriesData(inboundFilter);
       const previousVendor=queryClient.getQueriesData(vendorFilter);
@@ -1396,7 +1395,7 @@ export function useUpdateBookingRequestStatus(scope?:VendorFinanceScope) {
       }
     },
     onSettled: (_data,_error,variables) => {
-      if(!current()||variables.status.toUpperCase()==='COMPLETED')return;
+      if(!current()||!currentReview(variables.reviewedScope)||variables.status.toUpperCase()==='COMPLETED')return;
       void queryClient.invalidateQueries(vendorFilter);
       void queryClient.invalidateQueries(inboundFilter);
       void queryClient.invalidateQueries({

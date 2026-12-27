@@ -606,7 +606,8 @@ test('WAK vendor dashboard withholds legacy INR zero and renders only current re
     if(state==='absent')return route.fulfill({json:{success:true,data:{vendorAccountId:'ven_qa',regionCode:'IN',accountStatus:'not_configured',currency:null,payoutCurrency:null,currencyExponent:null,walletBalanceMinor:null,pendingEscrowMinor:null,balanceEvidence:'unavailable'}}});
     return route.fulfill({json:{success:true,data:{vendorAccountId:state==='foreign'?'other-vendor':'ven_qa',regionCode:'IN',accountStatus:'recorded',currency:'JPY',payoutCurrency:'JPY',currencyExponent:0,walletBalanceMinor:'0',pendingEscrowMinor:'1500',balanceEvidence:'recorded_ledger_only',providerVerificationStatus:'review_required',financialOperationsStatus:'review_required'}}});
   });
-  await page.route('**/api/v1/vendor/dashboard/summary**',route=>route.fulfill({json:{success:true,data:{businessesCount:0,verifiedCount:0,pendingRequestsTotal:0,totalReviews:0}}}));
+  await page.route('**/api/v1/vendor/dashboard/summary**',route=>route.fulfill({json:{success:true,data:{todayNewRequests:0,pendingRequestsTotal:0,upcomingBookings:0,monthEarningsMinor:0,currency:'INR',financialSummaryAccess:'legacy_recorded_reservation_prices_unverified',averageRating:null,totalReviews:0,unreadMessages:0,businessesCount:0,verifiedCount:0,underReviewCount:0}}}));
+  await page.route('**/api/v1/vendor/booking-requests?**',route=>route.fulfill({json:{success:true,data:[],requests:[],pagination:{page:1,limit:5,total:0,totalPages:1},counts:{new:0,upcoming:0,past:0}}}));
   await page.route('**/api/v1/vendor/organization**',route=>route.fulfill({json:{success:true,data:{displayName:'Fixture Vendor'}}}));
   await page.route('**/api/v1/vendor/bookings**',route=>route.fulfill({json:{success:true,data:[],pagination:{page:1,limit:5,total:0,totalPages:0}}}));
   const kpi=page.getByRole('region',{name:'Vendor performance summary'});
@@ -705,4 +706,95 @@ test('WAK global booking completion reviews exact fresh reservation, keeps past 
   await expect(page.getByText('Could not load booking requests',{exact:true})).toBeVisible();
   await expect(page.getByText('Fixture Awaiting Guest',{exact:true})).toHaveCount(0);
   expect(writes).toEqual([]);
+});
+
+test('WAK dashboard scoped actual business counts, restricted preview withheld, and exact primary approval review',async({page,baseURL})=>{
+  test.skip(baseURL!=='http://localhost:3220','Isolated fixture only');
+  await page.clock.setFixedTime(new Date('2026-12-27T12:00:00Z'));
+  await authenticateAsVendor(page,baseURL!);
+  const raw={todayNewRequests:0,pendingRequestsTotal:0,upcomingBookings:0,monthEarningsMinor:0,currency:'INR',financialSummaryAccess:'legacy_recorded_reservation_prices_unverified',averageRating:null,totalReviews:0,unreadMessages:0,businessesCount:2,verifiedCount:1,underReviewCount:1};
+  let summaryMode:'primary'|'restricted'|'denied'='primary',sessionRegion='IN',detailMode:'foreign'|'valid'='foreign';
+  let fullReads=0,summaryReads=0,previewReads=0,detailReads=0,sessionReads=0;
+  const previewRegions:string[]=[];
+  const patches:Array<{key:string,region:string,body:Record<string,unknown>}>=[];
+  const booking={id:'dashboard-booking',businessId:'biz_qa',serviceId:'svc_qa',regionCode:'IN',bookingReference:'DASHBOARD-BOOKING',travelerName:'Dashboard Fixture Guest',businessName:'Fixture Venue',status:'pending',priceSnapshotMinor:1500,currency:'JPY',bookingDate:'2026-12-28',checkInDate:'2026-12-28',checkOutDate:'2026-12-29',startAt:'2026-12-28T10:00:00Z',endAt:'2026-12-29T10:00:00Z',expiresAt:'2026-12-28T00:00:00Z',createdAt:'2026-12-26T00:00:00Z',updatedAt:'2026-12-26T12:00:00Z',business:{id:'biz_qa',businessName:'Fixture Venue'}};
+  let currentStatus='pending',updatedAt=booking.updatedAt;
+  await page.route('**/api/v1/vendor/session**',route=>{sessionReads++;return route.fulfill({json:{success:true,data:{hasVendorAccount:true,vendor:{id:'ven_qa',regionCode:sessionRegion,businessName:'Fixture Venue',email:'fixture@wakeru.test',kycStatus:'VERIFIED'}}}});});
+  await page.route('**/api/v1/vendor/dashboard',route=>{fullReads++;return route.fulfill({status:503,json:{success:false,message:'Full dashboard must not be fetched for badge'}});});
+  await page.route('**/api/v1/vendor/dashboard/summary**',route=>{
+    summaryReads++;
+    if(summaryMode==='denied')return route.fulfill({status:403,json:{success:false,message:'Synthetic dashboard access denied'}});
+    const data=summaryMode==='restricted'?{...raw,financialSummaryAccess:'restricted',monthEarningsMinor:null,currency:null,businessesCount:1,verifiedCount:1,underReviewCount:0}:raw;
+    return route.fulfill({json:{success:true,data}});
+  });
+  await page.route('**/api/v1/vendor/wallet**',route=>route.fulfill({json:{success:true,data:{vendorAccountId:'ven_qa',regionCode:'IN',accountStatus:'not_configured',currency:null,payoutCurrency:null,currencyExponent:null,walletBalanceMinor:null,pendingEscrowMinor:null,balanceEvidence:'unavailable'}}}));
+  await page.route('**/api/v1/vendor/organization**',route=>route.fulfill({json:{success:true,data:{displayName:'Fixture Vendor'}}}));
+  await page.route('**/api/v1/vendor/booking-requests?**',route=>{
+    const req=route.request(),url=new URL(req.url()),limit=Number(url.searchParams.get('limit')||20),group=url.searchParams.get('statusGroup');
+    if(limit===5){previewReads++;previewRegions.push(req.headers()['x-region-code']);}
+    const rows=currentStatus==='pending'&&group==='new'?[{...booking,status:currentStatus,updatedAt}]:[];
+    return route.fulfill({json:{success:true,data:rows,requests:rows,pagination:{page:1,limit,total:rows.length,totalPages:1},counts:{new:currentStatus==='pending'?1:0,upcoming:0,past:0}}});
+  });
+  await page.route('**/api/v1/vendor/booking-requests/dashboard-booking',route=>{
+    const req=route.request();
+    if(req.method()==='PATCH'){
+      patches.push({key:req.headers()['idempotency-key'],region:req.headers()['x-region-code'],body:req.postDataJSON()});
+      currentStatus='accepted';updatedAt='2026-12-27T12:00:00Z';
+      return route.fulfill({json:{success:true,data:{id:booking.id,businessId:booking.businessId,serviceId:booking.serviceId,regionCode:'IN',status:currentStatus}}});
+    }
+    detailReads++;
+    return route.fulfill({json:{success:true,data:{...booking,status:currentStatus,updatedAt,business:{...booking.business,vendorId:detailMode==='foreign'?'other-vendor':'ven_qa',regionCode:'IN'}}}});
+  });
+  const kpi=page.getByRole('region',{name:'Vendor performance summary'});
+  const listings=()=>kpi.getByText('Listings',{exact:true}).locator('xpath=../..');
+  const requests=()=>kpi.getByText('New requests',{exact:true}).locator('xpath=../..');
+  await page.goto('/vendor');
+  await expect(listings().getByText('2',{exact:true})).toBeVisible();
+  await expect(listings().getByText('1 verified',{exact:true})).toBeVisible();
+  await expect(requests().getByText('Unavailable',{exact:true}).first()).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Recent booking requests'})).toBeVisible();
+  await expect(page.getByRole('table',{name:'Incoming booking requests'}).getByText('Dashboard Fixture Guest')).toBeVisible();
+  expect(previewReads).toBeGreaterThan(0);expect(previewRegions.every(region=>region==='IN')).toBe(true);
+  const beforeRestricted=previewReads;
+  summaryMode='restricted';
+  await page.reload();
+  await expect(listings().getByText('1',{exact:true})).toBeVisible();
+  await expect(page.getByText('Booking preview unavailable for this current role.')).toBeVisible();
+  await expect(page.getByText('Dashboard Fixture Guest',{exact:true})).toHaveCount(0);
+  expect(previewReads).toBe(beforeRestricted);
+  // Restore exact primary current scope; stale detail owner must not send
+  // approval from the scoped list preview.
+  summaryMode='primary';
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Recent booking requests'})).toBeVisible();
+  const row=page.getByRole('table',{name:'Incoming booking requests'}).getByRole('row').filter({hasText:'Dashboard Fixture Guest'});
+  await row.getByRole('button',{name:'Approve',exact:true}).click();
+  await expect(page).toHaveURL(/\/vendor\/bookings$/);
+  expect(patches).toHaveLength(0);
+  detailMode='valid';
+  await page.goto('/vendor');
+  await expect(page.getByRole('heading',{name:'Recent booking requests'})).toBeVisible();
+  await page.getByRole('table',{name:'Incoming booking requests'}).getByRole('row').filter({hasText:'Dashboard Fixture Guest'}).getByRole('button',{name:'Approve',exact:true}).click();
+  await expect(page.getByText('Booking request accepted.',{exact:true})).toBeVisible();
+  expect(patches).toHaveLength(1);
+  expect(patches[0].body).toEqual({action:'accept',status:'ACCEPTED'});
+  expect(patches[0].key).toMatch(/^[0-9a-f-]{36}$/i);expect(patches[0].region).toBe('IN');
+  expect(detailReads).toBeGreaterThanOrEqual(3);
+  await page.waitForLoadState('networkidle');
+  const beforeDenied=previewReads,summaryBeforeDenied=summaryReads;
+  summaryMode='denied';await page.reload();
+  await expect.poll(()=>summaryReads).toBeGreaterThan(summaryBeforeDenied);
+  await expect(listings().getByText('Unavailable',{exact:true}).first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByText('Dashboard Fixture Guest',{exact:true})).toHaveCount(0);
+  expect(previewReads).toBe(beforeDenied);
+  const beforeWrongScope=summaryReads,beforeSession=sessionReads;
+  summaryMode='primary';sessionRegion='US';await page.reload();
+  await expect.poll(()=>sessionReads).toBeGreaterThan(beforeSession);
+  await expect(listings().getByText('Unavailable',{exact:true}).first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(summaryReads).toBe(beforeWrongScope);
+  expect(previewReads).toBe(beforeDenied);
+  expect(fullReads).toBe(0);
+  expect(patches).toHaveLength(1);
 });

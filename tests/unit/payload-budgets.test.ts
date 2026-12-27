@@ -93,6 +93,7 @@ test('Summary LIST row projections stay strictly under 2 KB gzipped per row and 
         upcomingBookings: 6,
         monthEarningsMinor: 1850000,
         currency: 'INR',
+        financialSummaryAccess:'legacy_recorded_reservation_prices_unverified',
         averageRating: 4.8,
         totalReviews: 76,
         unreadMessages: 1,

@@ -72,16 +72,13 @@ export const localVendorApi = {
       '/vendor/dashboard',
     ),
 
-  getDashboardSummary: async (signal?: AbortSignal) => {
+  getDashboardSummary: async (options?:Pick<RequestOptions,'signal'|'regionCode'>) => {
     const res = await apiClient.get<{ success: boolean; data: Record<string, unknown> }>(
       '/vendor/dashboard/summary',
-      signal ? { signal } : undefined,
+      options,
     );
-    return validateContract(
-      VendorDashboardSummarySchema,
-      res.data ?? {},
-      'GET /vendor/dashboard/summary',
-    );
+    if(res.success!==true)throw new APIError(502,'VENDOR_DASHBOARD_UNAVAILABLE','Current vendor dashboard is unavailable.');
+    return validateContract(VendorDashboardSummarySchema,res.data,'GET /vendor/dashboard/summary',{strict:true});
   },
 
   getSession: (options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
@@ -511,7 +508,7 @@ export const localVendorApi = {
     requestId: string,
     status: VendorStatusActionInput,
     reason?: string,
-    options?:Pick<RequestOptions,'regionCode'>,
+    options?:Pick<RequestOptions,'regionCode'|'skipRetry'|'skipAuthRefresh'|'idempotencyKey'>,
   ) => {
     const payload = buildVendorStatusUpdatePayload(status, reason);
     if (payload.action === 'complete') {
