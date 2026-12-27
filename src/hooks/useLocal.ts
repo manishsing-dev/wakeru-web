@@ -12,6 +12,7 @@ import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
 import { safeVendorReservation,type SafeVendorReservation } from '@/lib/vendorReservationProof';
 import { currentVendorBookingDetail,currentVendorBookingListRow } from '@/lib/vendorBookingReview';
 import { vendorFinanceScope,ownedVendorRow,ownedVendorRows,ownedVendorPayoutSettings,type VendorFinanceScope } from '@/lib/vendorFinanceScope';
+import { verifiedVendorAnalytics } from '@/lib/verifiedVendorAnalytics';
 import { sameClaimScope } from '@/lib/settlementClaimNotifications';
 import { liveReservationVoucher } from '@/lib/reservationVoucherProof';
 import { ownedBookingStatus } from '@/lib/ownedBookingStatus';
@@ -1194,9 +1195,9 @@ export function useVendorAnalytics(businessId:string,timeframe:'7d'|'30d'|'90d'|
     if(signal.aborted||!sameClaimScope(verified,getActiveQueryScope()))throw Error('Analytics account changed');
     const res=await localVendorApi.getAnalytics(businessId,timeframe,{signal,regionCode:verified.region});
     if(res.success!==true)throw Error('Analytics report unavailable');
-    // The current endpoint can return indistinguishable zeros on failure, raw
-    // mixed currencies, and no exact period/completeness. Do not retain them.
-    return {availability:'report_unverified' as const};
+    if(signal.aborted||!sameClaimScope(verified,getActiveQueryScope()))throw Error('Analytics account changed');
+    const report=verifiedVendorAnalytics(res.data,verified,businessId,timeframe);
+    return report?{availability:'verified' as const,report}:{availability:'report_unverified' as const};
   },Boolean(businessId),scope);
 }
 
