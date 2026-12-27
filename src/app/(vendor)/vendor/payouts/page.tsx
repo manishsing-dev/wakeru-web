@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { vendorApi } from '@/api/vendor';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
@@ -9,8 +9,7 @@ import {
   useVendorInvoices,
   useVendorLedger,
   useVendorPayouts,
-  useVendorProfile,
-  useVendorSession,
+  useVendorFinanceSession,
   useVendorWallet,
 } from '@/hooks/useLocal';
 import {
@@ -18,10 +17,12 @@ import {
   firebaseReauthenticateWithPassword,
 } from '@/lib/firebaseAuth';
 import { formatCurrency, formatDate } from '@/lib/formatters';
+import { getActiveQueryScope } from '@/lib/queryScope';
+import type { VendorFinanceScope } from '@/lib/vendorFinanceScope';
 import { bookingQuoteExponent } from '@/lib/bookingCheckoutReview';
 import { getRegionMeta, useRegionStore } from '@/stores/region.store';
 import { showToast } from '@/stores/toast.store';
-import type { VendorGstStatement, VendorInvoice } from '@/types/local.types';
+import type { VendorGstStatement } from '@/types/local.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -245,8 +246,22 @@ function PayoutSettingsForm({
   );
 }
 
-export default function VendorPayoutsPage() {
-  const { user } = useAuth();
+export default function VendorPayoutsPage(){
+  const session=useVendorFinanceSession();
+  if(session.isLoading)return <Skeleton height={240}/>;
+  if(!session.scope||!session.data)return <RetryErrorState title="Vendor finance access unavailable" message="Verify the current vendor account and region before viewing financial records." isRetrying={session.isFetching} onRetry={()=>void session.refetch()}/>;
+  return <ScopedVendorPayoutsPage key={JSON.stringify(session.scope)} scope={session.scope} vendor={session.data.vendor}/>;
+}
+function ScopedVendorPayoutsPage({scope,vendor}:{scope:VendorFinanceScope;vendor:{id:string;email?:string;mongoUserId?:string|null}}) {
+  const {user,vendor:contextVendor}=useAuth();
+  const mounted=useRef(false),contextVendorId=useRef<unknown>(contextVendor?.id);
+  useLayoutEffect(()=>{contextVendorId.current=contextVendor?.id;},[contextVendor?.id]);
+  useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
+  const scopeCurrent=()=>{
+    const active=getActiveQueryScope();
+    return mounted.current&&active.userId===scope.userId&&active.region===scope.region&&
+      (typeof contextVendorId.current!=='string'||contextVendorId.current===scope.vendorId);
+  };
   const regionCode = useRegionStore((s) => s.regionCode);
   const regionMeta = getRegionMeta(regionCode);
 
@@ -258,37 +273,37 @@ export default function VendorPayoutsPage() {
     isError: payoutsError,
     isFetching: payoutsFetching,
     refetch,
-  } = useVendorPayouts();
+  } = useVendorPayouts(true,scope);
   const {
     data: walletData,
     isLoading: walletLoading,
     isError: walletError,
     isFetching: walletFetching,
     refetch: refetchWallet,
-  } = useVendorWallet();
+  } = useVendorWallet(scope);
   const {
     data: ledgerData,
     isLoading: ledgerLoading,
     isError: ledgerError,
     isFetching: ledgerFetching,
     refetch: refetchLedger,
-  } = useVendorLedger(ledgerPage, 20);
+  } = useVendorLedger(ledgerPage,20,scope);
   const {
     data: gstData,
+    isLoading: gstLoading,
     isError: gstError,
     isFetching: gstFetching,
     refetch: refetchGst,
-  } = useVendorGstStatements();
+  } = useVendorGstStatements(undefined,scope);
   const {
-    data: invoices = [],
+    data: invoices,
+    isLoading: invoicesLoading,
     isError: invoicesError,
     isFetching: invoicesFetching,
     refetch: refetchInvoices,
-  } = useVendorInvoices();
-  const [selectedInvoice, setSelectedInvoice] = useState<VendorInvoice | null>(null);
-
-  const { data: sessionData } = useVendorSession();
-  const { data: vendorProfile } = useVendorProfile();
+  } = useVendorInvoices(scope);
+  const [selectedInvoiceId,setSelectedInvoiceId]=useState<string|null>(null);
+  const selectedInvoice=!invoicesError&&!invoicesFetching?invoices?.find(inv=>inv.id===selectedInvoiceId)??null:null;
   const updatePayouts = useUpdateVendorPayouts();
 
   const [pendingPayload, setPendingPayload] = useState<PayoutAccountUpdatePayload | null>(null);
@@ -302,14 +317,8 @@ export default function VendorPayoutsPage() {
   const [stepUpError, setStepUpError] = useState<string | null>(null);
   const [verifyingStepUp, setVerifyingStepUp] = useState(false);
 
-  const vendorEmail =
-    (typeof vendorProfile?.email === 'string' && vendorProfile.email) ||
-    (typeof sessionData?.vendor?.email === 'string' && sessionData.vendor.email) ||
-    user?.email ||
-    '';
-  const hasLinkedTravelerAccount = Boolean(
-    vendorProfile?.mongoUserId || sessionData?.vendor?.mongoUserId || user?._id,
-  );
+  const vendorEmail=vendor.email||user?.email||'';
+  const hasLinkedTravelerAccount=Boolean(vendor.mongoUserId||user?._id);
 
   const existing = (payoutsData as { payoutAccount?: PayoutAccountShape } | undefined)
     ?.payoutAccount;
@@ -373,13 +382,16 @@ export default function VendorPayoutsPage() {
   );
 
   const submitPayoutUpdate = async (payload: PayoutAccountUpdatePayload) => {
+    if(!scopeCurrent())return;
     try {
       await updatePayouts.mutateAsync(payload);
+      if(!scopeCurrent())return;
       showToast.success('Saved', 'Payout account updated.');
       setPendingPayload(null);
       setStepUpOpen(false);
       void refetch();
     } catch (err: unknown) {
+      if(!scopeCurrent())return;
       const msg = err instanceof Error ? err.message : '';
       const code = (err as { code?: string; statusCode?: number })?.code || '';
       const status = (err as { statusCode?: number })?.statusCode;
@@ -399,7 +411,7 @@ export default function VendorPayoutsPage() {
 
   const handleConfirmStepUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pendingPayload) return;
+    if (!pendingPayload||!scopeCurrent()) return;
     setStepUpError(null);
     setVerifyingStepUp(true);
     try {
@@ -412,28 +424,33 @@ export default function VendorPayoutsPage() {
           vendorEmail,
           stepUpPassword,
         );
+        if(!scopeCurrent())return;
         await vendorApi.verifyPayoutStepUp({ idToken });
       } else if (stepUpMode === 'partner_password') {
         if (!stepUpPassword.trim()) {
           setStepUpError('Enter your standalone partner password.');
           return;
         }
+        if(!scopeCurrent())return;
         await vendorApi.verifyPayoutStepUp({ password: stepUpPassword });
       } else {
         if (!stepUpConfirmEmail.trim() || stepUpPhrase.trim().toUpperCase() !== 'CONFIRM') {
           setStepUpError('Enter your registered partner email and type CONFIRM.');
           return;
         }
+        if(!scopeCurrent())return;
         await vendorApi.verifyPayoutStepUp({
           confirmEmail: stepUpConfirmEmail.trim(),
           confirmPhrase: stepUpPhrase.trim().toUpperCase(),
         });
       }
+      if(!scopeCurrent())return;
       setStepUpPassword('');
       setStepUpPhrase('');
       setStepUpError(null);
       await submitPayoutUpdate(pendingPayload);
     } catch (err: unknown) {
+      if(!scopeCurrent())return;
       const msg =
         err instanceof Error
           ? err.message
@@ -441,28 +458,31 @@ export default function VendorPayoutsPage() {
       setStepUpError(msg);
       showToast.error('Step-Up Verification Failed', msg);
     } finally {
-      setVerifyingStepUp(false);
+      if(scopeCurrent())setVerifyingStepUp(false);
     }
   };
 
   const handleGoogleStepUp = async () => {
-    if (!pendingPayload) return;
+    if (!pendingPayload||!scopeCurrent()) return;
     setStepUpError(null);
     setVerifyingStepUp(true);
     try {
       const idToken = await firebaseReauthenticateWithGoogle();
+      if(!scopeCurrent())return;
       await vendorApi.verifyPayoutStepUp({ idToken });
+      if(!scopeCurrent())return;
       setStepUpPassword('');
       setStepUpPhrase('');
       setStepUpError(null);
       await submitPayoutUpdate(pendingPayload);
     } catch (err: unknown) {
+      if(!scopeCurrent())return;
       const msg =
         err instanceof Error ? err.message : 'Google re-verification failed. Please try again.';
       setStepUpError(msg);
       showToast.error('Step-Up Verification Failed', msg);
     } finally {
-      setVerifyingStepUp(false);
+      if(scopeCurrent())setVerifyingStepUp(false);
     }
   };
 
@@ -515,7 +535,7 @@ export default function VendorPayoutsPage() {
             ? 'Bank, UPI & Razorpay Destination'
             : `International Bank & Stripe Connect (${regionCode})`}
         </Typography>
-        <PayoutSettingsForm
+        {!payoutsError&&!payoutsFetching&&payoutsData?<PayoutSettingsForm
           key={`${regionCode}-${existing?.upiId || existing?.iban || existing?.bankAccountNumber || 'empty'}`}
           existing={existing}
           regionCode={regionCode}
@@ -523,7 +543,7 @@ export default function VendorPayoutsPage() {
           defaultCountry={regionMeta.defaultCountryCode}
           saving={updatePayouts.isPending || verifyingStepUp}
           onSave={(payload) => void submitPayoutUpdate(payload)}
-        />
+        />:<p role="status">Payout account settings unavailable.</p>}
       </Card>
 
       <Card variant="outlined" padding="md" className="space-y-3">
@@ -532,9 +552,10 @@ export default function VendorPayoutsPage() {
             GST &amp; SAC Tax Statement
           </Typography>
           <Badge variant="info" size="sm">
-            SAC {gstReport?.sacSummary?.[0]?.sacHsnCode || '998552'}
+            {gstReport?.sacSummary?.[0]?.sacHsnCode?`SAC ${gstReport.sacSummary[0].sacHsnCode}`:'SAC unavailable'}
           </Badge>
         </div>
+        <p>Legacy tax totals do not establish a single verified denomination. Individual recorded invoices retain their own currency.</p>
         {gstError ? (
           <RetryErrorState
             title="Could not load tax statement"
@@ -542,17 +563,17 @@ export default function VendorPayoutsPage() {
             isRetrying={gstFetching}
             onRetry={() => void refetchGst()}
           />
-        ) : (
+        ) : gstLoading||gstFetching||!gstReport ? <p role="status">Tax statement unavailable while checking.</p> : (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 tabular-nums">
             <div
               className="rounded-lg border p-3"
               style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
             >
               <Typography variant="caption" color="textSecondary">
-                Gross Booking Volume
+                Recorded booking volume
               </Typography>
               <Typography variant="h3" weight="bold" color="textPrimary" className="mt-1">
-                {recordedMoney(gstReport?.totals?.grossVolumeMinor,gstReport?.currency)}
+                {'Unavailable'}
               </Typography>
             </div>
             <div
@@ -560,10 +581,10 @@ export default function VendorPayoutsPage() {
               style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
             >
               <Typography variant="caption" color="textSecondary">
-                Total Tax Collected
+                Recorded tax total
               </Typography>
               <Typography variant="h3" weight="bold" color="textPrimary" className="mt-1">
-                {recordedMoney(gstReport?.totals?.taxTotalMinor,gstReport?.currency)}
+                {'Unavailable'}
               </Typography>
             </div>
             <div
@@ -571,12 +592,10 @@ export default function VendorPayoutsPage() {
               style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
             >
               <Typography variant="caption" color="textSecondary">
-                Tax Categories ({gstReport?.sacSummary?.length ?? 0})
+                Tax Categories ({Array.isArray(gstReport.sacSummary)?gstReport.sacSummary.length:'Unavailable'})
               </Typography>
               <Typography variant="caption" color="textPrimary" className="mt-1 block">
-                {(gstReport?.sacSummary || []).length > 0
-                  ? gstReport!.sacSummary.map((s) => `${s.sacHsnCode}: ${s.count} tx`).join(' · ')
-                  : 'No tax filings for active period yet'}
+                {Array.isArray(gstReport.sacSummary)?(gstReport.sacSummary.length>0?gstReport.sacSummary.map((s)=>`${s.sacHsnCode}: ${s.count} tx`).join(' · '):'No recorded tax categories'):'Tax categories unavailable'}
               </Typography>
             </div>
           </div>
@@ -586,10 +605,10 @@ export default function VendorPayoutsPage() {
       <Card variant="outlined" padding="md" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Typography variant="h3" weight="bold" color="textPrimary">
-            GST Settlement Invoices ({invoices.length})
+            GST Settlement Invoices ({invoices&&!invoicesError&&!invoicesFetching?invoices.length:'Unavailable'})
           </Typography>
           <Badge variant="neutral" size="sm">
-            SAC 998559
+            Recorded only
           </Badge>
         </div>
         {invoicesError ? (
@@ -599,7 +618,7 @@ export default function VendorPayoutsPage() {
             isRetrying={invoicesFetching}
             onRetry={() => void refetchInvoices()}
           />
-        ) : invoices.length === 0 ? (
+        ) : invoicesLoading||invoicesFetching||!invoices ? <p role="status">Checking current invoices.</p> : invoices.length === 0 ? (
           <Typography variant="caption" color="textSecondary">
             No recorded settlement invoices are available.
           </Typography>
@@ -630,7 +649,7 @@ export default function VendorPayoutsPage() {
                     )
                   </p>
                 </div>
-                <Button size="sm" variant="outline" onClick={() => setSelectedInvoice(inv)}>
+                <Button size="sm" variant="outline" onClick={() => setSelectedInvoiceId(inv.id)}>
                   View &amp; Print
                 </Button>
               </div>
@@ -846,7 +865,7 @@ export default function VendorPayoutsPage() {
 
       <Modal
         isOpen={Boolean(selectedInvoice)}
-        onClose={() => setSelectedInvoice(null)}
+        onClose={() => setSelectedInvoiceId(null)}
         title={selectedInvoice ? `Tax Invoice · ${selectedInvoice.invoiceNumber}` : 'Tax Invoice'}
         size="lg"
       >

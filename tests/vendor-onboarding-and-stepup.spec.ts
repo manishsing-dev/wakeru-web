@@ -111,6 +111,7 @@ test('Payout step-up for linked Wakeru account defaults to Wakeru Password, avoi
           role: 'vendor',
           vendor: {
             id: 'ven_linked_1',
+            regionCode: 'IN',
             mongoUserId: 'mongo_user_linked_1',
             email: 'owner@wakeru.test',
             phone: '+919876543210',
@@ -142,7 +143,7 @@ test('Payout step-up for linked Wakeru account defaults to Wakeru Password, avoi
       contentType: 'application/json',
       body: JSON.stringify({
         success: true,
-        data: { currency: 'INR', walletBalanceMinor: '0', pendingEscrowMinor: '0' },
+        data: { vendorAccountId:'ven_linked_1',currency: 'INR', walletBalanceMinor: '0', pendingEscrowMinor: '0' },
       }),
     }),
   );
@@ -162,7 +163,7 @@ test('Payout step-up for linked Wakeru account defaults to Wakeru Password, avoi
       contentType: 'application/json',
       body: JSON.stringify({
         success: true,
-        data: { currency: 'INR', totals: { grossVolumeMinor: '0', taxTotalMinor: '0' }, sacSummary: [] },
+        data: { vendorAccountId:'ven_linked_1',currency: 'INR', totals: { grossVolumeMinor: '0', taxTotalMinor: '0' }, sacSummary: [] },
       }),
     }),
   );
@@ -214,7 +215,7 @@ test('Payout step-up for linked Wakeru account defaults to Wakeru Password, avoi
         contentType: 'application/json',
         body: JSON.stringify({
           success: true,
-          data: { payoutAccount: {}, summary: { completedEarningsMinor: '0' } },
+          data: { payoutAccount: null, summary: { completedEarningsMinor: '0' } },
         }),
       });
     }
@@ -345,6 +346,7 @@ test('Vendor onboarding wizard guides partner from account activation through br
             isNew: true,
             vendor: {
               id: 'ven_onboard_1',
+              regionCode: 'IN',
               mongoUserId: 'mongo_user_linked_1',
               email: 'owner@wakeru.test',
               phone: '+919876543210',
@@ -366,6 +368,7 @@ test('Vendor onboarding wizard guides partner from account activation through br
           vendor: hasVendor
             ? {
                 id: 'ven_onboard_1',
+              regionCode: 'IN',
                 mongoUserId: 'mongo_user_linked_1',
                 email: 'owner@wakeru.test',
                 phone: '+919876543210',
@@ -385,6 +388,7 @@ test('Vendor onboarding wizard guides partner from account activation through br
         success: true,
         data: {
           id: 'ven_onboard_1',
+              regionCode: 'IN',
           mongoUserId: 'mongo_user_linked_1',
           email: 'owner@wakeru.test',
           phone: '+919876543210',
@@ -484,7 +488,7 @@ test('Vendor onboarding wizard guides partner from account activation through br
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ success: true, data: { payoutAccount: {} } }),
+      body: JSON.stringify({ success: true, data: { payoutAccount: null } }),
     }),
   );
 

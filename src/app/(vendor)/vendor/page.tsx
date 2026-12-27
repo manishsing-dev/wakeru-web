@@ -24,6 +24,7 @@ import {
   lifecycleToneToBadgeVariant,
   resolveUnifiedBusinessLifecycle,
 } from '@/features/vendor/statusModel';
+import { bookingQuoteExponent } from '@/lib/bookingCheckoutReview';
 import { formatDateRange, formatMinorCurrency } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 import type { BookingRequest, Business } from '@/types/local.types';
@@ -141,8 +142,12 @@ export default function VendorDashboardPage() {
   const attentionCount = Math.max(0, totalCount - verifiedCount);
   const newRequestCount = dashSummary?.pendingRequestsTotal ?? incomingBookings.length;
 
-  const walletMinor = Number(wallet?.walletBalanceMinor ?? 0);
-  const escrowMinor = Number(wallet?.pendingEscrowMinor ?? 0);
+  const recordedWalletValue=(value:string|null|undefined)=>{
+    if(typeof value!=='string'||!/^[-]?\d+$/.test(value)||!Number.isSafeInteger(Number(value))||bookingQuoteExponent(wallet?.currency)===null)return 'Unavailable';
+    return formatMinorCurrency(value,wallet!.currency);
+  };
+  const walletValue=recordedWalletValue(wallet?.walletBalanceMinor);
+  const escrowValue=recordedWalletValue(wallet?.pendingEscrowMinor);
 
   const prefetchBusiness = (businessId: string) => {
     void queryClient.prefetchQuery({
@@ -338,18 +343,18 @@ export default function VendorDashboardPage() {
       icon: <AppIcon name="calendar" size={15} />,
     },
     {
-      label: 'Available wallet',
-      value: formatMinorCurrency(walletMinor, wallet?.currency || 'INR'),
-      detail: 'Ready to withdraw',
-      statusLabel: 'Available',
-      statusTone: 'success',
+      label: 'Recorded wallet',
+      value: walletValue,
+      detail: 'Provider withdrawals require review',
+      statusLabel: walletValue==='Unavailable'?'Unavailable':'Recorded only',
+      statusTone: 'neutral',
       icon: <AppIcon name="wallet" size={15} />,
     },
     {
-      label: 'Pending escrow',
-      value: formatMinorCurrency(escrowMinor, wallet?.currency || 'INR'),
-      detail: `${dashSummary?.totalReviews ?? 0} reviews`,
-      statusLabel: escrowMinor > 0 ? 'In escrow' : 'Clear',
+      label: 'Recorded escrow',
+      value: escrowValue,
+      detail: 'Provider release not verified',
+      statusLabel: escrowValue==='Unavailable'?'Unavailable':'Recorded only',
       statusTone: 'neutral',
       icon: <AppIcon name="shield" size={15} />,
     },

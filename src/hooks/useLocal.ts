@@ -8,6 +8,7 @@ import { localAdminApi } from '@/api/admin';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useRegionStore } from '@/stores/region.store';
 import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { vendorFinanceScope,ownedVendorRow,ownedVendorRows,ownedVendorPayoutSettings,type VendorFinanceScope } from '@/lib/vendorFinanceScope';
 import { sameClaimScope } from '@/lib/settlementClaimNotifications';
 import { liveReservationVoucher } from '@/lib/reservationVoucherProof';
 import { ownedBookingStatus } from '@/lib/ownedBookingStatus';
@@ -2198,16 +2199,58 @@ export function useStartTravelerConversation() {
   });
 }
 
-export function useVendorPayouts(enabled = true) {
-  return useQuery({
-    queryKey: ['local', 'vendor', 'payouts'],
-    queryFn: async () => {
-      const res = await localVendorApi.getPayoutSettings();
-      return res?.data ?? null;
-    },
-    enabled,
-    staleTime: 30 * 1000,
+/** Only a fresh session for the currently active actor and region can authorize finance reads. */
+export function useVendorFinanceSession(enabled=true){
+  const {user,vendor,isAuthenticated}=useAuth();
+  const region=useRegionStore(state=>state.regionCode);
+  const active=getActiveQueryScope();
+  const contextVendorId=typeof vendor?.id==='string'?vendor.id:null;
+  const activeActor=Boolean(isAuthenticated&&user?._id&&user._id===active.userId&&region===active.region);
+  const query=useQuery({
+    queryKey:['local','vendor','finance-session',active,contextVendorId],
+    enabled:enabled&&activeActor,
+    queryFn:async({signal})=>{
+      if(!activeActor||!sameClaimScope(active,getActiveQueryScope()))throw Error('Vendor finance session unavailable');
+      const res=await localVendorApi.getSession({signal,regionCode:region});
+      if(!sameClaimScope(active,getActiveQueryScope())||res.success!==true)
+        throw Error('Vendor finance session unavailable');
+      const scope=vendorFinanceScope(res.data,active.userId,active.region,contextVendorId);
+      if(!scope||!res.data.vendor)throw Error('Vendor finance ownership or region unavailable');
+      // Store only the verified identifying metadata, never the returned auth token.
+      return {scope,vendor:{id:scope.vendorId,email:res.data.vendor.email,mongoUserId:res.data.vendor.mongoUserId}};
+    },staleTime:0,retry:false,refetchOnMount:'always',
   });
+  const data=enabled&&activeActor&&!query.isError&&!query.isFetching?query.data:undefined;
+  return {...query,data,scope:data?.scope??null,isLoading:enabled&&activeActor&&(query.isLoading||query.isFetching),isError:enabled&&(!activeActor||query.isError)};
+}
+
+function useVendorFinanceRead<T>(key:readonly unknown[],load:(scope:VendorFinanceScope,signal:AbortSignal)=>Promise<T>,enabled=true,suppliedScope?:VendorFinanceScope){
+  const session=useVendorFinanceSession(enabled&&!suppliedScope);
+  const active=getActiveQueryScope();
+  const scope=suppliedScope??session.scope;
+  const ready=enabled&&scope!==null&&sameClaimScope(scope,active);
+  const query=useQuery({
+    queryKey:[...key,scope??{...active,vendorId:'unverified'}],
+    enabled:ready,staleTime:0,retry:false,refetchOnMount:'always',
+    queryFn:async({signal})=>{
+      if(!scope||!sameClaimScope(scope,getActiveQueryScope()))throw Error('Vendor finance ownership unavailable');
+      const data=await load(scope,signal);
+      if(!sameClaimScope(scope,getActiveQueryScope()))throw Error('Vendor finance account changed');
+      return data;
+    },
+  });
+  // React Query may retain a former successful value after a denied refresh.
+  return {...query,data:ready&&!query.isError&&!query.isFetching?query.data:undefined,
+    isLoading:enabled&&(session.isLoading||query.isLoading||query.isFetching),
+    isError:enabled&&(session.isError||query.isError||(!scope&&!session.isLoading))};
+}
+
+export function useVendorPayouts(enabled = true,scope?:VendorFinanceScope) {
+  return useVendorFinanceRead(['local','vendor','payouts'],async (verified,signal)=>{
+    const res=await localVendorApi.getPayoutSettings({signal,regionCode:verified.region});
+    if(res.success!==true||!ownedVendorPayoutSettings(res.data,verified))throw Error('Vendor payout settings ownership unavailable');
+    return res.data;
+  },enabled,scope);
 }
 
 export function useUpdateVendorPayouts() {
@@ -2216,10 +2259,7 @@ export function useUpdateVendorPayouts() {
     mutationFn: (
       payload: Parameters<typeof localVendorApi.updatePayoutSettings>[0],
     ) => localVendorApi.updatePayoutSettings(payload),
-    onSuccess: (res) => {
-      if (res?.data) {
-        queryClient.setQueryData(['local', 'vendor', 'payouts'], res.data);
-      }
+    onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: ['local', 'vendor', 'payouts'],
       });
@@ -2449,31 +2489,20 @@ export function useVendorServiceTimeSlots(
   });
 }
 
-export function useVendorWallet() {
-  return useQuery({
-    queryKey: queryKeys.local.vendorWallet,
-    queryFn: async () => {
-      const res = await localVendorApi.getWallet();
-      return res?.data || null;
-    },
-    staleTime: 20 * 1000,
-  });
+export function useVendorWallet(scope?:VendorFinanceScope) {
+  return useVendorFinanceRead(queryKeys.local.vendorWallet,async (verified,signal)=>{
+    const res=await localVendorApi.getWallet({signal,regionCode:verified.region});
+    if(res.success!==true||!ownedVendorRow(res.data,verified,false))throw Error('Wallet ownership unavailable');
+    return res.data;
+  },true,scope);
 }
 
-export function useVendorLedger(page = 1, limit = 25) {
-  return useQuery({
-    queryKey: queryKeys.local.vendorLedger(page),
-    queryFn: async () => {
-      const res = await localVendorApi.getLedger(page, limit);
-      return (
-        res?.data || {
-          items: [],
-          pagination: { page, limit, total: 0, totalPages: 1 },
-        }
-      );
-    },
-    staleTime: 20 * 1000,
-  });
+export function useVendorLedger(page = 1, limit = 25,scope?:VendorFinanceScope) {
+  return useVendorFinanceRead([...queryKeys.local.vendorLedger(page),limit],async (verified,signal)=>{
+    const res=await localVendorApi.getLedger(page,limit,{signal,regionCode:verified.region});
+    if(res.success!==true||!ownedVendorRows(res.data?.items,verified))throw Error('Ledger ownership unavailable');
+    return res.data;
+  },true,scope);
 }
 
 export function useCreateVendorPayoutBatch() {
@@ -2495,22 +2524,12 @@ export function useCreateVendorPayoutBatch() {
   });
 }
 
-export function useVendorGstStatements(params?: {
-  from?: string;
-  to?: string;
-}) {
-  return useQuery({
-    queryKey: [
-      ...queryKeys.local.vendorGstStatements,
-      params?.from || '',
-      params?.to || '',
-    ],
-    queryFn: async () => {
-      const res = await localVendorApi.getGstStatements(params);
-      return res?.data || null;
-    },
-    staleTime: 60 * 1000,
-  });
+export function useVendorGstStatements(params?:{from?:string;to?:string},scope?:VendorFinanceScope) {
+  return useVendorFinanceRead([...queryKeys.local.vendorGstStatements,params?.from||'',params?.to||''],async (verified,signal)=>{
+    const res=await localVendorApi.getGstStatements(params,{signal,regionCode:verified.region});
+    if(res.success!==true||!ownedVendorRow(res.data,verified,false))throw Error('Tax statement ownership unavailable');
+    return res.data;
+  },true,scope);
 }
 
 export function useUpsertVendorTimeSlots() {
@@ -2987,14 +3006,12 @@ export function useRemoveBusinessMember() {
   });
 }
 
-export function useVendorInvoices() {
-  return useQuery({
-    queryKey: queryKeys.local.vendorInvoices,
-    queryFn: async () => {
-      const res = await localVendorApi.getInvoices();
-      return res.data ?? [];
-    },
-  });
+export function useVendorInvoices(scope?:VendorFinanceScope) {
+  return useVendorFinanceRead(queryKeys.local.vendorInvoices,async (verified,signal)=>{
+    const res=await localVendorApi.getInvoices({signal,regionCode:verified.region});
+    if(res.success!==true||!ownedVendorRows(res.data,verified))throw Error('Invoice ownership unavailable');
+    return res.data;
+  },true,scope);
 }
 
 export function useVendorSupportTickets(filters?: { status?: string; page?: number; limit?: number }) {

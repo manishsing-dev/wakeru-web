@@ -51,8 +51,10 @@ async function authenticateAsVendor(page: Page, baseURL: string) {
       body: JSON.stringify({
         success: true,
         data: {
+          hasVendorAccount: true,
           vendor: {
             id: 'ven_qa',
+            regionCode: 'IN',
             businessName: 'Coastal Retreats',
             email: 'vendor@wakeru.test',
             kycStatus: 'VERIFIED',
@@ -103,7 +105,7 @@ test('WEB-33 & WEB-38: vendor payouts renders currency-aware scales and explicit
             body: JSON.stringify({
               success: true,
               data: {
-                payoutAccount: { payoutCurrency: 'JPY', payoutSchedule: 'weekly' },
+                payoutAccount: { vendorAccountId:'ven_qa',regionCode:'IN',payoutCurrency: 'JPY', payoutSchedule: 'weekly' },
                 summary: { completedEarningsMinor: 1500 },
               },
             }),
@@ -119,7 +121,7 @@ test('WEB-33 & WEB-38: vendor payouts renders currency-aware scales and explicit
             contentType: 'application/json',
             body: JSON.stringify({
               success: true,
-              data: { currency: 'JPY', walletBalanceMinor: '1500', pendingEscrowMinor: '2500', balanceEvidence:'recorded_ledger_only', financialOperationsStatus:'review_required' },
+              data: { vendorAccountId:'ven_qa',currency: 'JPY', walletBalanceMinor: '1500', pendingEscrowMinor: '2500', balanceEvidence:'recorded_ledger_only', financialOperationsStatus:'review_required' },
             }),
           },
     ),
@@ -135,8 +137,8 @@ test('WEB-33 & WEB-38: vendor payouts renders currency-aware scales and explicit
               success: true,
               data: {
                 items: [
-                  { id: 'ldg_kwd', entryType: 'ESCROW_CREDIT', amountMinor: '1234', currency: 'KWD', createdAt: '2026-12-19T10:00:00Z' },
-                  { id: 'ldg_inr', entryType: 'ESCROW_CREDIT', amountMinor: '1234', currency: 'INR', createdAt: '2026-12-19T09:00:00Z' },
+                  { id: 'ldg_kwd', vendorAccountId:'ven_qa',regionCode:'IN',entryType: 'ESCROW_CREDIT', amountMinor: '1234', currency: 'KWD', createdAt: '2026-12-19T10:00:00Z' },
+                  { id: 'ldg_inr', vendorAccountId:'ven_qa',regionCode:'IN',entryType: 'ESCROW_CREDIT', amountMinor: '1234', currency: 'INR', createdAt: '2026-12-19T09:00:00Z' },
                 ],
                 pagination: { page: 1, limit: 20, total: 2, totalPages: 1 },
               },
@@ -153,7 +155,7 @@ test('WEB-33 & WEB-38: vendor payouts renders currency-aware scales and explicit
             contentType: 'application/json',
             body: JSON.stringify({
               success: true,
-              data: { currency: 'INR', totals: { grossVolumeMinor: '1234', taxTotalMinor: '222' }, sacSummary: [] },
+              data: { vendorAccountId:'ven_qa',currency: 'INR', totals: { grossVolumeMinor: '1234', taxTotalMinor: '222' }, sacSummary: [] },
             }),
           },
     ),
@@ -168,7 +170,7 @@ test('WEB-33 & WEB-38: vendor payouts renders currency-aware scales and explicit
             body: JSON.stringify({
               success: true,
               data: [
-                { id: 'inv_1', invoiceNumber: 'INV-KWD-1', currency: 'KWD', status: 'paid', issuedAt: '2026-12-19T10:00:00Z', grossAmountMinor: '1234', platformFeeMinor: '0', taxMinor: '0', netPayoutMinor: '1234', sacHsnCode: '998559' },
+                { id: 'inv_1', vendorAccountId:'ven_qa',regionCode:'IN',invoiceNumber: 'INV-KWD-1', currency: 'KWD', status: 'paid', issuedAt: '2026-12-19T10:00:00Z', grossAmountMinor: '1234', platformFeeMinor: '0', taxMinor: '0', netPayoutMinor: '1234', sacHsnCode: '998559' },
               ],
             }),
           },
@@ -487,4 +489,59 @@ test('WEB-42 & WEB-43: org load failure blocks editing; brand logo never posts t
   await expect.poll(() => orgLogoPosts).toBe(1);
   await expect.poll(() => orgPatches).toBe(1);
   expect(profilePicturePosts).toBe(0);
+});
+
+
+test('WAK scoped vendor finance reads withhold mismatched owner region and denied historical data',async({page,context,baseURL})=>{
+  test.skip(baseURL!=='http://localhost:3220','Isolated local fixtures only');
+  let actor='actor-one',vendor='vendor-one',region='IN',sessionRegion='IN',denySession=false,denyWallet=false,wrongWallet=false;
+  let financeReads=0,writeAttempts=0;
+  await context.addCookies([{name:'wakeru_access_token',value:'qa_vendor_scoped_fixture',url:baseURL!}]);
+  await context.addInitScript(()=>localStorage.setItem('wakeru_consent_preferences_v1',JSON.stringify({hasRecordedDecision:true,updatedAt:new Date().toISOString(),location:false,camera:false,contacts:false,marketing:false,analytics:false})));
+  await context.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url()),path=url.pathname;
+    if(url.origin!==baseURL)return route.abort();
+    if(!path.startsWith('/api/'))return route.continue();
+    const ok=(data:unknown)=>route.fulfill({json:{success:true,data}});
+    const denied=()=>route.fulfill({status:403,json:{success:false,message:'Synthetic ownership unavailable'}});
+    if(req.method()!=='GET'){if(path.includes('/vendor/payouts')||path.includes('/vendor/wallet')||path.includes('/vendor/ledger'))writeAttempts++;return denied();}
+    if(path.includes('/auth/me'))return ok({user:{id:actor,_id:actor,name:'Synthetic vendor',email:'fixture@example.test',role:'vendor',roles:['vendor'],activeMode:'vendor',preferences:{theme:'light',defaultCurrency:region==='IN'?'INR':'USD',language:'en',timezone:region==='IN'?'Asia/Kolkata':'America/New_York'}},vendor:{id:vendor,regionCode:region,email:'fixture@example.test'},hasVendorAccount:true,regionCode:region});
+    if(path.includes('/readiness'))return route.fulfill({json:{ready:true}});
+    if(path.includes('/vendor/session'))return denySession?denied():ok({hasVendorAccount:true,vendor:{id:vendor,regionCode:sessionRegion,email:'fixture@example.test',status:'ACTIVE'}});
+    if(['/vendor/wallet','/vendor/payouts','/vendor/ledger','/vendor/gst-statements','/vendor/invoices'].some(endpoint=>path.endsWith(endpoint)))expect(req.headers()['x-region-code']).toBe(region);
+    if(path.includes('/vendor/wallet')){financeReads++;if(denyWallet)return denied();return ok({vendorAccountId:wrongWallet?'foreign':vendor,currency:region==='IN'?'JPY':'USD',walletBalanceMinor:vendor==='vendor-one'?'765432':'0',pendingEscrowMinor:'0',balanceEvidence:'recorded_ledger_only'});}
+    if(path.includes('/vendor/payouts')){financeReads++;return ok({payoutAccount:null,summary:{currency:'INR',completedEarningsMinor:987654},recentSettlements:[]});}
+    if(path.includes('/vendor/ledger')){financeReads++;return ok({items:[],total:0,page:1,limit:20});}
+    if(path.includes('/vendor/gst-statements')){financeReads++;return ok({vendorAccountId:vendor,currency:'INR',totals:{grossVolumeMinor:'987654',taxTotalMinor:'1234'},sacSummary:[]});}
+    if(path.includes('/vendor/invoices')){financeReads++;return ok([{id:'inv-'+vendor,vendorAccountId:vendor,regionCode:region,invoiceNumber:'INV-'+vendor,currency:'JPY',status:'paid',issuedAt:'2026-12-19T10:00:00Z',netPayoutMinor:'1000'}]);}
+    if(path.includes('/vendor/businesses/summary'))return ok([]);
+    return ok({});
+  });
+  await page.goto('/vendor/payouts');
+  await expect(page.getByText('INV-vendor-one')).toBeVisible();
+  await expect(page.getByText(/7,65,432/)).toBeVisible();
+  expect(await page.locator('main').innerText()).not.toContain('9,876.54');
+  await expect(page.getByRole('button',{name:'Withdraw Balance'})).toBeDisabled();
+  denyWallet=true;
+  await page.reload();
+  await expect(page.getByText('Could not load current wallet or payout totals')).toBeVisible();
+  expect(await page.locator('main').innerText()).not.toMatch(/7,65,432|765,432/);
+  denyWallet=false;wrongWallet=true;
+  await page.getByRole('button',{name:/Try Again/i}).first().click();
+  await expect(page.getByText('Could not load current wallet or payout totals')).toBeVisible();
+  expect(await page.locator('main').innerText()).not.toMatch(/7,65,432|765,432/);
+  wrongWallet=false;denySession=true;const before=financeReads;
+  await page.reload();await expect(page.getByText('Vendor finance access unavailable')).toBeVisible();
+  expect(financeReads).toBe(before);
+  expect(await page.locator('main').innerText()).not.toContain('INV-vendor-one');
+  denySession=false;actor='actor-two';vendor='vendor-two';region='US';sessionRegion='IN';
+  await page.reload();await expect(page.getByText('Vendor finance access unavailable')).toBeVisible();
+  expect(financeReads).toBe(before);
+  sessionRegion='US';await page.getByRole('button',{name:/Try Again/i}).click();
+  await expect(page.getByText('INV-vendor-two')).toBeVisible();
+  expect(await page.locator('main').innerText()).not.toContain('INV-vendor-one');
+  expect(await page.locator('main').innerText()).not.toMatch(/7,65,432|765,432/);
+  await expect(page.getByText(/\$0\.00/).first()).toBeVisible();
+  await expect(page.getByRole('button',{name:'Withdraw Balance'})).toBeDisabled();
+  expect(writeAttempts).toBe(0);
 });

@@ -1,4 +1,4 @@
-import apiClient, { APIError, fetchClient } from './client';
+import apiClient, { APIError, fetchClient, type RequestOptions } from './client';
 import {
   buildVendorStatusUpdatePayload,
   VendorStatusActionInput,
@@ -84,7 +84,7 @@ export const localVendorApi = {
     );
   },
 
-  getSession: () =>
+  getSession: (options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{
       success: boolean;
       data: {
@@ -93,7 +93,7 @@ export const localVendorApi = {
         token?: string | null;
         vendorRegistrationEnabled?: boolean;
       };
-    }>('/vendor/session'),
+    }>('/vendor/session',options),
 
   register: (data: { email: string; password: string; phone?: string }) =>
     apiClient.post<{
@@ -690,9 +690,9 @@ export const localVendorApi = {
       `/vendor/inbox/conversations/${conversationId}/read`,
     ),
 
-  getPayoutSettings: () =>
+  getPayoutSettings: (options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{ success: boolean; data: VendorPayoutsResponse }>(
-      '/vendor/payouts',
+      '/vendor/payouts',options,
     ),
 
   verifyPayoutStepUp: (payload: {
@@ -769,12 +769,12 @@ export const localVendorApi = {
       { slots },
     ),
 
-  getWallet: () =>
+  getWallet: (options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{ success: boolean; data: VendorWalletSummary }>(
-      '/vendor/wallet',
+      '/vendor/wallet',options,
     ),
 
-  getLedger: async (page = 1, limit = 25) => {
+  getLedger: async (page = 1, limit = 25,options?:Pick<RequestOptions,'signal'|'regionCode'>) => {
     const res = await apiClient.get<{
       success: boolean;
       data: {
@@ -789,10 +789,13 @@ export const localVendorApi = {
           totalPages: number;
         };
       };
-    }>('/vendor/ledger', { params: { page, limit } });
+    }>('/vendor/ledger', { ...options,params: { page, limit } });
+    if(res.success!==true||!res.data||!Array.isArray(res.data.items))throw Error('Wallet ledger unavailable');
+    const proof=res.data.pagination??res.data;
+    if(!Number.isSafeInteger(proof.total)||!Number.isSafeInteger(proof.page)||!Number.isSafeInteger(proof.limit)||Number(proof.total)<res.data.items.length||Number(proof.page)!==page||Number(proof.limit)!==limit||res.data.items.length>limit)throw Error('Wallet ledger pagination unavailable');
     const validated = validateContract(
       VendorLedgerEnvelopeSchema,
-      res.data ?? { items: [] },
+      res.data,
       'GET /vendor/ledger',
     );
     const items = (validated.items ?? []) as unknown as VendorWalletLedgerEntry[];
@@ -819,14 +822,14 @@ export const localVendorApi = {
       amountMinor !== undefined ? { amountMinor: String(amountMinor) } : {},
     ),
 
-  getGstStatements: (params?: { from?: string; to?: string }) =>
+  getGstStatements: (params?: { from?: string; to?: string },options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{ success: boolean; data: VendorGstStatement }>(
       '/vendor/gst-statements',
-      params ? { params } : undefined,
+      {...options,params},
     ),
 
-  getInvoices: () =>
-    apiClient.get<{ success: boolean; data: VendorInvoice[] }>('/vendor/invoices'),
+  getInvoices: (options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
+    apiClient.get<{ success: boolean; data: VendorInvoice[] }>('/vendor/invoices',options),
 
   getInvoiceDetail: (invoiceId: string) =>
     apiClient.get<{ success: boolean; data: VendorInvoice }>(

@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {vendorFinanceScope,ownedVendorRow,ownedVendorRows,ownedVendorPayoutSettings} from '../../src/lib/vendorFinanceScope.ts';
+test('vendor finance scope requires exact fresh canonical vendor and current region',()=>{
+  const session={hasVendorAccount:true,vendor:{id:'vendor-a',regionCode:'IN'}};
+  const scope=vendorFinanceScope(session,'traveler-a','IN','vendor-a');
+  assert.deepEqual(scope,{userId:'traveler-a',region:'IN',vendorId:'vendor-a'});
+  assert.equal(vendorFinanceScope(session,'traveler-a','US','vendor-a'),null);
+  assert.equal(vendorFinanceScope({hasVendorAccount:true,vendor:{id:'vendor-a',regionCode:'XX'}},'traveler-a','XX','vendor-a'),null);
+  assert.equal(vendorFinanceScope(session,'traveler-b','IN','vendor-b'),null);
+  assert.equal(vendorFinanceScope(session,'anon','IN','vendor-a'),null);
+  assert.equal(vendorFinanceScope({hasVendorAccount:true,vendor:{id:'vendor-a'}},'traveler-a','IN'),null);
+  assert.equal(vendorFinanceScope({...session,hasVendorAccount:false},'traveler-a','IN'),null);
+  assert.equal(ownedVendorRow({vendorAccountId:'vendor-a'},scope!,false),true);
+  assert.equal(ownedVendorRow({vendorAccountId:'vendor-b'},scope!,false),false);
+  assert.equal(ownedVendorRows([{vendorAccountId:'vendor-a',regionCode:'IN'}],scope!),true);
+  assert.equal(ownedVendorRows([{vendorAccountId:'vendor-a',regionCode:'US'}],scope!),false);
+  assert.equal(ownedVendorRows([{vendorAccountId:'vendor-a'}],scope!),false);
+  assert.equal(ownedVendorRows([],scope!),true);
+  assert.equal(ownedVendorPayoutSettings({payoutAccount:null},scope!),true);
+  assert.equal(ownedVendorPayoutSettings({payoutAccount:{vendorAccountId:'vendor-b',regionCode:'IN'}},scope!),false);
+  assert.equal(ownedVendorPayoutSettings({},scope!),false);
+  assert.equal(ownedVendorPayoutSettings({vendorAccountId:'vendor-b',regionCode:'IN',payoutAccount:null},scope!),false);
+  assert.equal(ownedVendorPayoutSettings({vendorAccountId:'vendor-a',regionCode:'IN',payoutAccount:null},scope!),true);
+});
