@@ -155,6 +155,7 @@ export interface UpstreamCallResult<T = UpstreamApiEnvelope> {
   etag?: string;
   cacheControl?: string;
   setCookieHeaders: string[];
+  vendorReviewRequired?:boolean;
   accessToken?: string | null;
   refreshToken?: string | null;
 }
@@ -274,6 +275,8 @@ export async function callWakeruUpstream<T = UpstreamApiEnvelope>(
   let activeRefreshToken = options.refreshToken || null;
   let tokenUsed = vendorScoped ? activeVendorToken : activeAccessToken;
   let upstreamRes = await executeFetch(tokenUsed);
+  const vendorReadOnly=method==='GET'||method==='HEAD';
+  const vendorReviewRequired=vendorScoped&&!vendorReadOnly&&upstreamRes.status===401;
 
   const refreshableAuthPaths = new Set([
     '/auth/login',
@@ -287,8 +290,9 @@ export async function callWakeruUpstream<T = UpstreamApiEnvelope>(
     '/auth/2fa/verify-login',
   ]);
 
-  // Retry once on vendor 401 by re-exchanging accessToken (refreshing traveler token if needed)
-  if (upstreamRes.status === 401 && vendorScoped) {
+  // A vendor mutation was already submitted. Re-exchanging and replaying it would
+  // act without a fresh user review. Only read-only requests may auto-refresh.
+  if (upstreamRes.status === 401 && vendorScoped && vendorReadOnly) {
     if (activeAccessToken) {
       const exchanged = await exchangeVendorToken(activeAccessToken, regionCode);
       if (exchanged?.token) {
@@ -380,11 +384,16 @@ export async function callWakeruUpstream<T = UpstreamApiEnvelope>(
     }
   }
 
+  if(vendorReviewRequired){
+    data={success:false,error:{code:'VENDOR_SESSION_REVIEW_REQUIRED',message:'Refresh your Business Mode session and review the action before explicitly retrying. The request was not automatically replayed.'}};
+    rawBody=undefined;
+  }
   return {
     status: upstreamRes.status,
     data: data as T,
+    vendorReviewRequired,
     rawBody,
-    contentType: upstreamContentType || undefined,
+    contentType: vendorReviewRequired?'application/json':upstreamContentType||undefined,
     contentDisposition,
     etag,
     cacheControl,
@@ -475,6 +484,10 @@ export async function proxyToWakeru(
     }
     if (upstream.cacheControl) {
       resHeaders.set('Cache-Control', upstream.cacheControl);
+    }
+    if(upstream.vendorReviewRequired){
+      resHeaders.set('X-Wakeru-Vendor-Review-Required','true');
+      resHeaders.set('Cache-Control','no-store');
     }
     for (const cookieHdr of overrides?.initialSetCookies || []) {
       resHeaders.append('Set-Cookie', cookieHdr);

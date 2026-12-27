@@ -440,8 +440,10 @@ export async function fetchClient<T>(
         );
       }
 
+      const vendorReviewRequired=response.status===401&&response.headers.get('X-Wakeru-Vendor-Review-Required')==='true';
       if (
         response.status === 401 &&
+        !vendorReviewRequired &&
         !hasRetried401 &&
         !skipAuthRefresh &&
         shouldAttemptAuthRefresh(endpoint)
@@ -454,6 +456,7 @@ export async function fetchClient<T>(
         emitSessionExpired();
       } else if (
         response.status === 401 &&
+        !vendorReviewRequired &&
         hasRetried401 &&
         shouldAttemptAuthRefresh(endpoint)
       ) {

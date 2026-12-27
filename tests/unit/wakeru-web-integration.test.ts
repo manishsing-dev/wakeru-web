@@ -291,3 +291,41 @@ test('proxyToWakeru maps upstream TimeoutError to 504 UPSTREAM_TIMEOUT and GET /
   assert.ok(meRouteSrc.includes('Promise.race('), 'BFF /auth/me should not block travelers on slow /vendor/session');
   assert.ok(meRouteSrc.includes('timeoutMs:'), 'BFF /auth/me should enforce upstream timeouts');
 });
+
+test('vendor BFF mutation 401 requires explicit review, never replays; read-only vendor session refresh stays scoped',async()=>{
+  const originalFetch=globalThis.fetch;
+  const calls:Array<{url:string;method:string;authorization:string|null;region:string|null;key:string|null;body:unknown}>=[];
+  globalThis.fetch=(async(input,init)=>{
+    const url=String(input),headers=new Headers(init?.headers);
+    calls.push({url,method:String(init?.method),authorization:headers.get('Authorization'),region:headers.get('X-Region-Code'),key:headers.get('Idempotency-Key'),body:init?.body});
+    if(url.endsWith('/vendor/session'))return Response.json({success:true,data:{token:'fixture-new-vendor',vendor:{id:'fixture-owner'}}});
+    if(url.endsWith('/vendor/wallet')&&headers.get('Authorization')==='Bearer fixture-new-vendor')return Response.json({success:true,data:{vendorAccountId:'fixture-owner'}});
+    return Response.json({success:false,error:{code:'UNAUTHORIZED',message:'Synthetic expired vendor session'}},{status:401});
+  }) as typeof fetch;
+  try{
+    const key='f08d5b75-289a-4ba7-a5c8-35bef358acec';
+    const response=await proxyToWakeru(new Request('https://wakeru.test/api/v1/services/fixture-service',{method:'PATCH',headers:{cookie:'wakeru_access_token=fixture-traveler; wakeru_refresh_token=fixture-refresh; wakeru_vendor_token=fixture-old-vendor; wakeru_region_code=US','content-type':'application/json','idempotency-key':key},body:JSON.stringify({serviceName:'Synthetic change'})}));
+    assert.equal(response.status,401);
+    assert.equal(response.headers.get('X-Wakeru-Vendor-Review-Required'),'true');
+    assert.equal((await response.json()).error.code,'VENDOR_SESSION_REVIEW_REQUIRED');
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].method,'PATCH');
+    assert.equal(calls[0].authorization,'Bearer fixture-old-vendor');
+    assert.equal(calls[0].region,'US');
+    assert.equal(calls[0].key,key);
+    assert.equal(calls[0].body,JSON.stringify({serviceName:'Synthetic change'}));
+    assert.match(response.headers.get('set-cookie')||'',/wakeru_vendor_token=.*Max-Age=0/);
+    assert.doesNotMatch(response.headers.get('set-cookie')||'',/wakeru_access_token=/);
+    calls.length=0;
+    const direct=await callWakeruUpstream('/vendor/booking-requests/fixture',{method:'PATCH',body:{action:'accept'},accessToken:'fixture-traveler',refreshToken:'fixture-refresh',vendorToken:'fixture-old-vendor',regionCode:'US',idempotencyKey:key});
+    assert.equal(direct.status,401);
+    assert.equal(direct.vendorReviewRequired,true);
+    assert.equal(calls.length,1);
+    assert.equal(calls[0].key,key);
+    calls.length=0;
+    const read=await callWakeruUpstream('/vendor/wallet',{method:'GET',accessToken:'fixture-traveler',vendorToken:'fixture-old-vendor',regionCode:'US'});
+    assert.equal(read.status,200);
+    assert.equal(read.vendorReviewRequired,false);
+    assert.deepEqual(calls.map(call=>[call.method,call.authorization,call.region]),[['GET','Bearer fixture-old-vendor','US'],['POST','Bearer fixture-traveler','US'],['GET','Bearer fixture-new-vendor','US']]);
+  }finally{globalThis.fetch=originalFetch;}
+});
