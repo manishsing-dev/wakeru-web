@@ -3,7 +3,7 @@ import path from 'node:path';
 const baseURL = 'http://localhost:3220';
 export default defineConfig({
   testDir: './tests',
-  testMatch: /(?:login-wak38|startup-readiness|overview-report-wak14-wak24|planner-contacts-wak19-wak05|expense-save-wak23|booking-sync-wak|spend-reconciliation-wak|analytics-currency-wak|members-invite-wak|map-lifecycle-wak|expense-note-privacy-wak|community-copy-wak|vendor-precision-wak|finance-summary-fx-wak|budget-category-period-wak|planner-stop-fx-wak|settlement-reversal-wak13|settlement-export-status-wak|public-trip-analytics-wak14|vendor-a11y-wak)\.spec\.ts$/,
+  testMatch: /(?:login-wak38|startup-readiness|overview-report-wak14-wak24|planner-contacts-wak19-wak05|expense-save-wak23|booking-sync-wak|spend-reconciliation-wak|analytics-currency-wak|members-invite-wak|map-lifecycle-wak|expense-note-privacy-wak|community-copy-wak|vendor-precision-wak|finance-summary-fx-wak|budget-category-period-wak|planner-stop-fx-wak|settlement-reversal-wak13|settlement-export-status-wak|public-trip-analytics-wak14|vendor-a11y-wak|vendor-web33-web46)\.spec\.ts$/,
   timeout: 240_000, expect:{timeout:45_000}, workers:1, reporter:'list', outputDir:'./test-results/meeting-local',
   use:{
     ...devices['Desktop Chrome'], baseURL, serviceWorkers:'block', trace:'retain-on-failure',

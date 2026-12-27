@@ -272,6 +272,7 @@ export const localDiscoverApi = {
     apiClient.post<{ success: boolean; data?: BookingRequest }>(
       `/discover/booking-requests/${requestId}/cancel`,
       reason ? { reason } : {},
+      { skipRetry: true },
     ),
 
   getTravelerBookings: async (params?: {

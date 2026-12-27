@@ -737,6 +737,8 @@ export interface VendorWalletSummary {
   currency: string;
   walletBalanceMinor: string;
   pendingEscrowMinor: string;
+  balanceEvidence?: string;
+  financialOperationsStatus?: string;
   razorpayLinkedAccountId?: string | null;
   kycStatus?: string;
   isVerified: boolean;
@@ -746,6 +748,7 @@ export interface VendorWalletSummary {
     currency: string;
     status: string;
     processedAt?: string | null;
+    receiptStatus?: string;
     createdAt: string;
   }>;
 }

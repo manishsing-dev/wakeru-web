@@ -119,7 +119,7 @@ test('WEB-33 & WEB-38: vendor payouts renders currency-aware scales and explicit
             contentType: 'application/json',
             body: JSON.stringify({
               success: true,
-              data: { currency: 'JPY', walletBalanceMinor: '1500', pendingEscrowMinor: '2500' },
+              data: { currency: 'JPY', walletBalanceMinor: '1500', pendingEscrowMinor: '2500', balanceEvidence:'recorded_ledger_only', financialOperationsStatus:'review_required' },
             }),
           },
     ),
@@ -189,6 +189,10 @@ test('WEB-33 & WEB-38: vendor payouts renders currency-aware scales and explicit
     await retries.first().click();
   }
   await expect(page.getByText('INV-KWD-1')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button',{name:'Withdraw Balance'})).toBeDisabled();
+  await expect(page.getByText(/Recorded ledger balances and statuses are not verified provider receipts/)).toBeVisible();
+  await expect(page.getByText('Recorded completed earnings',{exact:true})).toBeVisible();
+  await expect(page.getByText('Recorded: paid',{exact:true})).toBeVisible();
   const text = await page.locator('main').innerText();
   expect(text).toContain('1,500');
   expect(text).toContain('1.234');

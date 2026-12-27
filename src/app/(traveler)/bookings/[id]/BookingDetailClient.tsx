@@ -16,6 +16,7 @@ import { useRegionStore } from '@/stores/region.store';
 import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
 import { formatBookingQuote, sameHostCheckout, hasKnownCheckoutHistory, verifiedHostCheckoutAck, verifiesOwnedHostReservation, hostCheckoutReceipt, type HostCheckoutReview } from '@/lib/bookingCheckoutReview';
 import { matchesOwnedBookingStatus,reviewHostWithPaymentStatus,verifiedHostReservationWithStatus } from '@/lib/ownedBookingStatus';
+import { cancellationEvidence,cancellationMessage,isCancelledBooking,isCurrentPendingBooking,type CancellationEvidence } from '@/lib/bookingCancellation';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -51,13 +52,16 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
 }
 function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScope}){
   const router = useRouter();
-  const mounted=useRef(false),checkoutLock=useRef(false);
+  const mounted=useRef(false),checkoutLock=useRef(false),cancelLock=useRef(false);
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const scopeCurrent=()=>{const active=getActiveQueryScope();return mounted.current&&active.userId===scope.userId&&active.region===scope.region;};
   const [checkoutOpen,setCheckoutOpen]=useState(false);
   const [checkoutReview,setCheckoutReview]=useState<HostCheckoutReview|null>(null);
   const [checkoutPreparing,setCheckoutPreparing]=useState(false);
   const [checkoutUnconfirmed,setCheckoutUnconfirmed]=useState(false);
+  const [cancelWorking,setCancelWorking]=useState(false);
+  const [cancelUncertain,setCancelUncertain]=useState(false);
+  const [refundEvidence,setRefundEvidence]=useState<CancellationEvidence|null>(null);
 
   const {
     data: booking,
@@ -120,7 +124,7 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
   const rawStatus=!checkingStatus&&!paymentStatusQuery.isError?paymentStatusQuery.data??null:null;
   const currentStatus=matchesOwnedBookingStatus(rawStatus,booking)?rawStatus:null;
   const currentReview=reviewHostWithPaymentStatus(booking,bookingId,scope.userId,currentStatus);
-  const canCancel = !isFetching&&(status === 'REQUESTED' || status === 'PENDING');
+  const canCancel = !isFetching&&!cancelUncertain&&(status === 'REQUESTED' || status === 'PENDING');
   const canCheckout=Boolean(currentReview&&!checkoutUnconfirmed);
   const reservationId=verifiedHostReservationWithStatus(booking,bookingId,scope.userId,currentStatus);
   const needsCheckoutReview=checkoutUnconfirmed&&!reservationId||!checkingStatus&&!reservationId&&(
@@ -141,24 +145,47 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
   const guestCount = booking.guestCount ?? 1;
 
   const handleCancel = () => {
-    if(!canCancel||!scopeCurrent())return;
+    if(!canCancel||cancelLock.current||!scopeCurrent())return;
     showConfirmDialog({
       title: 'Cancel Booking Request?',
-      message: 'This action withdraws your request from the vendor.',
+      message: 'This withdraws your request from the vendor. It does not confirm a refund.',
       confirmLabel: 'Cancel Request',
       destructive: true,
-      onConfirm: () => {
-        if(!scopeCurrent())return;
-        cancelMutation.mutate(booking.id, {
-          onSuccess: () => {
-            if(!scopeCurrent())return;
-            showToast.info('Cancelled', 'Booking request cancelled.');
-            void refetch();
-          },
-          onError: (err: unknown) => {
-            if(scopeCurrent())showToast.fromError(err, 'Could not cancel booking request');
-          },
-        });
+      onConfirm: async () => {
+        if(!scopeCurrent()||cancelLock.current)return;
+        cancelLock.current=true;setCancelWorking(true);
+        let submitted=false;
+        try {
+          const fresh=await refetch();
+          if(!scopeCurrent())return;
+          if(fresh.isError||!isCurrentPendingBooking(fresh.data,bookingId)){
+            showToast.warning('Review current booking','The current booking could not be verified as pending. No cancellation was submitted.');
+            return;
+          }
+          submitted=true;
+          const response=await cancelMutation.mutateAsync(bookingId);
+          if(!scopeCurrent())return;
+          const evidence=cancellationEvidence(response,bookingId);
+          const [readback]=await refreshBookingStatus();
+          if(!scopeCurrent())return;
+          if(!evidence||readback.isError||!isCancelledBooking(readback.data,bookingId)){
+            setCancelUncertain(true);
+            showToast.warning('Cancellation needs review','Cancellation could not be verified. Refresh the current booking; do not submit another request until reviewed.');
+            return;
+          }
+          setRefundEvidence(evidence);
+          showToast.info('Booking request cancelled',cancellationMessage(evidence));
+        }catch{
+          if(!scopeCurrent())return;
+          if(submitted){
+            setCancelUncertain(true);
+            void refreshBookingStatus();
+            showToast.warning('Cancellation needs review','The cancellation result is unavailable. Refresh to review the current booking before any further action.');
+          }else showToast.warning('Review current booking','Could not verify the current booking. No cancellation was submitted.');
+        }finally{
+          cancelLock.current=false;
+          if(scopeCurrent())setCancelWorking(false);
+        }
       },
     });
   };
@@ -226,6 +253,8 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
+      {cancelUncertain ? <Card variant="outlined" padding="md"><p role="status">Cancellation needs review. Refresh the current booking before any further action; no refund is confirmed.</p><Button variant="outline" size="sm" onClick={()=>void refreshBookingStatus()}>Refresh booking</Button></Card> : null}
+      {status==='CANCELLED'||status==='CANCELED'?<Card variant="outlined" padding="md"><p role="status">{cancellationMessage(refundEvidence??'unknown')}</p></Card>:null}
       {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button
@@ -242,7 +271,7 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
             <Button
               variant="danger"
               size="sm"
-              isLoading={cancelMutation.isPending}
+              isLoading={cancelWorking||cancelMutation.isPending}
               onClick={handleCancel}
             >
               Cancel Request

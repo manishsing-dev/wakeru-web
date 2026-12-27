@@ -156,8 +156,9 @@ async function checkoutFixture(context:import('@playwright/test').BrowserContext
     ['denied',booking('denied')],
     ['status-only',booking('status-only')],
     ['legacy-host',booking('legacy-host',{status:'ACCEPTED'})],
+    ...['cancel-online','cancel-stale','cancel-denied','cancel-bad'].map(id=>[id,booking(id,{status:'PENDING',paymentMode:'ONLINE_ESCROW'})] as const),
   ]);
-  const state={rows,writes:[] as {id:string;body:Record<string,unknown>;key:string}[],unexpectedWrites:[] as string[],external:[] as string[],deny:new Set<string>(),denyStatus:new Set<string>(),statusOverrides:new Map<string,Record<string,unknown>>(),statusReads:0,reservationReads:0};
+  const state={rows,writes:[] as {id:string;body:Record<string,unknown>;key:string}[],unexpectedWrites:[] as string[],external:[] as string[],deny:new Set<string>(),denyStatus:new Set<string>(),statusOverrides:new Map<string,Record<string,unknown>>(),statusReads:0,reservationReads:0,cancellations:[] as string[]};
   let reservation:Record<string,unknown>|null=null;
   const legacy={id:'fixture-reservation-legacy',bookingRequestId:'legacy-host',travelerUserId:owner.id,regionCode:'IN',businessId:'fixture-business',serviceId:'fixture-service',paymentMode:'PAY_AT_HOST',status:'confirmed',priceSnapshotMinor:500,currency:'JPY',bookingReference:'QA-legacy',businessName:'Fixture legacy host'};
   rows.set('legacy-host',{...rows.get('legacy-host')!,reservation:legacy});
@@ -182,6 +183,16 @@ async function checkoutFixture(context:import('@playwright/test').BrowserContext
     const ok=(data:unknown)=>route.fulfill({json:{success:true,data}});
     if(path.includes('/auth/me'))return ok({user:owner,vendor:null,hasVendorAccount:false,regionCode:'IN'});
     if(path.includes('/readiness'))return route.fulfill({json:{status:'ready'}});
+    if(path==='/api/v1/discover/traveler/bookings'&&method==='GET')return ok(Array.from(rows.values()));
+    const cancel=path.match(/^\/api\/v1\/discover\/booking-requests\/([\w-]+)\/cancel$/);
+    if(cancel&&method==='POST'){
+      const id=cancel[1];state.cancellations.push(id);
+      if(id==='cancel-bad')return ok({id:'wrong-booking',status:'cancelled',refundStatus:'processed',refundAmountMinor:500});
+      const current=rows.get(id)!;
+      if(!current||current.status!=='PENDING')return route.fulfill({status:409,json:{success:false,message:'Synthetic stale cancellation'}});
+      rows.set(id,{...current,status:'CANCELLED'});
+      return ok({...current,status:'cancelled',refundStatus:'review_required',refundAmountMinor:null,refundRecord:null});
+    }
     const statusMatch=path.match(/^\/api\/v1\/discover\/traveler\/bookings\/([\w-]+)\/payment-status$/);
     if(statusMatch&&method==='GET'){state.statusReads++;return state.deny.has(statusMatch[1])||state.denyStatus.has(statusMatch[1])?route.fulfill({status:403,json:{success:false,message:'Synthetic status denied'}}):ok(statusFor(statusMatch[1]));}
     const match=path.match(/^\/api\/v1\/discover\/traveler\/bookings\/([\w-]+)$/);
@@ -367,4 +378,46 @@ test('WAK owned payment status blocks hidden pending order and mismatched/unavai
   await page.getByRole('button',{name:'Open Voucher Pass'}).click();
   await expect(page).toHaveURL(/\/reservations\/fixture-reservation-legacy$/);
   expect(state.writes).toEqual([]);expect(state.unexpectedWrites).toEqual([]);expect(context.pages()).toHaveLength(1);
+});
+
+
+test('WAK financial freeze cancellation requires fresh owned pending detail and truthful refund review',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Synthetic loopback only');
+  const state=await checkoutFixture(context);
+  const start=async(id:string)=>{
+    await page.goto('/bookings/'+id);
+    await page.getByRole('button',{name:'Cancel Request',exact:true}).click();
+    const dialog=page.getByRole('dialog');
+    await expect(dialog.getByText('This withdraws your request from the vendor. It does not confirm a refund.')).toBeVisible();
+    return dialog.getByRole('button',{name:'Cancel Request',exact:true});
+  };
+  let confirm=await start('cancel-stale');
+  state.rows.set('cancel-stale',{...state.rows.get('cancel-stale')!,status:'ACCEPTED'});
+  await confirm.click();
+  await expect(page.getByText('Review current booking',{exact:true})).toBeVisible();
+  expect(state.cancellations).toEqual([]);
+  confirm=await start('cancel-denied');state.deny.add('cancel-denied');await confirm.click();
+  await expect(page.getByText('Unable to Load Booking',{exact:true})).toBeVisible();
+  expect(state.cancellations).toEqual([]);
+  confirm=await start('cancel-bad');await confirm.click();
+  await expect(page.getByText(/Cancellation needs review. Refresh the current booking before any further action/)).toBeVisible();
+  await expect(page.getByRole('button',{name:'Cancel Request',exact:true})).toHaveCount(0);
+  expect(state.cancellations).toEqual(['cancel-bad']);
+  await page.goto('/bookings');
+  const card=page.locator('main').getByText('Fixture cancel-online',{exact:true}).first();
+  await expect(card).toBeVisible();
+  // List routes to owned detail instead of writing based on a cached row.
+  const item=card.locator('xpath=ancestor::*[.//button[contains(., "Review cancellation")]][1]');
+  await item.getByRole('button',{name:'Review cancellation'}).click();
+  await expect(page).toHaveURL(/\/bookings\/cancel-online$/);
+  expect(state.cancellations).toEqual(['cancel-bad']);
+  await page.getByRole('button',{name:'Cancel Request',exact:true}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Cancel Request',exact:true}).click();
+  await expect(page.getByText('Refund requires review; no refund amount or receipt has been verified.').first()).toBeVisible();
+  await expect(page.getByRole('button',{name:'Cancel Request',exact:true})).toHaveCount(0);
+  expect(state.cancellations).toEqual(['cancel-bad','cancel-online']);
+  await page.reload();
+  await expect(page.getByText('Refund status is unavailable; cancellation does not confirm a refund.')).toBeVisible();
+  expect(state.cancellations).toEqual(['cancel-bad','cancel-online']);
+  expect(state.writes).toEqual([]);expect(state.unexpectedWrites).toEqual([]);expect(state.external).toEqual([]);
 });
