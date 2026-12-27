@@ -209,7 +209,7 @@ export function getVendorBookingDisplayStatus(
     (status === 'accepted' || status === 'confirmed') &&
     hasBookingEnded(booking, now)
   ) {
-    return 'completed';
+    return status + '_awaiting_completion';
   }
   return status;
 }
@@ -235,7 +235,7 @@ export function classifyVendorInboxBookings(
       return !bookingEnded;
     }
     if (group === 'completed') {
-      return status === 'completed' || bookingEnded && (status === 'accepted' || status === 'confirmed');
+      return status === 'completed';
     }
     if (group === 'cancelled') {
       return (

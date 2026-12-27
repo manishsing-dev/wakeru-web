@@ -3,15 +3,12 @@
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  useCancelBookingRequest,
   useTravelerBookings,
   useTravelerConversations,
 } from '@/hooks/useLocal';
 import { formatCurrency, formatDateRange, formatDateTime } from '@/lib/formatters';
 import { HeroHorizonBackdrop } from '@/components/dashboard/DashboardArtwork';
 import { BackgroundPattern } from '@/components/background-patterns';
-import { showConfirmDialog } from '@/stores/dialog.store';
-import { showToast } from '@/stores/toast.store';
 import type { BookingRequest } from '@/types/local.types';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge, type BadgeVariant } from '@/design-system/components/Badge';
@@ -190,12 +187,12 @@ function getFilteredServiceAttributes(
   category: NormalizedCategory,
 ): Array<[string, unknown]> {
   const excluded = new Set(['amenities', 'inclusions', 'imageurl', 'videourl']);
-  const allowlist = category === 'OTHER' ? null : CATEGORY_ATTRIBUTE_WHITELIST[category];
+  const allowlist = category === 'OTHER' ? new Set(Object.values(CATEGORY_ATTRIBUTE_WHITELIST).flatMap(keys=>[...keys]).filter(key=>key!=='meetingpoint')) : CATEGORY_ATTRIBUTE_WHITELIST[category];
 
   return Object.entries(booking.service?.attributes || {}).filter(([key, value]) => {
     const lower = key.toLowerCase();
     if (excluded.has(lower)) return false;
-    if (allowlist && !allowlist.has(lower)) return false;
+    if (!allowlist.has(lower)) return false;
     return formatAttributeValue(value) !== null;
   });
 }
@@ -289,7 +286,7 @@ function getBookingPeriod(booking: BookingRequest): string {
 
 function formatPaymentMode(mode?: string): string {
   if (mode === 'PAY_AT_HOST') return 'Pay at venue';
-  if (mode === 'ONLINE_ESCROW') return 'Protected online payment';
+  if (mode === 'ONLINE_ESCROW') return 'Online payment (capture not verified)';
   return 'Payment method not selected';
 }
 
@@ -358,11 +355,9 @@ export default function BookingsPage() {
   const [viewMode, setViewMode] = useState<BookingsViewMode>('cards');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBooking, setSelectedBooking] = useState<BookingRequest | null>(null);
-  const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   const { data: bookings = [], isLoading, isError, refetch } = useTravelerBookings();
   const { data: conversations = [] } = useTravelerConversations();
-  const cancelMutation = useCancelBookingRequest();
 
   const filteredBookings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -414,29 +409,9 @@ export default function BookingsPage() {
   const hasActiveFilter = activeTab !== 'ALL' || searchQuery.trim().length > 0;
 
   const handleCancel = (requestId: string) => {
-    showConfirmDialog({
-      title: 'Cancel Booking Request?',
-      message: 'This withdraws your reservation request from the host.',
-      confirmLabel: 'Cancel Booking',
-      destructive: true,
-      onConfirm: () => {
-        setCancellingId(requestId);
-        cancelMutation.mutate(requestId, {
-          onSuccess: () => {
-            setCancellingId(null);
-            showToast.info('Cancelled', 'Booking request cancelled.');
-            setSelectedBooking((current) => (current?.id === requestId ? null : current));
-          },
-          onError: (error) => {
-            setCancellingId(null);
-            showToast.error(
-              'Could not cancel booking',
-              error instanceof Error ? error.message : 'Please try again.',
-            );
-          },
-        });
-      },
-    });
+    // List rows may be cached; cancellation always needs a fresh owned detail review.
+    setSelectedBooking(null);
+    router.push(`/bookings/${encodeURIComponent(requestId)}`);
   };
 
   const openFullBooking = (booking: BookingRequest) => {
@@ -781,10 +756,9 @@ export default function BookingsPage() {
                               <Button
                                 variant="danger"
                                 size="sm"
-                                isLoading={cancellingId === booking.id && cancelMutation.isPending}
                                 onClick={() => handleCancel(booking.id)}
                               >
-                                Cancel
+                                Review cancellation
                               </Button>
                             ) : null}
                             <Button
@@ -945,10 +919,9 @@ export default function BookingsPage() {
                           <Button
                             variant="danger"
                             size="sm"
-                            isLoading={cancellingId === booking.id && cancelMutation.isPending}
                             onClick={() => handleCancel(booking.id)}
                           >
-                            Cancel
+                            Review cancellation
                           </Button>
                         ) : null}
                         <Button
@@ -1067,11 +1040,8 @@ export default function BookingsPage() {
                   variant="danger"
                   size="sm"
                   onClick={() => handleCancel(selectedBooking.id)}
-                  isLoading={
-                    cancellingId === selectedBooking.id && cancelMutation.isPending
-                  }
                 >
-                  Cancel request
+                  Review cancellation
                 </Button>
               ) : null}
               <Button

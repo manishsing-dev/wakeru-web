@@ -137,6 +137,7 @@ export interface UpstreamCallOptions {
   idempotencyKey?: string;
   queryString?: string;
   timeoutMs?: number;
+  reviewedPlannerWrite?: boolean;
 }
 
 export interface ProxyToWakeruOverrides {
@@ -155,6 +156,7 @@ export interface UpstreamCallResult<T = UpstreamApiEnvelope> {
   etag?: string;
   cacheControl?: string;
   setCookieHeaders: string[];
+  vendorReviewRequired?:boolean;
   accessToken?: string | null;
   refreshToken?: string | null;
 }
@@ -274,6 +276,15 @@ export async function callWakeruUpstream<T = UpstreamApiEnvelope>(
   let activeRefreshToken = options.refreshToken || null;
   let tokenUsed = vendorScoped ? activeVendorToken : activeAccessToken;
   let upstreamRes = await executeFetch(tokenUsed);
+  const vendorReadOnly=method==='GET'||method==='HEAD';
+  const vendorReviewRequired=vendorScoped&&!vendorReadOnly&&upstreamRes.status===401;
+  // Only opt-in reviewed booking-link writes suppress the traveller 401
+  // replay. The header cannot change unrelated routes or grant any authority.
+  const reviewedPlannerWrite=options.reviewedPlannerWrite===true&&(
+    method==='POST'&&/^\/trips\/[^/]+\/plan\/itinerary$/.test(cleanPath)||
+    method==='PATCH'&&/^\/trips\/[^/]+\/plan\/itinerary\/[^/]+$/.test(cleanPath)
+  );
+  const plannerReviewRequired=reviewedPlannerWrite&&upstreamRes.status===401;
 
   const refreshableAuthPaths = new Set([
     '/auth/login',
@@ -287,8 +298,9 @@ export async function callWakeruUpstream<T = UpstreamApiEnvelope>(
     '/auth/2fa/verify-login',
   ]);
 
-  // Retry once on vendor 401 by re-exchanging accessToken (refreshing traveler token if needed)
-  if (upstreamRes.status === 401 && vendorScoped) {
+  // A vendor mutation was already submitted. Re-exchanging and replaying it would
+  // act without a fresh user review. Only read-only requests may auto-refresh.
+  if (upstreamRes.status === 401 && vendorScoped && vendorReadOnly) {
     if (activeAccessToken) {
       const exchanged = await exchangeVendorToken(activeAccessToken, regionCode);
       if (exchanged?.token) {
@@ -323,6 +335,7 @@ export async function callWakeruUpstream<T = UpstreamApiEnvelope>(
   if (
     upstreamRes.status === 401 &&
     !vendorScoped &&
+    !plannerReviewRequired &&
     activeRefreshToken &&
     !refreshableAuthPaths.has(cleanPath)
   ) {
@@ -380,11 +393,20 @@ export async function callWakeruUpstream<T = UpstreamApiEnvelope>(
     }
   }
 
+  if(plannerReviewRequired){
+    data={success:false,error:{code:'PLANNER_SESSION_REVIEW_REQUIRED',message:'Refresh your current session and itinerary, then review the booking before explicitly retrying. The link request was not automatically replayed.'}};
+    rawBody=undefined;
+  }
+  if(vendorReviewRequired){
+    data={success:false,error:{code:'VENDOR_SESSION_REVIEW_REQUIRED',message:'Refresh your Business Mode session and review the action before explicitly retrying. The request was not automatically replayed.'}};
+    rawBody=undefined;
+  }
   return {
     status: upstreamRes.status,
     data: data as T,
+    vendorReviewRequired,
     rawBody,
-    contentType: upstreamContentType || undefined,
+    contentType: vendorReviewRequired||plannerReviewRequired?'application/json':upstreamContentType||undefined,
     contentDisposition,
     etag,
     cacheControl,
@@ -464,6 +486,7 @@ export async function proxyToWakeru(
       refreshToken,
       vendorToken,
       idempotencyKey,
+      reviewedPlannerWrite: request.headers.get('X-Wakeru-Reviewed-Planner-Write')==='true',
     });
 
     const resHeaders = new Headers({
@@ -475,6 +498,10 @@ export async function proxyToWakeru(
     }
     if (upstream.cacheControl) {
       resHeaders.set('Cache-Control', upstream.cacheControl);
+    }
+    if(upstream.vendorReviewRequired){
+      resHeaders.set('X-Wakeru-Vendor-Review-Required','true');
+      resHeaders.set('Cache-Control','no-store');
     }
     for (const cookieHdr of overrides?.initialSetCookies || []) {
       resHeaders.append('Set-Cookie', cookieHdr);

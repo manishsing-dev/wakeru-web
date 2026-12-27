@@ -46,7 +46,7 @@ async function authenticateAsVendor(page: Page, baseURL: string) {
         success: true,
         data: {
           hasVendorAccount: true,
-          vendor: { id: 'ven_qa', businessName: 'Coastal Retreats', email: 'vendor@wakeru.test' },
+          vendor: { id: 'ven_qa', regionCode:'IN',businessName: 'Coastal Retreats', email: 'vendor@wakeru.test' },
           role: 'vendor',
           authenticated: true,
         },
@@ -274,7 +274,7 @@ test('WEB-58, WEB-59, WEB-60: reservations paginate all 21 stays, restrict compl
       businessId: 'biz_qa',
       serviceName: `Past Stay ${idx + 1}`,
       status: idx === 0 ? 'COMPLETED' : 'completed',
-      priceMinor: 250000,
+      priceSnapshotMinor: 250000,
       currency: 'INR',
     })),
     {
@@ -282,7 +282,7 @@ test('WEB-58, WEB-59, WEB-60: reservations paginate all 21 stays, restrict compl
       businessId: 'biz_qa',
       serviceName: 'Cancelled Stay',
       status: 'cancelled',
-      priceMinor: 250000,
+      priceSnapshotMinor: 250000,
       currency: 'INR',
     },
     {
@@ -290,7 +290,7 @@ test('WEB-58, WEB-59, WEB-60: reservations paginate all 21 stays, restrict compl
       businessId: 'biz_qa',
       serviceName: 'Upper Confirmed Stay',
       status: 'CONFIRMED',
-      priceMinor: 350000,
+      priceSnapshotMinor: 350000,
       currency: 'INR',
     },
     {
@@ -298,10 +298,11 @@ test('WEB-58, WEB-59, WEB-60: reservations paginate all 21 stays, restrict compl
       businessId: 'biz_qa',
       serviceName: 'Current Arrival 21',
       status: 'confirmed',
-      priceMinor: 450000,
+      priceSnapshotMinor: 450000,
       currency: 'INR',
     },
   ];
+  for(const row of reservations)Object.assign(row,{regionCode:'IN',serviceId:'svc-'+row.id,bookingRequestId:'booking-'+row.id,bookingReference:'REF-'+row.id,startAt:'2026-12-28T10:00:00Z',digitalKey:{pin:'SYNTHETIC_KEY'},fulfillmentPayload:{vaultPin:'SYNTHETIC_PIN',qrReference:'SYNTHETIC_QR',wifiSsid:'SYNTHETIC_WIFI'}});
 
   await page.route('**/api/v1/vendor/businesses/biz_qa/reservations**', (route) => {
     const url = new URL(route.request().url());
@@ -344,7 +345,7 @@ test('WEB-58, WEB-59, WEB-60: reservations paginate all 21 stays, restrict compl
         body: JSON.stringify({ success: false, message: 'Cannot complete right now' }),
       });
     }
-    if (row) row.status = 'completed';
+    if (row) Object.assign(row,{status:'completed',completedAt:'2026-12-27T00:00:00Z'});
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -354,6 +355,7 @@ test('WEB-58, WEB-59, WEB-60: reservations paginate all 21 stays, restrict compl
 
   await page.goto('/vendor/businesses/biz_qa/reservations');
   await expect(page.getByText('Showing 1–20 of 21 reservations')).toBeVisible();
+  expect(await page.locator('main').innerText()).not.toMatch(/SYNTHETIC_(KEY|PIN|QR|WIFI)|Pass:/);
 
   // WEB-59: completed, COMPLETED, and cancelled rows must NOT expose Check-In Complete
   await expect(page.getByRole('row', { name: /res_done_1\b/ }).getByRole('button', { name: 'Check-In Complete' })).toHaveCount(0);
@@ -384,4 +386,53 @@ test('WEB-58, WEB-59, WEB-60: reservations paginate all 21 stays, restrict compl
   await expect.poll(() => completeCalls).toBe(2);
   await expect(arrivalRow.getByText('completed', { exact: true })).toBeVisible();
   await expect(arrivalRow.getByRole('button', { name: 'Check-In Complete' })).toHaveCount(0);
+});
+
+test('WAK vendor reservation access canaries withheld; malformed or uncertain completion never fabricates terminal status',async({page,baseURL})=>{
+  test.skip(baseURL!=='http://localhost:3220','Synthetic loopback only');
+  await authenticateAsVendor(page,baseURL!);
+  const rows=[
+    {id:'reservation-canary',businessId:'biz_qa',regionCode:'IN',serviceId:'svc-1',bookingRequestId:'booking-1',bookingReference:'QA-REFERENCE',serviceName:'Safe Fixture Stay',status:'confirmed',startAt:'2026-12-28T10:00:00Z',priceSnapshotMinor:0,currency:'JPY',digitalKey:{pin:'SYNTHETIC_KEY'},fulfillmentPayload:{mode:'VAULT_UNLOCK',vaultPin:'SYNTHETIC_PIN',wifiSsid:'SYNTHETIC_WIFI',qrReference:'SYNTHETIC_QR'}},
+    {id:'internal-no-ref',businessId:'biz_qa',regionCode:'IN',serviceId:'svc-2',bookingRequestId:'booking-2',serviceName:'Unknown Quote Fixture',status:'confirmed',digitalKey:{pin:'SYNTHETIC_OTHER'},fulfillmentPayload:{mode:'QR_CHECKIN',qrReference:'SYNTHETIC_OTHER_QR'}},
+  ];
+  let denyDetail=false,wrongList=false;
+  const completionCalls:string[]=[];
+  await page.route('**/api/v1/vendor/businesses/biz_qa/reservations**',route=>route.fulfill({json:{success:true,data:{reservations:wrongList?rows.map(row=>({...row,regionCode:'US'})):rows,pagination:{page:1,limit:20,total:2,totalPages:1}}}}));
+  await page.route(/\/api\/v1\/vendor\/reservations\/([^/]+)$/,route=>{
+    const id=route.request().url().match(/\/reservations\/([^/?]+)/)?.[1];
+    if(denyDetail)return route.fulfill({status:403,json:{success:false,message:'Synthetic ownership denied'}});
+    return route.fulfill({json:{success:true,data:rows.find(row=>row.id===id)}});
+  });
+  await page.route(/\/api\/v1\/vendor\/reservations\/([^/]+)\/complete$/,route=>{
+    const id=route.request().url().match(/\/reservations\/([^/]+)\/complete/)?.[1]??'unknown';
+    completionCalls.push(id);
+    if(id==='reservation-canary')return route.fulfill({json:{success:true,data:{...rows[0],id:'booking-1',status:'completed',completedAt:'2026-12-27T00:00:00Z'}}});
+    return route.fulfill({status:503,json:{success:false,message:'Synthetic uncertain result'}});
+  });
+  await page.goto('/vendor/businesses/biz_qa/reservations');
+  const safeRow=page.getByRole('row',{name:/Safe Fixture Stay/}),unknownRow=page.getByRole('row',{name:/Unknown Quote Fixture/});
+  await expect(safeRow.getByText('Reservation ref: QA-REFERENCE')).toBeVisible();
+  await expect(safeRow.getByText(/¥0/)).toBeVisible();
+  await expect(unknownRow.getByText('Reference unavailable')).toBeVisible();
+  await expect(unknownRow.getByText('Amount unavailable')).toBeVisible();
+  expect(await page.locator('main').innerText()).not.toMatch(/SYNTHETIC_|Pass:|internal-no-ref|₹0\.00/);
+  await safeRow.getByRole('button',{name:'Details'}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByText('QA-REFERENCE',{exact:true})).toBeVisible();
+  expect(await dialog.innerText()).not.toMatch(/SYNTHETIC_|Access PIN|Pass:/);
+  await dialog.getByRole('button',{name:'Close'}).first().click();
+  denyDetail=true;await safeRow.getByRole('button',{name:'Details'}).click();
+  await expect(dialog.getByText('Reservation details unavailable',{exact:true})).toBeVisible();
+  expect(await dialog.innerText()).not.toMatch(/QA-REFERENCE|SYNTHETIC_|¥0/);
+  await dialog.getByRole('button',{name:'Close'}).first().click();denyDetail=false;
+  await safeRow.getByRole('button',{name:'Check-In Complete'}).click();
+  await expect(safeRow.getByText('confirmed',{exact:true})).toBeVisible();
+  await expect(safeRow.getByRole('button',{name:'Completion needs review'})).toBeDisabled();
+  expect(completionCalls).toEqual(['reservation-canary']);
+  await unknownRow.getByRole('button',{name:'Check-In Complete'}).click();
+  await expect(unknownRow.getByRole('button',{name:'Completion needs review'})).toBeDisabled();
+  expect(completionCalls).toEqual(['reservation-canary','internal-no-ref']);
+  wrongList=true;await page.reload();await expect(page.getByText('Could not load reservations',{exact:true})).toBeVisible();
+  expect(await page.locator('main').innerText()).not.toMatch(/QA-REFERENCE|SYNTHETIC_|¥0/);
+  expect(completionCalls).toEqual(['reservation-canary','internal-no-ref']);
 });

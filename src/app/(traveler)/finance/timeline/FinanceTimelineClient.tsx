@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useInfiniteTransactions } from '@/hooks/useFinance';
 import { dedupeClientFinanceTransactions } from '@/lib/financeDedupe';
-import { formatCurrency } from '@/lib/formatters';
+import { FilteredTransactionSummary } from '@/components/finance/FilteredTransactionSummary';
 import { useRegionStore } from '@/stores/region.store';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
@@ -129,20 +129,6 @@ export function FinanceTimelineClient() {
     [regionCurrency, transactions],
   );
 
-  const totals = useMemo(() => {
-    let inflow = 0;
-    let outflow = 0;
-    transactions.forEach((transaction) => {
-      const amount = transaction.myShare ?? transaction.amount ?? 0;
-      if (isCreditTransactionType(transaction.type)) {
-        inflow += amount;
-      } else {
-        outflow += amount;
-      }
-    });
-    return { inflow, outflow, net: inflow - outflow };
-  }, [transactions]);
-
   const hasCached = Boolean(data);
   const hasActiveFilters = filter !== 'all' || searchQuery.trim().length > 0;
 
@@ -213,49 +199,9 @@ export function FinanceTimelineClient() {
           </div>
         </div>
 
-        <div
-          className="grid grid-cols-1 gap-2.5 border-t pt-3 sm:grid-cols-3 sm:gap-4 tabular-nums"
-          style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
-        >
-          <div className="flex items-baseline justify-between gap-2 sm:block">
-            <Typography variant="caption" color="textSecondary">
-              TOTAL INFLOW
-            </Typography>
-            <p
-              className="text-base font-bold sm:mt-0.5 sm:text-lg"
-              style={{ color: 'var(--token-semantic-colors-positive)' }}
-            >
-              +{formatCurrency(totals.inflow, regionCurrency)}
-            </p>
-          </div>
-          <div className="flex items-baseline justify-between gap-2 sm:block">
-            <Typography variant="caption" color="textSecondary">
-              TOTAL OUTFLOW
-            </Typography>
-            <p
-              className="text-base font-bold sm:mt-0.5 sm:text-lg"
-              style={{ color: 'var(--token-semantic-colors-negative)' }}
-            >
-              −{formatCurrency(totals.outflow, regionCurrency)}
-            </p>
-          </div>
-          <div className="flex items-baseline justify-between gap-2 sm:block">
-            <Typography variant="caption" color="textSecondary">
-              NET CASHFLOW
-            </Typography>
-            <p
-              className="text-base font-bold sm:mt-0.5 sm:text-lg"
-              style={{
-                color:
-                  totals.net >= 0
-                    ? 'var(--token-semantic-colors-positive)'
-                    : 'var(--token-semantic-colors-negative)',
-              }}
-            >
-              {totals.net >= 0 ? '+' : '−'}
-              {formatCurrency(Math.abs(totals.net), regionCurrency)}
-            </p>
-          </div>
+        <div className="border-t pt-3" style={{borderColor:'var(--token-semantic-colors-border-light)'}}>
+          <FilteredTransactionSummary summary={data?.pages[0]?.summary} total={totalTransactionsCount}
+            loading={isLoading} unavailable={isError}/>
         </div>
       </GlassCard>
 

@@ -1,4 +1,4 @@
-import apiClient, { ApiResponse } from './client';
+import apiClient, { ApiResponse, type RequestOptions } from './client';
 import { IStop, ITrip, ITripMember } from '@/types/trip.types';
 import type {
   IActivationValidation,
@@ -7,6 +7,7 @@ import type {
   IContact,
   IDocumentDetail,
   IFlightDetail,
+  IItineraryActivity,
   IPlanningProgressResponse,
   ITravelPlan,
   ITripSummaryResponse,
@@ -90,6 +91,10 @@ export const tripsApi = {
 
   deleteTripPermanent: async (tripId: string): Promise<ApiResponse<void>> => {
     return apiClient.delete(`/trips/${tripId}/permanent`);
+  },
+
+  getSpendReconciliation: async (tripId: string): Promise<ApiResponse<{ reconciliation: unknown }>> => {
+    return apiClient.get(`/trips/${encodeURIComponent(tripId)}/spend-reconciliation`);
   },
 
   getTripSummary: async (
@@ -257,8 +262,9 @@ export const tripsApi = {
   getTravelPlan: async (
     tripId: string,
     params?: { sections?: string },
+    options?: Pick<RequestOptions, 'signal' | 'regionCode' | 'skipAuthRefresh' | 'skipRetry'>,
   ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
-    return apiClient.get(`/trips/${tripId}/plan`, { params });
+    return apiClient.get(`/trips/${tripId}/plan`, { params, ...options });
   },
 
   getTravelPlanSection: async (
@@ -346,16 +352,33 @@ export const tripsApi = {
   addItineraryDay: async (
     tripId: string,
     data: Record<string, unknown>,
+    options?: Pick<RequestOptions, 'regionCode' | 'skipAuthRefresh' | 'skipRetry' | 'idempotencyKey' | 'headers'>,
   ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
-    return apiClient.post(`/trips/${tripId}/plan/itinerary`, data);
+    return apiClient.post(`/trips/${tripId}/plan/itinerary`, data, options);
   },
 
   updateItineraryDay: async (
     tripId: string,
     dayId: string,
     data: Record<string, unknown>,
+    options?: Pick<RequestOptions, 'regionCode' | 'skipAuthRefresh' | 'skipRetry' | 'idempotencyKey' | 'headers'>,
   ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
-    return apiClient.patch(`/trips/${tripId}/plan/itinerary/${dayId}`, data);
+    return apiClient.patch(`/trips/${tripId}/plan/itinerary/${dayId}`, data, options);
+  },
+
+  moveItineraryActivity: async (
+    tripId: string,
+    dayId: string,
+    activityId: string,
+    targetDayId: string,
+    expectedVersion: number,
+    idempotencyKey: string,
+  ): Promise<ApiResponse<{ activity: IItineraryActivity; saved: boolean; version: number }>> => {
+    return apiClient.post(
+      `/trips/${encodeURIComponent(tripId)}/plan/itinerary/${encodeURIComponent(dayId)}/activities/${encodeURIComponent(activityId)}/move`,
+      {targetDayId, expectedVersion},
+      {idempotencyKey},
+    );
   },
 
   deleteItineraryDay: async (

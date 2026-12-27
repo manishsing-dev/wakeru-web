@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -9,7 +9,7 @@ import { localVendorApi } from '@/api/vendor';
 import { queryKeys } from '@/hooks/queryKeys';
 import { useDebouncedValue } from '@/hooks/useDebounce';
 import {
-  useAllVendorBookingRequests,
+  useVendorBookingRequestsPaged,
   useRegisterVendor,
   useUpdateBookingRequestStatus,
   useVendorBusinessesSummary,
@@ -24,6 +24,11 @@ import {
   lifecycleToneToBadgeVariant,
   resolveUnifiedBusinessLifecycle,
 } from '@/features/vendor/statusModel';
+import { dashboardRecordedWallet } from '@/lib/payoutReviewProof';
+import { bookingQuoteExponent } from '@/lib/bookingCheckoutReview';
+import { confirmsVendorBookingAction, reviewVendorBookingAction } from '@/lib/vendorBookingReview';
+import { getActiveQueryScope } from '@/lib/queryScope';
+import type { VendorFinanceScope } from '@/lib/vendorFinanceScope';
 import { formatDateRange, formatMinorCurrency } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 import type { BookingRequest, Business } from '@/types/local.types';
@@ -46,9 +51,10 @@ import { Typography } from '@/design-system/components/Typography';
 type BizFilter = 'ALL' | 'VERIFIED' | 'PENDING';
 type BizSort = 'RECENT' | 'NAME' | 'LOCATION';
 
-function isVerified(business: Business) {
-  const status = String(business.verificationStatus || '').toUpperCase();
-  return status === 'VERIFIED' || status === 'APPROVED' || Boolean(business.verifiedAt);
+function previewAmount(booking:BookingRequest):string{
+  return typeof booking.priceSnapshotMinor==='number'&&Number.isSafeInteger(booking.priceSnapshotMinor)&&booking.priceSnapshotMinor>=0&&bookingQuoteExponent(booking.currency)!==null
+    ? formatMinorCurrency(booking.priceSnapshotMinor,booking.currency)
+    : 'Amount unavailable';
 }
 
 function readableStatus(status: string) {
@@ -67,6 +73,8 @@ export default function VendorDashboardPage() {
   const [businessSort, setBusinessSort] = useState<BizSort>('RECENT');
   const [page, setPage] = useState(1);
   const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
+  const dashboardMounted=useRef(false),bookingActionController=useRef<AbortController|null>(null),bookingActionReceipts=useRef(new Map<string,string>());
+  useLayoutEffect(()=>{const receipts=bookingActionReceipts.current;dashboardMounted.current=true;return ()=>{dashboardMounted.current=false;bookingActionController.current?.abort();receipts.clear();};},[]);
   const [showRegisterForm, setShowRegisterForm] = useState(false);
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
@@ -89,7 +97,15 @@ export default function VendorDashboardPage() {
     authHasVendor || (sessionData?.hasVendorAccount && sessionData?.vendor),
   );
 
-  const { data: dashSummary } = useVendorDashboardSummary(hasVendor);
+  const summaryQuery=useVendorDashboardSummary(hasVendor),dashSummary=summaryQuery.data;
+  const dashboardScope=summaryQuery.financeScope;
+  // The backend's explicit primary legacy-recorded classification is role
+  // evidence only, never proof of earnings. Restricted delegated scopes
+  // must not fetch the vendor-wide preview until target-booking read exists.
+  const primaryPreviewScope=dashSummary?.financialSummaryAccess==='legacy_recorded_reservation_prices_unverified'?dashboardScope:null;
+  const latestDashboardContext=useRef<{scope:VendorFinanceScope|null;primary:boolean}>({scope:dashboardScope,primary:Boolean(primaryPreviewScope)});
+  useLayoutEffect(()=>{latestDashboardContext.current={scope:dashboardScope,primary:Boolean(primaryPreviewScope)};},[dashboardScope,primaryPreviewScope]);
+  useLayoutEffect(()=>{const receipts=bookingActionReceipts.current;return ()=>{bookingActionController.current?.abort();receipts.clear();};},[dashboardScope?.userId,dashboardScope?.region,dashboardScope?.vendorId]);
   const {
     data: bizPage,
     isLoading: bizLoading,
@@ -111,15 +127,14 @@ export default function VendorDashboardPage() {
     hasVendor,
   );
   const { data: org } = useVendorOrganization();
-  const { data: wallet } = useVendorWallet();
-  const { data: incomingBookings = [] } = useAllVendorBookingRequests({
-    statusGroup: 'new',
-    limit: 5,
-    enabled: hasVendor,
+  const {data:wallet,financeScope:walletScope}=useVendorWallet();
+  const incomingQuery=useVendorBookingRequestsPaged({
+    statusGroup:'new',limit:5,page:1,enabled:hasVendor&&Boolean(primaryPreviewScope),scope:primaryPreviewScope??undefined,
   });
+  const incomingBookings=incomingQuery.data?.items??[];
 
   const registerVendor = useRegisterVendor();
-  const updateStatus = useUpdateBookingRequestStatus();
+  const updateStatus = useUpdateBookingRequestStatus(primaryPreviewScope??undefined);
 
   const businesses = useMemo(() => bizPage?.items ?? [], [bizPage?.items]);
   const sortedBusinesses = businesses;
@@ -136,13 +151,14 @@ export default function VendorDashboardPage() {
   );
   const pagination = bizPage?.pagination;
 
-  const totalCount = dashSummary?.businessesCount ?? pagination?.total ?? businesses.length;
-  const verifiedCount = dashSummary?.verifiedCount ?? businesses.filter(isVerified).length;
-  const attentionCount = Math.max(0, totalCount - verifiedCount);
-  const newRequestCount = dashSummary?.pendingRequestsTotal ?? incomingBookings.length;
+  const totalCount=dashSummary?.businessesCount??null;
+  const verifiedCount=dashSummary?.verifiedCount??null;
+  const attentionCount=dashSummary?.underReviewCount??null;
+  const newRequestCount=dashSummary?.pendingRequestsTotal??null;
 
-  const walletMinor = Number(wallet?.walletBalanceMinor ?? 0);
-  const escrowMinor = Number(wallet?.pendingEscrowMinor ?? 0);
+  const verifiedWallet=dashboardRecordedWallet(wallet,walletScope?.vendorId,walletScope?.region);
+  const walletValue=verifiedWallet?.wallet?formatMinorCurrency(verifiedWallet.wallet.minor,verifiedWallet.wallet.currency):'Unavailable';
+  const escrowValue=verifiedWallet?.escrow?formatMinorCurrency(verifiedWallet.escrow.minor,verifiedWallet.escrow.currency):'Unavailable';
 
   const prefetchBusiness = (businessId: string) => {
     void queryClient.prefetchQuery({
@@ -304,52 +320,82 @@ export default function VendorDashboardPage() {
     );
   }
 
-  const handleBookingAction = (requestId: string, status: 'ACCEPTED' | 'DECLINED') => {
-    setProcessingRequestId(requestId);
-    updateStatus.mutate(
-      { requestId, status },
-      {
-        onSuccess: () => {
-          showToast.success(
-            status === 'ACCEPTED' ? 'Approved' : 'Declined',
-            `Booking request ${status.toLowerCase()}.`,
-          );
-        },
-        onSettled: () => setProcessingRequestId(null),
-      },
-    );
+  const handleBookingAction = async(requestId:string,status:'ACCEPTED'|'DECLINED')=>{
+    const scope=primaryPreviewScope,seen=incomingBookings.find(row=>row.id===requestId);
+    if(!scope||!seen||incomingQuery.isError||incomingQuery.isFetching||bookingActionController.current)return;
+    const controller=new AbortController();
+    bookingActionController.current=controller;setProcessingRequestId(requestId);
+    const current=()=>{const active=getActiveQueryScope(),latest=latestDashboardContext.current.scope;
+      return dashboardMounted.current&&!controller.signal.aborted&&active.userId===scope.userId&&active.region===scope.region&&latest?.userId===scope.userId&&latest.region===scope.region&&latest.vendorId===scope.vendorId;};
+    const reviewRequired=(message:string)=>{
+      if(current()){
+        showToast.warning('Review current booking',message);
+        router.push('/vendor/bookings');
+      }
+    };
+    const options={signal:controller.signal,regionCode:scope.region};
+    try{
+      if(!current()||!latestDashboardContext.current.primary)return;
+      const fresh=await localVendorApi.getBookingRequestDetail(requestId,options);
+      if(!current()||!latestDashboardContext.current.primary)return;
+      const review=reviewVendorBookingAction(seen,fresh,scope,requestId,status);
+      if(!review){reviewRequired('The current booking changed or is unavailable. No action submitted.');return;}
+      const fingerprint=JSON.stringify([scope.userId,scope.region,scope.vendorId,review.bookingId,review.businessId,review.serviceId,review.updatedAt,status]);
+      if(!bookingActionReceipts.current.has(fingerprint))bookingActionReceipts.current.set(fingerprint,crypto.randomUUID());
+      // Scope-specific mutation uses a reviewed UUID, no automatic resend.
+      const ack=await updateStatus.mutateAsync({requestId,status,idempotencyKey:bookingActionReceipts.current.get(fingerprint)!,reviewedScope:scope});
+      if(!current())return;
+      const expected=status==='ACCEPTED'?'accepted':'declined';
+      const readback=await localVendorApi.getBookingRequestDetail(requestId,options);
+      if(!current())return;
+      if(!confirmsVendorBookingAction(ack,review,expected)||!confirmsVendorBookingAction(readback,review,expected,scope)){
+        reviewRequired('The current outcome could not be confirmed. Review the booking before another action.');return;
+      }
+      bookingActionReceipts.current.delete(fingerprint);
+      showToast.success(status==='ACCEPTED'?'Approved':'Declined',`Booking request ${expected}.`);
+    }catch(error){
+      if(current()){
+        showToast.fromError(error,'Review current booking before retrying');
+        router.push('/vendor/bookings');
+      }
+    }finally{
+      if(bookingActionController.current===controller){
+        bookingActionController.current=null;
+        if(dashboardMounted.current)setProcessingRequestId(null);
+      }
+    }
   };
 
   const kpiItems: KpiStripItem[] = [
     {
       label: 'Listings',
-      value: String(totalCount),
-      detail: `${verifiedCount} verified`,
-      statusLabel: totalCount > 0 ? 'Active' : 'Set up',
-      statusTone: totalCount > 0 ? 'success' : 'warning',
+      value: totalCount===null?'Unavailable':String(totalCount),
+      detail: verifiedCount===null?'Verified count unavailable':`${verifiedCount} verified`,
+      statusLabel: totalCount===null?'Unavailable':totalCount>0?'Active':'Set up',
+      statusTone: totalCount===null?'neutral':totalCount>0?'success':'warning',
       icon: <AppIcon name="briefcase" size={15} />,
     },
     {
       label: 'New requests',
-      value: String(newRequestCount),
-      detail: 'Awaiting response',
-      statusLabel: newRequestCount > 0 ? 'Action needed' : 'Up to date',
-      statusTone: newRequestCount > 0 ? 'warning' : 'success',
+      value: newRequestCount===null?'Unavailable':String(newRequestCount),
+      detail: newRequestCount===null?'Request count needs verification':'Awaiting response',
+      statusLabel: newRequestCount===null?'Unavailable':newRequestCount>0?'Action needed':'Up to date',
+      statusTone: newRequestCount===null?'neutral':newRequestCount>0?'warning':'success',
       icon: <AppIcon name="calendar" size={15} />,
     },
     {
-      label: 'Available wallet',
-      value: formatMinorCurrency(walletMinor, wallet?.currency || 'INR'),
-      detail: 'Ready to withdraw',
-      statusLabel: 'Available',
-      statusTone: 'success',
+      label: 'Recorded wallet',
+      value: walletValue,
+      detail: 'Provider withdrawals require review',
+      statusLabel: walletValue==='Unavailable'?'Unavailable':'Recorded only',
+      statusTone: 'neutral',
       icon: <AppIcon name="wallet" size={15} />,
     },
     {
-      label: 'Pending escrow',
-      value: formatMinorCurrency(escrowMinor, wallet?.currency || 'INR'),
-      detail: `${dashSummary?.totalReviews ?? 0} reviews`,
-      statusLabel: escrowMinor > 0 ? 'In escrow' : 'Clear',
+      label: 'Recorded escrow',
+      value: escrowValue,
+      detail: 'Provider release not verified',
+      statusLabel: escrowValue==='Unavailable'?'Unavailable':'Recorded only',
       statusTone: 'neutral',
       icon: <AppIcon name="shield" size={15} />,
     },
@@ -403,7 +449,7 @@ export default function VendorDashboardPage() {
           className="whitespace-nowrap font-semibold"
           style={{ fontVariantNumeric: 'var(--token-domain-typography-currency-variant)' }}
         >
-          {formatMinorCurrency(req.priceSnapshotMinor ?? 0, req.currency || 'INR')}
+          {previewAmount(req)}
         </span>
       ),
     },
@@ -416,8 +462,8 @@ export default function VendorDashboardPage() {
           <Button
             variant="ghost"
             size="sm"
-            disabled={updateStatus.isPending}
-            isLoading={updateStatus.isPending && processingRequestId === req.id}
+            disabled={Boolean(processingRequestId)}
+            isLoading={processingRequestId === req.id}
             onClick={() => handleBookingAction(req.id, 'DECLINED')}
           >
             Decline
@@ -425,8 +471,8 @@ export default function VendorDashboardPage() {
           <Button
             variant="primary"
             size="sm"
-            disabled={updateStatus.isPending && processingRequestId !== req.id}
-            isLoading={updateStatus.isPending && processingRequestId === req.id}
+            disabled={Boolean(processingRequestId)}
+            isLoading={processingRequestId === req.id}
             onClick={() => handleBookingAction(req.id, 'ACCEPTED')}
           >
             Approve
@@ -590,6 +636,8 @@ export default function VendorDashboardPage() {
         <SetupChecklistCard checklist={primaryChecklist} compact />
       ) : null}
 
+      {dashSummary?.financialSummaryAccess==='restricted'?<p className="text-xs text-muted">Booking preview unavailable for this current role.</p>:null}
+      {primaryPreviewScope&&incomingQuery.isError?<p className="text-xs text-muted">Recent booking requests unavailable. Review the current inbox to retry.</p>:null}
       {incomingBookings.length > 0 ? (
         <section className="space-y-2">
           <div className="flex items-center justify-between gap-2">
@@ -597,7 +645,7 @@ export default function VendorDashboardPage() {
               className="compact-section-title font-bold"
               style={{ color: 'var(--token-semantic-colors-text-primary)' }}
             >
-              Booking requests ({incomingBookings.length})
+              Recent booking requests
             </h2>
             <Button variant="ghost" size="sm" onClick={() => router.push('/vendor/bookings')}>
               View all
@@ -605,7 +653,7 @@ export default function VendorDashboardPage() {
             </Button>
           </div>
           <ResponsiveDataView
-            items={incomingBookings.slice(0, 4)}
+            items={incomingBookings}
             getRowKey={(req) => req.id}
             columns={requestColumns}
             tableAriaLabel="Incoming booking requests"
@@ -617,14 +665,14 @@ export default function VendorDashboardPage() {
             renderMobileRow={(req) => ({
               title: req.travelerName || 'Traveler',
               subtitle: `${req.businessName || req.business?.businessName || 'Listing'} · ${req.guestCount ?? 1} guests`,
-              meta: `${formatDateRange(req.checkInDate || req.bookingDate, req.checkOutDate)} · ${formatMinorCurrency(req.priceSnapshotMinor ?? 0, req.currency || 'INR')}`,
+              meta: `${formatDateRange(req.checkInDate || req.bookingDate, req.checkOutDate)} · ${previewAmount(req)}`,
               status: <Badge variant="warning" size="sm">New</Badge>,
               actions: (
                 <>
                   <Button
                     variant="ghost"
                     size="sm"
-                    disabled={updateStatus.isPending}
+                    disabled={Boolean(processingRequestId)}
                     onClick={() => handleBookingAction(req.id, 'DECLINED')}
                   >
                     Decline
@@ -632,8 +680,8 @@ export default function VendorDashboardPage() {
                   <Button
                     variant="primary"
                     size="sm"
-                    disabled={updateStatus.isPending && processingRequestId !== req.id}
-                    isLoading={updateStatus.isPending && processingRequestId === req.id}
+                    disabled={Boolean(processingRequestId)}
+                    isLoading={processingRequestId === req.id}
                     onClick={() => handleBookingAction(req.id, 'ACCEPTED')}
                   >
                     Approve
@@ -663,9 +711,9 @@ export default function VendorDashboardPage() {
             setPage(1);
           }}
           options={[
-            { key: 'ALL', label: 'All', count: totalCount },
-            { key: 'VERIFIED', label: 'Verified', count: verifiedCount },
-            { key: 'PENDING', label: 'Needs attention', count: attentionCount },
+            { key: 'ALL', label: 'All', count: totalCount??undefined },
+            { key: 'VERIFIED', label: 'Verified', count: verifiedCount??undefined },
+            { key: 'PENDING', label: 'Needs attention', count: attentionCount??undefined },
           ]}
         />
 

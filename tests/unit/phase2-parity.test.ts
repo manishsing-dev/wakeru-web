@@ -451,3 +451,38 @@ test('ROAD-202: localVendorApi and localServicesApi cover all 21 Phase 2 Vendor 
     ],
   );
 });
+
+test('generic vendor COMPLETE never uses booking ID as a reservation or falls back to another mutation',async()=>{
+  installBrowserEnv();
+  const requests=mockFetchRecorder();
+  const {localVendorApi,vendorApi}=loadTsModule<typeof import('../../src/api/vendor')>('src/api/vendor.ts');
+  await assert.rejects(localVendorApi.updateBookingRequestStatus('booking-only','COMPLETED'),(error:unknown)=>(error as {code?:string;status?:number}).code==='RESERVATION_COMPLETION_REQUIRES_RESERVATION'&&(error as {status?:number}).status===409);
+  await assert.rejects(vendorApi.reviewBookingRequest('booking-only','complete'),(error:unknown)=>(error as {code?:string}).code==='RESERVATION_COMPLETION_REQUIRES_RESERVATION');
+  assert.equal(requests.length,0);
+  await localVendorApi.updateBookingRequestStatus('booking-only','DECLINED');
+  assert.deepEqual(requests.map(r=>[r.method,r.url,JSON.parse(r.body)]),[['PATCH','/api/v1/vendor/booking-requests/booking-only',{action:'decline',status:'DECLINED'}]]);
+});
+
+test('scoped dashboard summary strict actual envelope and explicit no-retry vendor booking action',async()=>{
+  installBrowserEnv();
+  const {localVendorApi}=loadTsModule<typeof import('../../src/api/vendor')>('src/api/vendor.ts');
+  const calls:Array<{method:string;region:string|null;key:string|null;body:string}>=[];
+  let mode:'invalid'|'restricted'|'mutation-failure'='invalid';
+  globalThis.fetch=(async(_input,init)=>{
+    const headers=new Headers(init?.headers);
+    calls.push({method:init?.method||'GET',region:headers.get('X-Region-Code'),key:headers.get('Idempotency-Key'),body:typeof init?.body==='string'?init.body:''});
+    if(mode==='mutation-failure')return Response.json({success:false,error:{code:'FIXTURE_UNCERTAIN',message:'Synthetic booking outcome unknown'}},{status:503});
+    if(mode==='invalid')return Response.json({success:true,data:{businessesCount:0,pendingRequestsTotal:0}});
+    return Response.json({success:true,data:{todayNewRequests:0,pendingRequestsTotal:0,upcomingBookings:0,monthEarningsMinor:null,currency:null,financialSummaryAccess:'restricted',averageRating:null,totalReviews:0,unreadMessages:0,businessesCount:0,verifiedCount:0,underReviewCount:0}});
+  }) as typeof fetch;
+  await assert.rejects(localVendorApi.getDashboardSummary({regionCode:'US',signal:new AbortController().signal}),/contract mismatch/i);
+  mode='restricted';
+  const parsed=await localVendorApi.getDashboardSummary({regionCode:'US',signal:new AbortController().signal});
+  assert.equal(parsed.businessesCount,0);assert.equal(parsed.pendingRequestsTotal,null);assert.equal(parsed.currency,null);
+  assert.deepEqual(calls.map(c=>c.region),['US','US']);
+  calls.length=0;mode='mutation-failure';
+  const key='7a54a9d2-772c-415c-abe6-c56c7604f5aa';
+  await assert.rejects(localVendorApi.updateBookingRequestStatus('request','ACCEPTED',undefined,{regionCode:'US',skipRetry:true,skipAuthRefresh:true,idempotencyKey:key}),/Synthetic booking outcome unknown/);
+  assert.equal(calls.length,1);
+  assert.deepEqual(calls[0],{method:'PATCH',region:'US',key,body:JSON.stringify({action:'accept',status:'ACCEPTED'})});
+});

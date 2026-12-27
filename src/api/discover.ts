@@ -272,6 +272,7 @@ export const localDiscoverApi = {
     apiClient.post<{ success: boolean; data?: BookingRequest }>(
       `/discover/booking-requests/${requestId}/cancel`,
       reason ? { reason } : {},
+      { skipRetry: true },
     ),
 
   getTravelerBookings: async (params?: {
@@ -307,6 +308,9 @@ export const localDiscoverApi = {
     apiClient.get<{ success: boolean; data: BookingRequest }>(
       `/discover/traveler/bookings/${id}`,
     ),
+
+  getTravelerBookingPaymentStatus: (id:string) =>
+    apiClient.get<{success:boolean;data:unknown}>(`/discover/traveler/bookings/${encodeURIComponent(id)}/payment-status`,{skipRetry:true}),
 
   getTravelerReservationDetail: (id: string) =>
     apiClient.get<{ success: boolean; data: Reservation }>(

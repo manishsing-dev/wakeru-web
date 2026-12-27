@@ -182,7 +182,7 @@ export function getTripDeleteEligibility(trip?: TripLike | null): {
       shortLabel: 'Delete Locked (Active Trip)',
     };
   }
-  if (trip.isArchived) {
+  if (trip.isArchived || trip.status === 'archived') {
     return {
       canDelete: false,
       reason: 'Archived trips cannot be permanently deleted. Keep the trip archived to preserve records.',
@@ -233,6 +233,14 @@ export function getTripDeleteEligibility(trip?: TripLike | null): {
       canDelete: false,
       reason: 'Trips with destinations cannot be permanently deleted. Archive the trip instead.',
       shortLabel: 'Delete Locked (Has Destinations)',
+    };
+  }
+  // Only the server can verify planner/booking/history data beyond the trip shape.
+  if (trip.canDeletePermanent !== true) {
+    return {
+      canDelete: false,
+      reason: 'Permanent deletion eligibility is unavailable. Refresh the trip or archive it instead.',
+      shortLabel: 'Delete Unavailable',
     };
   }
   return { canDelete: true };

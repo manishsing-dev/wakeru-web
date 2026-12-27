@@ -32,6 +32,7 @@ export interface Budget {
   _id: string;
   userId: string;
   month: string;
+  currency?: string;
   totalBudget: number;
   totalSpent: number;
   categoryBudgets: {

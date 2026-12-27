@@ -126,6 +126,9 @@ test('WAK-TRIP-LIFE-001 blocks permanent deletion for financial, populated, shar
     true,
   );
 
+  assert.equal(getTripDeleteEligibility({title:'Unknown Draft',status:'active',members:[{userId:'u1',role:'owner'}],stops:[]}).canDelete,false);
+  assert.equal(getTripDeleteEligibility({title:'Unknown Draft',status:'active',members:[{userId:'u1',role:'owner'}],stops:[]}).shortLabel,'Delete Unavailable');
+  assert.equal(getTripDeleteEligibility({title:'Archived Draft',status:'archived',canDeletePermanent:true}).canDelete,false);
   assert.equal(
     getTripDeleteEligibility({
       title: 'Goa',

@@ -5,6 +5,7 @@ import {
   ISettlementTransaction,
 } from '@/types/settlement.types';
 import { MySettlementsResponseSchema, validateContract } from './schemas';
+import type { PayerReportBody } from '@/lib/settlementPayerReview';
 
 export const settlementsApi = {
   getSettlement: async (
@@ -25,7 +26,7 @@ export const settlementsApi = {
     tripId: string,
     transactionId: string,
   ): Promise<
-    ApiResponse<{ upiDeepLink: string }>
+    ApiResponse<{ upiDeepLink: string; transactionId?:string; version?:number; claimId?:string|null; baseCurrency?:string; baseCurrencyExponent?:number; amountBase?:number; amountBaseMinor?:string }>
   > => {
     return apiClient.get(`/settlements/trip/${encodeURIComponent(tripId)}/transactions/${encodeURIComponent(transactionId)}/payment-link`);
   },
@@ -71,13 +72,15 @@ export const settlementsApi = {
   settleSingle: async (
     tripId: string,
     transactionId: string,
-    options?: { paymentMethod?: 'cash' | 'bank_transfer' | 'upi' | 'other'; notes?: string; partialAmount?: number },
+    body: PayerReportBody,
+    idempotencyKey: string,
   ): Promise<
-    ApiResponse<{ transaction: ISettlementTransaction; settlement: ISettlement }>
+    ApiResponse<{ transaction: ISettlementTransaction; settlement: ISettlement; notificationStatus?: string }>
   > => {
     return apiClient.post(
-      `/settlements/trip/${tripId}/transactions/${transactionId}/settle`,
-      options ?? {},
+      `/settlements/trip/${encodeURIComponent(tripId)}/transactions/${encodeURIComponent(transactionId)}/settle`,
+      body,
+      {idempotencyKey},
     );
   },
 
@@ -105,13 +108,15 @@ export const settlementsApi = {
   revertPayment: async (
     tripId: string,
     transactionId: string,
-    reason?: string,
+    review: { claimId:string|null;version:number;reason?:string },
+    idempotencyKey:string,
   ): Promise<
-    ApiResponse<{ transaction: ISettlementTransaction; settlement: ISettlement }>
+    ApiResponse<{ transaction: ISettlementTransaction; settlement: ISettlement;closedClaimId:string|null }>
   > => {
     return apiClient.post(
-      `/settlements/trip/${tripId}/transactions/${transactionId}/revert`,
-      { reason },
+      `/settlements/trip/${encodeURIComponent(tripId)}/transactions/${encodeURIComponent(transactionId)}/revert`,
+      review,
+      {idempotencyKey},
     );
   },
 
@@ -170,19 +175,22 @@ export const settlementsApi = {
   retryPayment: async (
     tripId: string,
     transactionId: string,
-  ): Promise<ApiResponse<Record<string, unknown>>> => {
-    return apiClient.post(`/settlements/trip/${tripId}/retry`, {
+    body: Pick<PayerReportBody,'claimId'|'version'>,
+    idempotencyKey: string,
+  ): Promise<ApiResponse<{transaction: ISettlementTransaction; upiDeepLink?: string}>> => {
+    return apiClient.post(`/settlements/trip/${encodeURIComponent(tripId)}/retry`, {
       transactionId,
-    });
+      ...body,
+    }, {idempotencyKey});
   },
 
   exportSettlement: async (
     tripId: string,
     format: 'json' | 'csv' = 'json',
-  ): Promise<ApiResponse<Record<string, unknown>> | string> => {
-    return apiClient.get(`/settlements/trip/${tripId}/export`, {
+  ): Promise<string> => {
+    return apiClient.get<string>(`/settlements/trip/${encodeURIComponent(tripId)}/export`, {
       params: { format },
-      responseType: format === 'csv' ? 'text' : 'json',
+      responseType: 'text',
     });
   },
 

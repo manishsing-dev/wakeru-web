@@ -1,10 +1,13 @@
 'use client';
 
+import { editableExpenseNote, expenseNotePayload, isProtectedExpenseNote } from '@/lib/expenseNoteDisplay';
+
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import { locationApi, type LocationSearchItem } from '@/api/location';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useRegionStore } from '@/stores/region.store';
 import {
   useExpense,
 } from '@/hooks/useExpenses';
@@ -16,6 +19,9 @@ import { formatCurrency, getInitials } from '@/lib/formatters';
 import { useExpenseSave } from './useExpenseSave';
 import { useExpenseSplitDraft } from './useExpenseSplitDraft';
 import { previewExpenseSplits } from './previewExpenseSplits';
+import { isStopCurrency, savedStopRate } from '@/components/trips/stopExchangeRate';
+import { getActiveQueryScope } from '@/lib/queryScope';
+import { reviewedDestinationRate, reviewedRateLabel, sameReviewedDestinationRate, type ReviewedDestinationRate } from './expenseRateReview';
 import { exactExpenseV1 } from '@/lib/exactExpenseV1';
 import { getCurrencyConfig, splitEqual, toMajorUnits, toMinorUnits } from '@/lib/money';
 import { showToast } from '@/stores/toast.store';
@@ -30,8 +36,14 @@ import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
 import {
+  arePercentageInputsValid,
+  parsePercentageInput,
   areShareWeightsValid,
   parseShareWeight,
+  stepShareWeight,
+  totalShareWeights,
+  MAX_SHARE_WEIGHT,
+  SHARE_WEIGHT_HELP,
   buildExpenseSplitPayload,
   isPercentageSplitBalanced,
   validateExpenseFormState,
@@ -61,6 +73,7 @@ export interface ExpenseFormClientProps {
   expenseId?: string;
   presetTitle?: string;
   presetAmount?: string;
+  presetBookingCurrency?: string;
   presetCategory?: string;
   presetNotes?: string;
   presetStopId?: string;
@@ -84,7 +97,7 @@ const SPLIT_METHODS: Array<{ key: SplitMethod; label: string; description: strin
   { key: 'equal', label: 'Equal', description: 'Split evenly among selected members' },
   { key: 'percentage', label: 'Percent %', description: 'Assign percentage shares totaling 100%' },
   { key: 'exact', label: 'Exact', description: 'Specify exact local amounts per person' },
-  { key: 'shares', label: 'Shares', description: 'Weight split by share units (1x, 2x, etc.)' },
+  { key: 'shares', label: 'Shares', description: 'Weight split by share units (0.5x, 1x, 2x, etc.)' },
   { key: 'personal', label: 'Personal', description: 'Paid & kept solely by the payer' },
 ];
 
@@ -137,9 +150,11 @@ interface InnerFormProps {
   availableTrips: ITrip[];
   selectedTripId: string;
   onSelectTrip: (tripId: string) => void;
+  onRefreshTrip: () => Promise<ITrip | null>;
   expenseToEdit?: EditableExpense;
   presetTitle?: string;
   presetAmount?: string;
+  presetBookingCurrency?: string;
   presetCategory?: string;
   presetNotes?: string;
   presetStopId?: string;
@@ -151,9 +166,11 @@ function ExpenseFormInner({
   availableTrips,
   selectedTripId,
   onSelectTrip,
+  onRefreshTrip,
   expenseToEdit,
   presetTitle,
   presetAmount,
+  presetBookingCurrency,
   presetCategory,
   presetNotes,
   presetStopId,
@@ -169,10 +186,13 @@ function ExpenseFormInner({
   const autoGpsRequestedRef = useRef(false);
   const [touchedAmount, setTouchedAmount] = useState(false);
   const [touchedTitle, setTouchedTitle] = useState(false);
-  const { save, isSubmitting, saveError, clearSaveError } = useExpenseSave(
+  const { save, isSubmitting, saveError, paymentClaimConflict, rateConflict, completeRateReview, clearSaveError } = useExpenseSave(
     user?._id, selectedTripId, mode === 'edit' ? expenseToEdit : undefined,
   );
   const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [reviewedRate, setReviewedRate] = useState<ReviewedDestinationRate | null>(null);
+  const [refreshingRate, setRefreshingRate] = useState(false);
+  const [rateRefreshError, setRateRefreshError] = useState('');
   const editingExpenseId = mode === 'edit' ? (expenseToEdit?._id || expenseToEdit?.id) : undefined;
   const expenseSettlement = useSettlement(selectedTripId, {
     enabled: Boolean(editingExpenseId && selectedTripId),
@@ -212,12 +232,14 @@ function ExpenseFormInner({
   const [category, setCategory] = useState<ExpenseCategory>(() =>
     normalizeCategory(expenseToEdit?.category ?? presetCategory),
   );
-  const [amountLocal, setAmountLocal] = useState<string>(() => {
+  const [amountDraft, setAmountDraft] = useState<string>(() => {
     if (expenseToEdit?.amountLocal !== undefined) {
       return String(expenseToEdit.amountLocal);
     }
     return presetAmount ?? '';
   });
+  const [bookingPrefillUntouched,setBookingPrefillUntouched] = useState(Boolean(mode==='add' && presetBookingCurrency));
+  const setAmountLocal=(value:string)=>{setBookingPrefillUntouched(false);setAmountDraft(value);};
   const [stopId, setStopId] = useState<string>(() => {
     if (expenseToEdit?.stopId) return expenseToEdit.stopId;
     if (presetStopId && stops.some((s) => s._id === presetStopId)) {
@@ -235,8 +257,10 @@ function ExpenseFormInner({
   const [dateStr, setDateStr] = useState<string>(() =>
     formatDateInputValue(expenseToEdit?.date),
   );
+  const protectedNote = mode === 'edit' && isProtectedExpenseNote(expenseToEdit?.notes);
+  const [notesTouched, setNotesTouched] = useState(false);
   const [notes, setNotes] = useState<string>(
-    () => expenseToEdit?.notes ?? presetNotes ?? '',
+    () => mode === 'edit' ? editableExpenseNote(expenseToEdit?.notes) : (presetNotes ?? ''),
   );
   const [tags, setTags] = useState<string[]>(() => {
     if (expenseToEdit?.tags?.length) return expenseToEdit.tags;
@@ -289,10 +313,16 @@ function ExpenseFormInner({
 
   // Safe derived fallbacks when stops or members hydrate after mount
   const effectiveStopId = useMemo(() => {
+    // The expense PATCH cannot change its saved destination. A historical edit
+    // must never preview a different stop's rate or silently pick the first stop.
+    if (mode === 'edit') return expenseToEdit?.stopId ?? '';
+    // Preserve the reviewed/requested destination during rate recovery, even if
+    // a refresh removes it. A replacement must be explicitly chosen.
+    if (rateConflict || reviewedRate) return stopId || rateConflict?.stopId || reviewedRate?.stopId || '';
     if (stops.some((s) => s._id === stopId)) return stopId;
     if (presetStopId && stops.some((s) => s._id === presetStopId)) return presetStopId;
     return stops[0]?._id ?? '';
-  }, [stops, stopId, presetStopId]);
+  }, [stops, stopId, presetStopId, mode, expenseToEdit?.stopId, rateConflict, reviewedRate]);
 
   const effectivePaidBy = useMemo(() => {
     if (activeMembers.some((m) => m.userId === paidBy)) return paidBy;
@@ -391,12 +421,57 @@ function ExpenseFormInner({
     () => formatExpenseStopOptions(stops, trip?.title, trip?.baseCurrency || 'INR'),
     [stops, trip?.title, trip?.baseCurrency],
   );
-  const selectedStop = stops.find((s) => s._id === effectiveStopId) || stops[0];
+  const selectedStop = stops.find((s) => s._id === effectiveStopId);
   const selectedStopOption = stopOptions.find((o) => o.id === selectedStop?._id);
-  const currency = selectedStop?.currency || trip?.baseCurrency || 'INR';
-  const baseCurrency = trip?.baseCurrency || 'INR';
-  const exchangeRate = selectedStop?.currentExchangeRate || 1;
+  const editingSameStop = mode === 'edit' && Boolean(expenseToEdit);
+  const originalLocalCurrency = expenseToEdit?.localCurrency || expenseToEdit?.currency;
+  const currency = (editingSameStop ? originalLocalCurrency : selectedStop?.currency) || trip?.baseCurrency || 'INR';
+  const baseCurrency = (editingSameStop ? expenseToEdit?.baseCurrency : undefined) || trip?.baseCurrency || 'INR';
+  const currentRateReview = mode === 'add'
+    ? reviewedDestinationRate(effectiveStopId,selectedStop,trip?.baseCurrency)
+    : null;
+  // A saved expense uses its original local-to-base rate; the stop's current
+  // rate only applies to new expenses. Never substitute 1 for unknown FX.
+  const selectedRate = editingSameStop
+    ? savedStopRate(originalLocalCurrency,expenseToEdit?.baseCurrency,expenseToEdit?.exchangeRateUsed ?? expenseToEdit?.exchangeRate)
+    : currentRateReview?.proof.exchangeRate ?? null;
+  const exchangeRate = selectedRate ?? Number.NaN;
+  const newExpenseRateUnavailable = mode === 'add' && currentRateReview===null;
+  const rateReviewRequired = mode === 'add' && (!!rateConflict || (!!reviewedRate && !sameReviewedDestinationRate(reviewedRate,currentRateReview)));
+  const amountCurrencyLabel = isStopCurrency(editingSameStop ? originalLocalCurrency : selectedStop?.currency) ? currency : 'currency unavailable';
+
+  const refreshDestinationRate = async () => {
+    if(refreshingRate||isSubmitting||!rateReviewRequired)return;
+    const ownerScope=getActiveQueryScope(), targetStopId=effectiveStopId;
+    setRefreshingRate(true);
+    setRateRefreshError('');
+    try {
+      const refreshed=await onRefreshTrip();
+      const currentScope=getActiveQueryScope();
+      if(ownerScope.userId==='anon'||currentScope.userId!==ownerScope.userId||currentScope.region!==ownerScope.region)return;
+      const fresh=refreshed && (refreshed._id===selectedTripId||refreshed.id===selectedTripId) ? refreshed : null;
+      const freshStop=fresh?.stops?.find(stop=>stop._id===targetStopId);
+      const next=reviewedDestinationRate(targetStopId,freshStop,fresh?.baseCurrency);
+      if(!next){
+        setRateRefreshError('Could not verify a current rate for this destination. Check destination details or select another stop, then refresh again.');
+        return;
+      }
+      setReviewedRate(next);
+      completeRateReview();
+    } catch {
+      setRateRefreshError('Destination rate could not be refreshed. Your draft is still here; try again.');
+    } finally {
+      setRefreshingRate(false);
+    }
+  };
+
+  const bookingPrefillMismatch = bookingPrefillUntouched && presetBookingCurrency !== selectedStop?.currency;
+  const amountLocal = bookingPrefillMismatch ? '' : amountDraft;
   const parsedAmount = Number.parseFloat(amountLocal) || 0;
+  const originalBase = expenseToEdit?.amountBase ?? expenseToEdit?.convertedAmountBase;
+  const baseAmountPreview = editingSameStop && isStopCurrency(expenseToEdit?.baseCurrency) && parsedAmount === (expenseToEdit?.amountLocal ?? expenseToEdit?.amount) && typeof originalBase==='number' && Number.isFinite(originalBase)
+    ? originalBase : selectedRate!==null && Number.isFinite(parsedAmount*selectedRate) ? parsedAmount*selectedRate : null;
+
   const isAmountValid = Number.isFinite(parsedAmount) && parsedAmount > 0;
   const isTitleValid = title.trim().length > 0;
   const amountError =
@@ -439,13 +514,14 @@ function ExpenseFormInner({
   const totalPercent = useMemo(
     () =>
       activeMembers.reduce(
-        (sum, m) => sum + (Number.parseFloat(percentageByMember[m.userId] || '0') || 0),
+        (sum, m) => sum + (parsePercentageInput(percentageByMember[m.userId] ?? '') ?? 0),
         0,
       ),
     [activeMembers, percentageByMember],
   );
   const remainingPercent = 100 - totalPercent;
-  const percentIsValid = isPercentageSplitBalanced(totalPercent);
+  const percentageInputsValid = arePercentageInputsValid(activeMembers, percentageByMember);
+  const percentIsValid = percentageInputsValid && isPercentageSplitBalanced(totalPercent);
 
   const totalExact = useMemo(
     () =>
@@ -466,11 +542,7 @@ function ExpenseFormInner({
   }, exactDecimals) !== null;
 
   const totalShares = useMemo(
-    () =>
-      activeMembers.reduce(
-        (sum, m) => sum + (parseShareWeight(sharesByMember[m.userId] ?? '1') ?? 0),
-        0,
-      ),
+    () => totalShareWeights(activeMembers, sharesByMember),
     [activeMembers, sharesByMember],
   );
 
@@ -490,9 +562,11 @@ function ExpenseFormInner({
         title,
         stopsCount: stops.length,
         effectiveStopId,
+        fxRateUnavailable: newExpenseRateUnavailable,
         splitMethod,
         equalMemberIds,
         totalPercent,
+        percentageInputsValid,
         totalExact,
         exactIsValid,
         exactDecimals,
@@ -505,9 +579,11 @@ function ExpenseFormInner({
       title,
       stops.length,
       effectiveStopId,
+      newExpenseRateUnavailable,
       splitMethod,
       equalMemberIds,
       totalPercent,
+      percentageInputsValid,
       totalExact,
       exactIsValid,
       exactDecimals,
@@ -769,10 +845,9 @@ function ExpenseFormInner({
     setSharesByMember(next);
   };
 
-  const handleStepShares = (userId: string, delta: number) => {
-    const current = (parseShareWeight(sharesByMember[userId] ?? '1') ?? 0);
-    const next = Math.max(0, current + delta);
-    setSharesByMember((prev) => ({ ...prev, [userId]: String(next) }));
+  const handleStepShares = (userId: string, delta: -1 | 1) => {
+    const next = stepShareWeight(sharesByMember[userId] ?? '1', delta);
+    if (next !== null) setSharesByMember((prev) => ({ ...prev, [userId]: next }));
   };
 
   const handleToggleTag = (tag: string) => {
@@ -814,6 +889,7 @@ function ExpenseFormInner({
   };
 
   const handleNext = () => {
+    if (newExpenseRateUnavailable) { showToast.warning('Exchange rate unavailable', 'Set a valid local-to-base rate for this destination before logging an expense.'); return; }
     if (currentStep === 0) {
       setSubmitAttempted(true);
       if (!selectedTripId) {
@@ -855,7 +931,7 @@ function ExpenseFormInner({
       if (splitMethod === 'percentage' && !percentIsValid) {
         showToast.warning(
           'Invalid Percentage',
-          `Percentages must add up to 100%. (Current total: ${totalPercent.toFixed(2)}%)`,
+          !percentageInputsValid ? 'Enter a percentage from 0 to 100 for each member.' : `Percentages must add up to 100%. (Current total: ${totalPercent.toFixed(2)}%)`,
         );
         return;
       }
@@ -867,7 +943,7 @@ function ExpenseFormInner({
         return;
       }
       if (splitMethod === 'shares' && (!sharesAreValid || totalShares <= 0)) {
-        showToast.warning('Invalid Shares', sharesAreValid ? 'Assign at least 1 share before continuing.' : 'Enter whole, nonnegative share units (no fractions).');
+        showToast.warning('Invalid Shares', sharesAreValid ? 'Assign a positive share to at least one member before continuing.' : SHARE_WEIGHT_HELP);
         return;
       }
     }
@@ -876,7 +952,11 @@ function ExpenseFormInner({
   };
 
   const handleSubmit = () => {
-    if (isSubmitting) return;
+    if (isSubmitting || refreshingRate) return;
+    if (rateReviewRequired) {
+      showToast.warning('Review destination rate','Refresh the current destination rate and review the expense before saving again.');
+      return;
+    }
     clearSaveError();
     setSubmitAttempted(true);
     if (!selectedTripId) {
@@ -897,6 +977,10 @@ function ExpenseFormInner({
       showToast.warning('Missing Name', 'Please enter what this expense was for.');
       if (currentStep !== 0) setCurrentStep(0);
       setTimeout(() => titleInputRef.current?.focus(), 0);
+      return;
+    }
+    if (newExpenseRateUnavailable) {
+      showToast.warning('Exchange rate unavailable','Set a valid local-to-base rate for this destination before logging an expense.');
       return;
     }
     if (!canContinueStep1) {
@@ -936,13 +1020,16 @@ function ExpenseFormInner({
         }
       : undefined;
 
+    if (mode==='add' && !currentRateReview) return;
+    if (mode==='add') setStopId(effectiveStopId);
     save(effectiveStopId, {
+      ...(mode==='add' && currentRateReview ? {expectedStopRate:currentRateReview.proof} : {}),
       title: title.trim(),
       category,
       amountLocal: parsedAmount,
       paidBy: effectivePaidBy,
       date: new Date(`${dateStr}T12:00:00.000Z`).toISOString(),
-      ...(notes.trim() ? { notes: notes.trim() } : {}),
+      ...expenseNotePayload(notes, mode === 'edit', expenseToEdit?.notes, notesTouched),
       ...(tags.length > 0 ? { tags } : {}),
       ...(locationPayload ? { location: locationPayload } : {}),
       split: splitPayload,
@@ -1178,7 +1265,7 @@ function ExpenseFormInner({
                       <Input
                         ref={amountInputRef}
                         name="amountLocal"
-                        label={`Amount (${currency})`}
+                        label={`Amount (${amountCurrencyLabel})`}
                         type="number"
                         inputMode="decimal"
                         step={String(10 ** -exactDecimals)}
@@ -1195,9 +1282,11 @@ function ExpenseFormInner({
                       />
                       {currency !== baseCurrency && isAmountValid ? (
                         <Typography variant="caption" color="textSecondary" className="tabular-nums">
-                          ≈ {formatCurrency(parsedAmount * exchangeRate, baseCurrency)} ({baseCurrency})
+                          {baseAmountPreview!==null ? `≈ ${formatCurrency(baseAmountPreview,baseCurrency)} (${baseCurrency})` : 'Base equivalent unavailable'}
                         </Typography>
                       ) : null}
+                      {newExpenseRateUnavailable && <p role="status" className="text-xs font-semibold">Destination exchange rate unavailable. Set a valid rate in the stop details before saving.</p>}
+                      {bookingPrefillUntouched && (!presetAmount || bookingPrefillMismatch) && <p role="status" className="text-xs font-semibold">{presetBookingCurrency==='unknown' ? 'Booking currency unavailable. Confirm the actual expense denomination and enter the amount.' : `Booking currency: ${presetBookingCurrency}. Choose a matching destination or enter the actual expense amount in the selected currency; no conversion was assumed.`}</p>}
                     </div>
 
                     <div className="sm:col-span-7">
@@ -1312,16 +1401,21 @@ function ExpenseFormInner({
                         name="stopId"
                         value={effectiveStopId}
                         onChange={(e) => setStopId(e.target.value)}
+                        disabled={mode==='edit'}
                         required
                         className="w-full border px-3 py-2"
                         style={TOKEN_SELECT_STYLE}
                       >
+                        {effectiveStopId && !stopOptions.some(option=>option.id===effectiveStopId) ? (
+                          <option value={effectiveStopId} disabled>Original or selected destination unavailable</option>
+                        ) : null}
                         {stopOptions.map((option) => (
                           <option key={option.id} value={option.id}>
                             {option.label}
                           </option>
                         ))}
                       </select>
+                      {mode==='edit' ? <p className="text-xs text-secondary">This expense keeps its original destination, currency and exchange rate.</p> : null}
                     </div>
                   </div>
 
@@ -1688,9 +1782,11 @@ function ExpenseFormInner({
                       name="notes"
                       label="Notes (Optional)"
                       placeholder="Receipt number, table note, or context..."
-                      value={notes}
-                      onChangeText={setNotes}
+                      value={protectedNote ? '' : notes}
+                      disabled={protectedNote}
+                      onChangeText={(value)=>{setNotesTouched(true);setNotes(value);}}
                     />
+                    {protectedNote ? <p role="status" className="text-xs">This note is protected and will be left unchanged.</p> : null}
 
                     {/* Tags */}
                     <div className="space-y-2">
@@ -2116,7 +2212,7 @@ function ExpenseFormInner({
                             variant={
                               percentIsValid
                                 ? 'success'
-                                : remainingPercent < 0
+                                : !percentageInputsValid || remainingPercent < 0
                                   ? 'danger'
                                   : 'warning'
                             }
@@ -2124,7 +2220,7 @@ function ExpenseFormInner({
                           >
                             {percentIsValid
                               ? '100% Balanced'
-                              : remainingPercent > 0
+                              : !percentageInputsValid ? 'Invalid percentage' : remainingPercent > 0
                                 ? `${remainingPercent.toFixed(2)}% left`
                                 : `Over by ${Math.abs(remainingPercent).toFixed(2)}%`}
                           </Badge>
@@ -2148,7 +2244,9 @@ function ExpenseFormInner({
                             color: 'var(--token-semantic-colors-feedback-warning-text)',
                           }}
                         >
-                          {remainingPercent > 0
+                          {!percentageInputsValid
+                            ? 'Enter a percentage from 0 to 100 for each member.'
+                            : remainingPercent > 0
                             ? `${formatCurrency((parsedAmount * remainingPercent) / 100, currency)} unallocated (${remainingPercent.toFixed(2)}% remaining). Percentages must total 100% before continuing.`
                             : `Allocated total exceeds ${formatCurrency(parsedAmount, currency)} by ${formatCurrency((parsedAmount * Math.abs(remainingPercent)) / 100, currency)} (${Math.abs(remainingPercent).toFixed(2)}% over). Percentages must total 100%.`}
                         </div>
@@ -2169,7 +2267,7 @@ function ExpenseFormInner({
                               {member.displayName}
                             </Typography>
                             <Typography variant="caption" color="textTertiary" className="tabular-nums">
-                              {formatCurrency(previewAmountByUserId[member.userId] ?? 0, currency)}
+                              {percentageInputsValid ? formatCurrency(previewAmountByUserId[member.userId] ?? 0, currency) : '—'}
                             </Typography>
                           </div>
                           <div className="w-28 shrink-0">
@@ -2179,6 +2277,8 @@ function ExpenseFormInner({
                               min="0"
                               max="100"
                               value={percentageByMember[member.userId] ?? '0'}
+                              aria-label={`Percentage for ${member.displayName}`}
+                              error={parsePercentageInput(percentageByMember[member.userId] ?? '') === null ? 'Use 0–100' : undefined}
                               onChangeText={(val) =>
                                 setPercentageByMember((prev) => ({
                                   ...prev,
@@ -2287,7 +2387,7 @@ function ExpenseFormInner({
                             Share Units Per Member
                           </Typography>
                           <Badge variant={sharesAreValid && totalShares > 0 ? 'info' : 'warning'} size="sm">
-                            {sharesAreValid ? `${totalShares} total ${totalShares === 1 ? 'share' : 'shares'}` : 'Whole share units required'}
+                            {sharesAreValid ? `${totalShares} total ${totalShares === 1 ? 'share' : 'shares'}` : 'Invalid share units'}
                           </Badge>
                         </div>
                         <Button
@@ -2300,8 +2400,12 @@ function ExpenseFormInner({
                         </Button>
                       </div>
 
+                      <Typography variant="caption" color="textSecondary">
+                        {SHARE_WEIGHT_HELP}
+                      </Typography>
                       {activeMembers.map((member) => {
-                        const unitCount = parseShareWeight(sharesByMember[member.userId] ?? '1') ?? 0;
+                        const rawWeight = sharesByMember[member.userId] ?? '1';
+                        const unitCount = parseShareWeight(rawWeight);
                         return (
                           <div
                             key={member.userId}
@@ -2317,14 +2421,14 @@ function ExpenseFormInner({
                                 {member.displayName}
                               </Typography>
                               <Typography variant="caption" color="textTertiary" className="tabular-nums">
-                                {formatCurrency(previewAmountByUserId[member.userId] ?? 0, currency)}
+                                {sharesAreValid && totalShares > 0 ? formatCurrency(previewAmountByUserId[member.userId] ?? 0, currency) : '—'}
                               </Typography>
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
                               <button
                                 type="button"
                                 aria-label={`Decrease shares for ${member.displayName}`}
-                                disabled={unitCount <= 0}
+                                disabled={unitCount === null || unitCount <= 0}
                                 onClick={() => handleStepShares(member.userId, -1)}
                                 className="inline-flex h-9 w-9 cursor-pointer items-center justify-center border font-bold transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-40"
                                 style={{
@@ -2336,14 +2440,15 @@ function ExpenseFormInner({
                               >
                                 −
                               </button>
-                              <div className="w-16">
+                              <div className="w-28 sm:w-32">
                                 <Input
                                   type="number"
-                                  step="1"
+                                  step="0.001"
                                   min="0"
-                                  value={sharesByMember[member.userId] ?? '1'}
+                                  max={MAX_SHARE_WEIGHT}
+                                  value={rawWeight}
                                   aria-label={`Share units for ${member.displayName}`}
-                                  error={parseShareWeight(sharesByMember[member.userId] ?? '1') === null ? 'Whole numbers only' : undefined}
+                                  error={unitCount === null ? 'Use up to 3 decimals within the allowed range' : undefined}
                                   onChangeText={(val) =>
                                     setSharesByMember((prev) => ({
                                       ...prev,
@@ -2356,6 +2461,7 @@ function ExpenseFormInner({
                               <button
                                 type="button"
                                 aria-label={`Increase shares for ${member.displayName}`}
+                                disabled={stepShareWeight(rawWeight, 1) === null}
                                 onClick={() => handleStepShares(member.userId, 1)}
                                 className="inline-flex h-9 w-9 cursor-pointer items-center justify-center border font-bold transition-colors hover:bg-surface-muted"
                                 style={{
@@ -2502,7 +2608,7 @@ function ExpenseFormInner({
                     </Typography>
                     {currency !== baseCurrency ? (
                       <Typography variant="caption" color="textSecondary">
-                        ≈ {formatCurrency(parsedAmount * exchangeRate, baseCurrency)}
+                        {baseAmountPreview!==null ? `≈ ${formatCurrency(baseAmountPreview,baseCurrency)}` : 'Base equivalent unavailable'}
                       </Typography>
                     ) : null}
                   </div>
@@ -2639,10 +2745,30 @@ function ExpenseFormInner({
 
       {/* Solid Footer Action Bar */}
       <Card variant="outlined" padding="sm">
-        {saveError && (
+        {rateReviewRequired ? (
+          <div role="alert" className="space-y-2 rounded-lg border border-red-400 p-3 text-sm text-red-800 dark:text-red-200">
+            <p><strong>Destination rate review required.</strong> The rate or currency changed or could not be verified. Your draft is still here. Refresh and review the local/base amount before saving again.</p>
+            {rateConflict ? <p>Previously reviewed: {reviewedRateLabel(rateConflict)}</p> : null}
+            {rateRefreshError ? <p>{rateRefreshError}</p> : null}
+            <Button type="button" variant="outline" size="sm" isLoading={refreshingRate} disabled={refreshingRate||isSubmitting} onClick={()=>void refreshDestinationRate()}>Refresh destination rate</Button>
+          </div>
+        ) : reviewedRate ? (
+          <p role="status" className="mb-2 rounded-lg border p-3 text-sm">Rate refreshed: {reviewedRateLabel(reviewedRate)}. Review the currency and base equivalent, then Save again. Nothing was resubmitted automatically.</p>
+        ) : null}
+        {saveError && !rateConflict && (
           <div role="alert" className="rounded-lg border border-red-400 p-3 text-sm text-red-800 dark:text-red-200">
-            <strong>Save unconfirmed.</strong> {saveError} Your draft is still here.
-            {' '}Check the <a className="underline" href={`/trips/${selectedTripId}/expenses`} target="_blank" rel="noopener noreferrer">trip expenses</a> before retrying to avoid a duplicate.
+            {paymentClaimConflict ? (
+              <>
+                <strong>Allocation change not saved.</strong> {saveError} Your draft is still here.
+                {' '}<a className="underline font-semibold" href={`/settlements/${encodeURIComponent(selectedTripId)}`} target="_blank" rel="noopener noreferrer">Review the settlement in a new tab</a> before submitting another change.
+                {' '}This message does not confirm a change to any payment claim.
+              </>
+            ) : (
+              <>
+                <strong>Save unconfirmed.</strong> {saveError} Your draft is still here.
+                {' '}Check the <a className="underline" href={`/trips/${selectedTripId}/expenses`} target="_blank" rel="noopener noreferrer">trip expenses</a> before retrying{mode === 'add' ? ' to avoid a duplicate.' : '.'}
+              </>
+            )}
           </div>
         )}
         {(currentStep === 2 || submitAttempted) && primarySaveBlocker ? (
@@ -2687,6 +2813,7 @@ function ExpenseFormInner({
                   variant="outline"
                   className="w-full sm:w-auto"
                   onClick={handleNext}
+                  disabled={newExpenseRateUnavailable}
                   rightIcon={<AppIcon name="chevron-right" size={16} />}
                 >
                   Customize Split
@@ -2697,7 +2824,7 @@ function ExpenseFormInner({
                   variant="primary"
                   className="w-full sm:w-auto"
                   isLoading={isSubmitting}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || newExpenseRateUnavailable || rateReviewRequired || refreshingRate}
                   leftIcon={<AppIcon name="check" size={16} />}
                 >
                   {mode === 'edit' ? 'Save Changes' : 'Save Expense'}
@@ -2709,7 +2836,7 @@ function ExpenseFormInner({
                 type="button"
                 variant="primary"
                 className="w-full sm:w-auto"
-                disabled={currentStep === 1 && !canContinueStep1}
+                disabled={newExpenseRateUnavailable || (currentStep === 1 && !canContinueStep1)}
                 onClick={handleNext}
                 rightIcon={<AppIcon name="chevron-right" size={16} />}
               >
@@ -2722,7 +2849,7 @@ function ExpenseFormInner({
                 variant="primary"
                 className="w-full sm:w-auto"
                 isLoading={isSubmitting}
-                disabled={isSubmitting}
+                disabled={isSubmitting || newExpenseRateUnavailable || rateReviewRequired || refreshingRate}
                 leftIcon={<AppIcon name="check" size={16} />}
               >
                 {mode === 'edit' ? 'Save Changes' : 'Save Expense'}
@@ -2787,6 +2914,11 @@ function ExpenseFormInner({
 
 export function ExpenseFormClient(props: ExpenseFormClientProps) {
   const router = useRouter();
+  // Subscribe to account identity so a previous account's financial draft is
+  // never retained when the same trip route is opened by another account.
+  const { user } = useAuth();
+  const formRegion=useRegionStore(state=>state.regionCode);
+  const formScope=getActiveQueryScope();
   const { data: myTripsPages, isLoading: tripsLoading } = useMyTrips();
   const availableTrips = useMemo<ITrip[]>(
     () => myTripsPages?.pages.flatMap((page) => page?.trips || []) ?? [],
@@ -2854,7 +2986,7 @@ export function ExpenseFormClient(props: ExpenseFormClientProps) {
     );
   }
 
-  if (props.mode === 'edit' && (expenseError || !expenseToEdit)) {
+  if (props.mode === 'edit' && (expenseError || !expenseToEdit || (expenseToEdit._id || expenseToEdit.id) !== props.expenseId)) {
     return (
       <RetryErrorState
         title="Unable to Load Expense"
@@ -2888,7 +3020,7 @@ export function ExpenseFormClient(props: ExpenseFormClientProps) {
     );
   }
 
-  const formKey = `${props.mode}_${resolvedTripId}_${expenseToEdit?._id ?? 'new'}`;
+  const formKey = JSON.stringify([user?._id,formRegion,formScope.region,props.mode,resolvedTripId,expenseToEdit?._id ?? 'new']);
 
   return (
     <ExpenseFormInner
@@ -2898,9 +3030,14 @@ export function ExpenseFormClient(props: ExpenseFormClientProps) {
       availableTrips={availableTrips}
       selectedTripId={resolvedTripId}
       onSelectTrip={(nextId) => setSelectedTripIdState(nextId)}
+      onRefreshTrip={async()=>{
+        const result=await refetchTrip();
+        return result.isSuccess ? result.data ?? null : null;
+      }}
       expenseToEdit={(expenseToEdit as EditableExpense | null) ?? undefined}
       presetTitle={props.presetTitle}
       presetAmount={props.presetAmount}
+      presetBookingCurrency={props.presetBookingCurrency}
       presetCategory={props.presetCategory}
       presetNotes={props.presetNotes}
       presetStopId={props.presetStopId}

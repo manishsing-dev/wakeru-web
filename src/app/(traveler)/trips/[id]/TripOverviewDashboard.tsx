@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { useTripAnalytics } from '@/hooks/useExpenses';
 import { formatCurrency, getCategoryMeta } from '@/lib/formatters';
 import type { IExpense } from '@/types/expense.types';
 import type { ITrip, ITripMember } from '@/types/trip.types';
@@ -10,6 +9,7 @@ import {
   computeTripOverviewSnapshot,
   expenseAmountInBase,
   getTripLengthDays,
+  validOverviewCurrency,
 } from './tripOverviewSnapshot';
 import { getRealDestinationStops } from './tripDestinationUtils';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -31,8 +31,11 @@ interface TripOverviewDashboardProps {
   settlementStatus?: 'ready' | 'loading' | 'unavailable' | 'stale';
   expenses: IExpense[];
   expensesLoading?: boolean;
+  expensesFetching?: boolean;
+  expensesComplete?: boolean;
   expensesError?: boolean;
   onRetryExpenses?: () => void;
+  onLoadMoreExpenses?: () => void;
   members: ITripMember[];
   onExpenseClick: (expense: IExpense) => void;
   onAddExpense: () => void;
@@ -80,8 +83,11 @@ export function TripOverviewDashboard({
   settlementStatus = 'unavailable',
   expenses,
   expensesLoading = false,
+  expensesFetching = false,
+  expensesComplete = false,
   expensesError = false,
   onRetryExpenses,
+  onLoadMoreExpenses,
   members,
   onExpenseClick,
   onAddExpense,
@@ -93,59 +99,41 @@ export function TripOverviewDashboard({
   const [activeTab, setActiveTab] = useState<OverviewTab>('budget');
   const [dateRange, setDateRange] = useState<DateRange>('all');
   const [recentCutoff, setRecentCutoff] = useState<number | null>(null);
-  const {
-    data: analyticsData,
-    isLoading: analyticsLoading,
-    isError: analyticsError,
-    refetch: refetchAnalytics,
-  } = useTripAnalytics(tripId);
-
-  const baseCurrency = trip.baseCurrency || 'INR';
+  const baseCurrency = validOverviewCurrency(trip.baseCurrency);
+  const formatAmount = (amount: number | null) =>
+    amount !== null && baseCurrency ? formatCurrency(amount, baseCurrency) : 'Unavailable';
   const totalBudget = trip.totalBudget || trip.budget || plannedBudget || 0;
   const tripDays = getTripLengthDays(trip.startDate, trip.endDate);
-
   const snapshot = useMemo(
-    () =>
-      computeTripOverviewSnapshot({
-        tripTotalSpentBase: trip.totalSpentBase,
-        tripStartDate: trip.startDate,
-        expenses,
-        analyticsData,
-        dateRange,
-        recentCutoffMs: recentCutoff,
-        expensesLoading,
-        analyticsLoading,
-        expensesError,
-        analyticsError,
-      }),
-    [
-      trip.totalSpentBase,
-      trip.startDate,
-      expenses,
-      analyticsData,
-      dateRange,
-      recentCutoff,
-      expensesLoading,
-      analyticsLoading,
-      expensesError,
-      analyticsError,
-    ],
+    () => computeTripOverviewSnapshot({
+      tripId,
+      tripTotalSpentBase: trip.totalSpentBase,
+      tripBaseCurrency: trip.baseCurrency,
+      tripStartDate: trip.startDate,
+      expenses, expensesComplete, expensesFetching, expensesLoading, expensesError,
+      dateRange, recentCutoffMs: recentCutoff,
+    }),
+    [tripId, trip.totalSpentBase, trip.baseCurrency, trip.startDate, expenses, expensesComplete,
+      expensesFetching, expensesLoading, expensesError, dateRange, recentCutoff],
   );
-
   const {
-    totalSpent,
-    visibleExpenses,
-    categoryTotals,
-    topCategory,
-    topCategoryPercent,
-    biggestExpense,
-    dailyTrend,
-    isInitialLoading,
-    isExpensesPending,
+    totalSpent, visibleExpenses, visibleSpent, coverage, activityVerified, ledgerTotalDiffers,
+    categoryTotals, topCategory, topCategoryPercent, biggestExpense, dailyTrend,
+    isInitialLoading, isExpensesPending, hasConfirmedEmptyData,
   } = snapshot;
-  const budgetPercent = totalBudget > 0 ? (totalSpent / totalBudget) * 100 : 0;
+  const budgetPercent = totalSpent !== null && totalBudget > 0 ? (totalSpent / totalBudget) * 100 : null;
   const categoryTotalAmount = categoryTotals.reduce((sum, item) => sum + item.amount, 0);
-  const hasReportError = (expensesError || analyticsError) && expenses.length === 0 && categoryTotals.length === 0;
+  const reportMessage = coverage === 'loading'
+    ? 'Loading current expense rows…'
+    : coverage === 'incomplete'
+      ? 'Not all expense rows are verified as loaded.'
+      : coverage === 'unavailable'
+        ? 'Expense totals unavailable. Some rows, dates or base amounts could not be verified.'
+        : hasConfirmedEmptyData ? 'No expenses in this date range.' : 'No spending in this date range.';
+  const hasReportError = coverage === 'unavailable';
+  const hasCurrentActivity = !isExpensesPending && !expensesError;
+  const confirmedActivityEmpty = activityVerified && visibleExpenses.length === 0;
+  const currencyLabel = baseCurrency || 'Currency unavailable';
 
   const donutData = categoryTotals.map((item) => ({
     label: getCategoryLabel(item.category),
@@ -208,32 +196,22 @@ export function TripOverviewDashboard({
         />
       </div>
 
-      {analyticsError || expensesError ? (
-        <div
-          className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-2.5 text-xs sm:px-7"
-          style={{
-            borderColor: 'var(--token-semantic-colors-border-subtle)',
-            color: 'var(--token-semantic-colors-text-secondary)',
-          }}
-          role="status"
-        >
-          <span>
-            {expensesError
-              ? 'Some trip expenses could not be loaded. Summary values may be incomplete.'
-              : 'Trip analytics are unavailable; showing the expense data currently loaded.'}
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              void refetchAnalytics();
-              onRetryExpenses?.();
-            }}
-          >
-            Retry
-          </Button>
+      {coverage !== 'ready' ? (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 px-5 py-2 text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+          <span>{reportMessage} {coverage === 'incomplete' ? 'Activity and date-filtered totals are not complete.' : null}</span>
+          {coverage === 'incomplete' && onLoadMoreExpenses ? <Button variant="ghost" size="sm" onClick={onLoadMoreExpenses}>Load more expense rows</Button> : null}
+          {coverage !== 'loading' ? <Button variant="ghost" size="sm" onClick={onRetryExpenses}>Retry</Button> : null}
         </div>
       ) : null}
+      {ledgerTotalDiffers && dateRange === 'all' ? (
+        <div role="status" className="px-5 py-2 text-xs" style={{ color: 'var(--token-semantic-colors-feedback-warning-text)' }}>
+          Visible recorded expenses: {formatAmount(visibleSpent)}. Trip spent reported by the server: {formatAmount(totalSpent)}.
+          These scopes or amounts differ; review the ledger before relying on the summary. No payment or adjustment is implied.
+        </div>
+      ) : null}
+      <p className="px-5 py-2 text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+        {dateRange === 'recent' ? 'Last 3 days spent' : 'All trip visible expenses'}: {coverage === 'loading' ? 'Loading…' : formatAmount(visibleSpent)}. Trip budget remains separately reported all-time.
+      </p>
 
       <div className="p-4 sm:p-5">
         {activeTab === 'budget' ? (
@@ -255,9 +233,9 @@ export function TripOverviewDashboard({
                         fontVariantNumeric: 'var(--token-domain-typography-currency-variant)',
                       }}
                     >
-                      {totalBudget > 0 ? formatCurrency(totalBudget, baseCurrency) : 'No limit'}
+                      {totalBudget > 0 ? formatAmount(totalBudget) : 'No limit'}
                     </p>
-                    {totalBudget > 0 ? (
+                    {totalBudget > 0 && totalSpent !== null ? (
                       <span
                         className="rounded-full border px-2.5 py-0.5 font-mono text-[9px] uppercase tracking-wider"
                         style={{
@@ -285,14 +263,14 @@ export function TripOverviewDashboard({
                     }}
                     role="progressbar"
                     aria-label="Trip budget spent"
-                    aria-valuenow={Math.min(Math.round(budgetPercent), 100)}
+                    aria-valuenow={budgetPercent === null ? undefined : Math.min(Math.round(budgetPercent), 100)}
                     aria-valuemin={0}
                     aria-valuemax={100}
                   >
                     <div
                       className="h-full rounded-full transition-all"
                       style={{
-                        width: `${Math.min(Math.max(budgetPercent, 0), 100)}%`,
+                        width: `${Math.min(Math.max(budgetPercent ?? 0, 0), 100)}%`,
                         background:
                           'linear-gradient(90deg, var(--token-domain-colors-expense-category-stay), var(--token-semantic-colors-feedback-warning), var(--token-semantic-colors-feedback-success))',
                       }}
@@ -300,14 +278,14 @@ export function TripOverviewDashboard({
                   </div>
                   <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
                     <span style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                      Spent <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>{formatCurrency(totalSpent, baseCurrency)}</strong>
+                      Reported trip spent (all-time) <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>{formatAmount(totalSpent)}</strong>
                     </span>
                     <span style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                      {totalBudget > totalSpent ? 'Remaining' : totalBudget > 0 ? 'Over by' : 'Budget'}
+                      {totalSpent !== null && totalBudget > totalSpent ? 'Remaining' : totalSpent !== null && totalBudget > 0 ? 'Over by' : 'Budget'}
                       {' '}
                       <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
                         {totalBudget > 0
-                          ? formatCurrency(Math.abs(totalBudget - totalSpent), baseCurrency)
+                          ? formatAmount(totalSpent !== null ? Math.abs(totalBudget - totalSpent) : null)
                           : 'Not set'}
                       </strong>
                     </span>
@@ -317,7 +295,7 @@ export function TripOverviewDashboard({
                 <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <MetricTile
                     label="Plan average"
-                    value={formatCurrency(totalSpent / tripDays, baseCurrency)}
+                    value={formatAmount(totalSpent !== null ? totalSpent / tripDays : null)}
                     detail={`${tripDays} day${tripDays === 1 ? '' : 's'} planned`}
                   />
                   <MetricTile
@@ -329,7 +307,7 @@ export function TripOverviewDashboard({
                           ? `${getCategoryMeta(topCategory.category).emoji} ${getCategoryLabel(topCategory.category)}`
                           : hasReportError
                             ? 'Unavailable'
-                            : 'No expenses'
+                            : hasConfirmedEmptyData ? 'No expenses' : coverage === 'ready' ? 'No spending' : 'Unavailable'
                     }
                     detail={
                       isInitialLoading
@@ -338,7 +316,7 @@ export function TripOverviewDashboard({
                           ? `${topCategoryPercent}% of spend`
                           : hasReportError
                             ? 'Tap Retry above'
-                            : 'Add an expense to begin'
+                            : hasConfirmedEmptyData ? 'No expenses in this range' : coverage === 'ready' ? 'Verified zero spend' : 'Expense rows incomplete'
                     }
                   />
                   <MetricTile
@@ -347,7 +325,7 @@ export function TripOverviewDashboard({
                       (isInitialLoading || isExpensesPending) && !biggestExpense
                         ? 'Loading…'
                         : biggestExpense
-                          ? formatCurrency(expenseAmountInBase(biggestExpense), baseCurrency)
+                          ? formatAmount(expenseAmountInBase(biggestExpense, baseCurrency))
                           : '—'
                     }
                     detail={
@@ -355,7 +333,7 @@ export function TripOverviewDashboard({
                         ? 'Loading trip expenses'
                         : biggestExpense?.title ||
                           biggestExpense?.description ||
-                          (hasReportError ? 'Could not load expenses' : 'No expenses yet')
+                          (hasConfirmedEmptyData ? 'No expenses in this range' : coverage !== 'ready' ? 'Expense amount unavailable' : 'No spending')
                     }
                   />
                 </div>
@@ -414,7 +392,6 @@ export function TripOverviewDashboard({
                         variant="ghost"
                         size="sm"
                         onClick={() => {
-                          void refetchAnalytics();
                           onRetryExpenses?.();
                         }}
                       >
@@ -426,7 +403,7 @@ export function TripOverviewDashboard({
                       className="w-full py-6 text-center text-xs"
                       style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
                     >
-                      Daily spend will appear after expenses are added.
+                      {hasConfirmedEmptyData ? 'No expenses in this date range.' : coverage === 'ready' ? 'No spending in this date range.' : 'Daily spend unavailable until expense rows are verified.'}
                     </p>
                   )}
                 </div>
@@ -477,7 +454,7 @@ export function TripOverviewDashboard({
                     );
                   })()}
                   <span className="text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                    {members.filter((m) => m.isActive !== false).length} member{members.filter((m) => m.isActive !== false).length === 1 ? '' : 's'} · {baseCurrency}
+                    {members.filter((m) => m.isActive !== false).length} member{members.filter((m) => m.isActive !== false).length === 1 ? '' : 's'} · {currencyLabel}
                   </span>
                 </div>
               </div>
@@ -520,7 +497,7 @@ export function TripOverviewDashboard({
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-sm font-bold tabular-nums" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
                     {settlementStatus !== 'ready' ? (settlementStatus === 'loading' ? 'Updating balances…' : settlementStatus === 'stale' ? 'Balances need recalculation' : 'Balances unavailable') : pendingSettlementsCount > 0
-                      ? `${pendingSettlementsCount} open · ${formatCurrency(pendingSettlementAmount, baseCurrency)}`
+                      ? `${pendingSettlementsCount} open · ${formatAmount(pendingSettlementAmount)}`
                       : 'All settled'}
                   </span>
                   {typeof planningProgressOverall === 'number' ? (
@@ -544,7 +521,7 @@ export function TripOverviewDashboard({
                     className="font-mono text-[10px] uppercase tracking-[0.15em]"
                     style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
                   >
-                    Recent Expenses ({isExpensesPending && visibleExpenses.length === 0 ? '…' : visibleExpenses.length})
+                    Recent Expenses ({isExpensesPending ? '…' : !hasCurrentActivity ? 'unavailable' : !activityVerified ? `${visibleExpenses.length} loaded, unverified` : visibleExpenses.length})
                   </span>
                   <button
                     type="button"
@@ -568,7 +545,7 @@ export function TripOverviewDashboard({
                           {exp.title || exp.description || 'Expense'}
                         </span>
                         <span className="shrink-0 font-bold tabular-nums" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                          {formatCurrency(expenseAmountInBase(exp), baseCurrency)}
+                          {formatAmount(expenseAmountInBase(exp, baseCurrency))}
                         </span>
                       </button>
                     ))}
@@ -583,7 +560,7 @@ export function TripOverviewDashboard({
                   </p>
                 ) : (
                   <p className="text-xs" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
-                    No expenses recorded yet.
+                    {confirmedActivityEmpty ? 'No expenses in this date range.' : 'Expense coverage unavailable.'}
                   </p>
                 )}
               </div>
@@ -653,7 +630,7 @@ export function TripOverviewDashboard({
                           className="min-w-[78px] text-right text-sm font-bold"
                           style={{ color: 'var(--token-semantic-colors-text-primary)' }}
                         >
-                          {formatCurrency(item.amount, baseCurrency)}
+                          {formatAmount(item.amount)}
                         </span>
                       </span>
                     </li>
@@ -667,12 +644,13 @@ export function TripOverviewDashboard({
             <OverviewStatusState
               message="Could not load category breakdown."
               onRetry={() => {
-                void refetchAnalytics();
                 onRetryExpenses?.();
               }}
             />
-          ) : (
+          ) : hasConfirmedEmptyData ? (
             <EmptyAnalytics onAddExpense={onAddExpense} />
+          ) : (
+            <OverviewStatusState message={reportMessage} />
           )
         ) : null}
 
@@ -695,6 +673,7 @@ export function TripOverviewDashboard({
                   .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
                   .slice(0, 8)}
                 members={members}
+                reportBaseCurrency={baseCurrency}
                 tripStartDate={trip.startDate}
                 tripEndDate={trip.endDate}
                 onExpenseClick={onExpenseClick}
@@ -705,12 +684,13 @@ export function TripOverviewDashboard({
               <OverviewStatusState
                 message="Could not load trip transactions."
                 onRetry={() => {
-                  void refetchAnalytics();
-                  onRetryExpenses?.();
+                    onRetryExpenses?.();
                 }}
               />
-            ) : (
+            ) : confirmedActivityEmpty ? (
               <EmptyAnalytics onAddExpense={onAddExpense} />
+            ) : (
+              <OverviewStatusState message={reportMessage} />
             )}
           </div>
         ) : null}
@@ -823,13 +803,13 @@ function EmptyAnalytics({ onAddExpense }: { onAddExpense: () => void }) {
         className="mt-3 text-sm font-semibold"
         style={{ color: 'var(--token-semantic-colors-text-primary)' }}
       >
-        No expenses to show yet
+        No expenses in this date range
       </p>
       <p
         className="mt-1 max-w-xs text-xs"
         style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
       >
-        Add a trip expense to start tracking your budget and category breakdown.
+        Choose another range or add an expense.
       </p>
       <Button variant="outline" size="sm" onClick={onAddExpense} className="mt-4">
         Add expense

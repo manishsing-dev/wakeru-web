@@ -32,7 +32,7 @@ import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
-import { Skeleton } from '@/design-system/components/Feedback';
+import { RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Avatar, Switch } from '@/design-system/components/Primitives';
@@ -40,9 +40,9 @@ import { SegmentedTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
 
 export function TripSettingsClient({ tripId }: { tripId: string }) {
-  const { data: trip, isLoading } = useTrip(tripId);
+  const { data: trip, isLoading, isPlaceholderData, isError, refetch } = useTrip(tripId);
 
-  if (isLoading && !trip) {
+  if (isPlaceholderData || (isLoading && !trip)) {
     return (
       <div className="w-full space-y-5">
         <Skeleton height={52} />
@@ -54,7 +54,9 @@ export function TripSettingsClient({ tripId }: { tripId: string }) {
     );
   }
 
-  if (!trip) {
+  if (isError) return <RetryErrorState title="Trip settings unavailable" message="Refresh to verify the trip before changing its lifecycle." onRetry={()=>void refetch()} />;
+
+  if (!trip || (trip._id || trip.id) !== tripId) {
     return (
       <Card variant="outlined" padding="lg">
         <Typography variant="bodySm" color="textSecondary">
@@ -199,7 +201,7 @@ function TripSettingsInner({
   };
 
   const handlePermanentDelete = () => {
-    if (!deleteEligibility.canDelete) {
+    if (!isOwner || !deleteEligibility.canDelete) {
       showToast.warning(
         'Archive Required',
         deleteEligibility.reason ||
@@ -216,7 +218,8 @@ function TripSettingsInner({
       onConfirm: () => {
         void deleteMutation
           .mutateAsync(tripId)
-          .then(() => router.replace('/trips'));
+          .then(() => router.replace('/trips'))
+          .catch(() => undefined);
       },
     });
   };

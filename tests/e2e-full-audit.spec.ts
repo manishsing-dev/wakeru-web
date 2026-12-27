@@ -200,7 +200,9 @@ function setupMockRoutes(page: import('@playwright/test').Page, opts?: {
     if (reqUrl.includes('/finance/transactions')) {
       return ok({
         transactions: legacyAndPgTransactions,
-        summary: { baseCurrency: 'INR', totalExpense: 30630, totalIncome: 0, netAmount: -30630 },
+        summary: { baseCurrency: 'INR', totalExpense: 30630, totalIncome: 0, netAmount: -30630, totalLent:0,totalBorrowed:0,totalRepaid:0,
+          byCurrency:{INR:{totalExpense:30630,totalIncome:0,netAmount:-30630,totalLent:0,totalBorrowed:0,totalRepaid:0}},
+          normalization:{status:'single_currency',baseCurrency:'INR'} },
         pagination: { page: 1, limit: 25, total: 2, totalPages: 1, hasMore: false },
       });
     }
@@ -936,6 +938,9 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
       if (reqUrl.includes('/finance/transactions')) {
         return ok({
           transactions: timelineTransactions,
+          summary:{baseCurrency:'INR',totalIncome:30000,totalExpense:10500,netAmount:19500,totalLent:0,totalBorrowed:0,totalRepaid:0,
+            byCurrency:{INR:{totalIncome:30000,totalExpense:10500,netAmount:19500,totalLent:0,totalBorrowed:0,totalRepaid:0}},
+            normalization:{status:'single_currency',baseCurrency:'INR'}},
           pagination: { page: 1, limit: 25, total: timelineTransactions.length, totalPages: 1, hasMore: false },
         });
       }
@@ -946,9 +951,11 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
     await page.goto('/finance/timeline', { waitUntil: 'domcontentloaded' });
 
     await expect(page.getByRole('heading', { name: 'Cashflow Timeline' })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText('TOTAL INFLOW')).toBeVisible();
-    await expect(page.getByText('TOTAL OUTFLOW')).toBeVisible();
-    await expect(page.getByText('NET CASHFLOW')).toBeVisible();
+    const filteredSummary=page.getByRole('region',{name:'Filtered transaction summary'});
+    await expect(filteredSummary.getByText('Income',{exact:true})).toBeVisible();
+    await expect(filteredSummary.getByText('Expense',{exact:true})).toBeVisible();
+    await expect(filteredSummary.getByText('Net (income − expense)',{exact:true})).toBeVisible();
+    await expect(filteredSummary.getByText('₹19,500.00',{exact:true})).toBeVisible();
 
     // Settlement received renders as credit (+) with Settlement received badge rather than Expense (-)
     const stlButton = page.getByRole('button', { name: /Settlement: Received from Trip Split/i });

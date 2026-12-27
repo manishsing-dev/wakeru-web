@@ -1,5 +1,7 @@
 'use client';
 
+import { bookingCostsByStatus } from '@/lib/bookingCostSummary';
+
 import React, { useId, useMemo, useState } from 'react';
 import {
   useBudgetAnalysis,
@@ -104,7 +106,7 @@ export function TravelPlanOverviewBar({
   const travelStyleId = useId();
   const sharedNotesId = useId();
 
-  const { data: budgetAnalysis, isError: budgetError, isPlaceholderData } = useBudgetAnalysis(tripId);
+  const { data: budgetAnalysis, isError: budgetError, isPlaceholderData, isFetching: budgetFetching } = useBudgetAnalysis(tripId);
   const { data: planningProgress } = usePlanningProgress(tripId);
 
   const updatePlanMutation = useUpdateTravelPlan(tripId);
@@ -235,20 +237,19 @@ export function TravelPlanOverviewBar({
     }
   };
 
-  const analysisOverview = budgetError || isPlaceholderData ||
+  const analysisOverview = budgetError || budgetFetching || isPlaceholderData ||
     (plan.budgetOverview?.currency && plan.budgetOverview.currency !== budgetAnalysis?.overview?.currency)
     ? undefined : budgetAnalysis?.overview;
   const displayCurrency =
     analysisOverview?.currency || plan.budgetOverview?.currency || baseCurrency;
   const totalBudget = analysisOverview?.totalBudget ?? plan.budgetOverview?.total ?? 0;
   const totalEstimated = analysisOverview?.totalEstimated ?? 0;
-  const bookedTotal =
-    (budgetAnalysis?.plannedCosts?.flights ?? 0) +
-    (budgetAnalysis?.plannedCosts?.accommodation ?? 0) +
-    (budgetAnalysis?.plannedCosts?.transport ?? 0);
+  const bookingCosts = bookingCostsByStatus([
+    ...(plan.flightDetails ?? []), ...(plan.accommodationDetails ?? []), ...(plan.transportDetails ?? []),
+  ]);
   const totalSpent = analysisOverview?.totalSpent ?? 0;
   const hasAnyBudgetNumbers =
-    totalBudget > 0 || totalEstimated > 0 || bookedTotal > 0 || totalSpent > 0;
+    totalBudget > 0 || totalEstimated > 0 || bookingCosts.active.length > 0 || bookingCosts.cancelled.length > 0 || bookingCosts.activeUnknownCount > 0 || bookingCosts.cancelledUnknownCount > 0 || totalSpent > 0;
   const effectiveJoined = joinedMemberCount ?? plan.groupSize ?? 1;
   const effectivePlanned = plannedGroupSize ?? plan.groupSize;
 
@@ -365,9 +366,9 @@ export function TravelPlanOverviewBar({
               ) : null}
             </div>
 
-            {budgetError || isPlaceholderData || !analysisOverview ? (
+            {budgetError || budgetFetching || isPlaceholderData || !analysisOverview ? (
               <p role="status" className="text-xs">
-                {budgetError || (!isPlaceholderData && budgetAnalysis) ? 'Budget totals unavailable. Check the currencies and try again.' : 'Checking budget totals…'}
+                {budgetError || (!budgetFetching && !isPlaceholderData && budgetAnalysis) ? 'Budget totals unavailable. Check the currencies and try again.' : 'Checking budget totals…'}
               </p>
             ) : hasAnyBudgetNumbers ? (
               <div className="grid grid-cols-3 gap-2 text-xs">
@@ -395,11 +396,20 @@ export function TravelPlanOverviewBar({
                   }}
                 >
                   <span className="block text-[11px]" style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
-                    Booked
+                    Active booked cost (recorded currency)
                   </span>
-                  <p className="mt-0.5 truncate font-bold tabular-nums" style={{ ...NUMERIC_STYLE, color: 'var(--token-semantic-colors-text-primary)' }}>
-                    {formatCurrency(bookedTotal, displayCurrency)}
-                  </p>
+                  {bookingCosts.active.length > 0 ? bookingCosts.active.map(({currency, amount}) => (
+                    <p key={currency} className="mt-0.5 font-bold tabular-nums" style={{ ...NUMERIC_STYLE, color: 'var(--token-semantic-colors-text-primary)' }}>
+                      {currency} {formatCurrency(amount, currency)}
+                    </p>
+                  )) : bookingCosts.activeUnknownCount===0 ? <p className="mt-0.5 font-bold">No active recorded costs</p> : null}
+                  {bookingCosts.activeUnknownCount > 0 && <p className="mt-1 text-[11px]">Active cost currency unavailable ({bookingCosts.activeUnknownCount})</p>}
+                  {bookingCosts.cancelled.length > 0 ? (
+                    <p className="mt-1 text-[11px]" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                      Cancelled records: {bookingCosts.cancelled.map(({currency, amount}) => `${currency} ${formatCurrency(amount, currency)}`).join(' · ')}. Not a refund.
+                    </p>
+                  ) : null}
+                  {bookingCosts.cancelledUnknownCount > 0 && <p className="mt-1 text-[11px]">Cancelled cost currency unavailable ({bookingCosts.cancelledUnknownCount}). Not a refund.</p>}
                 </div>
                 <div
                   className="border p-2"

@@ -6,7 +6,7 @@ export function generateMetadata(): Metadata {
   return {
     title: 'Trip Story Recap | Wakeru',
     description:
-      'Step through an interactive slide story of your trip highlights, spending numbers, and crew roles.',
+      'Open a private trip passport or revisit your original trip story recap.',
   };
 }
 
@@ -16,5 +16,5 @@ export default async function TripStoryPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <TripStoryClient tripId={id} />;
+  return <TripStoryClient key={id} tripId={id} />;
 }

@@ -308,9 +308,11 @@ export function useDeleteBudget() {
   });
 }
 
-export function useBudgetCategories() {
+export function useBudgetCategories(month: string) {
+  // The endpoint accepts no month filter and always reports the current UTC month.
   return useQuery({
-    queryKey: [...financeKeys.all, 'budgetCategories'],
+    queryKey: [...financeKeys.all, 'budgetCategories', month],
+    enabled: month === new Date().toISOString().slice(0, 7),
     queryFn: async () => {
       const response = await financeApi.getBudgetCategories();
       return response.data || [];

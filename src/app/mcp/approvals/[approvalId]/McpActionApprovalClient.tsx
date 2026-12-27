@@ -1,10 +1,13 @@
 'use client';
 
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { apiClient, type ApiResponse } from '@/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
+import { useRegionStore } from '@/stores/region.store';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { exactMcpApproval, isMcpPending, sameMcpApprovalReview, confirmsMcpDecision, mcpApprovalStatusText, type ApprovalRecord } from '@/lib/mcpApprovalReview';
 import { showToast } from '@/stores/toast.store';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
@@ -13,18 +16,6 @@ import { Card } from '@/design-system/components/Card';
 import { Skeleton } from '@/design-system/components/Feedback';
 import { Typography } from '@/design-system/components/Typography';
 
-interface ApprovalRecord {
-  id: string;
-  action: 'create_trip' | 'add_stop' | 'add_itinerary_activity' | 'send_invite' | string;
-  targetTripId: string | null;
-  clientId: string;
-  clientName: string;
-  connectionNickname?: string | null;
-  status: string;
-  expired: boolean;
-  expiresAt: string;
-  preview: Record<string, unknown>;
-}
 
 const ACTION_TITLES: Record<string, string> = {
   update_itinerary_activity: 'Review activity changes',
@@ -45,72 +36,78 @@ const ACTION_TITLES: Record<string, string> = {
 };
 
 export function McpActionApprovalClient({ approvalId }: { approvalId: string }) {
-  const router = useRouter();
-  const queryClient = useQueryClient();
-  const headingId = useId();
-  const statusId = useId();
-
-  const { user, isAuthenticated, isInitialized } = useAuth();
-  const [submitting, setSubmitting] = useState<'approve' | 'deny' | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isInitialized || isAuthenticated) return;
-    router.replace(`/login?next=${encodeURIComponent(`/mcp/approvals/${approvalId}`)}`);
-  }, [isInitialized, isAuthenticated, approvalId, router]);
-
-  const approvalQuery = useQuery({
-    queryKey: ['mcp', 'approval', approvalId],
-    enabled: isInitialized && isAuthenticated && Boolean(approvalId),
-    retry: false,
-    queryFn: async () => {
-      const res = await apiClient.get<ApiResponse<ApprovalRecord>>(
-        `/mcp/approvals/${encodeURIComponent(approvalId)}`,
-        { skipRetry: true },
-      );
-      return res.data || null;
+  const router=useRouter();
+  const {user,isAuthenticated,isInitialized}=useAuth();
+  const region=useRegionStore(state=>state.regionCode);
+  const scope=getActiveQueryScope();
+  useEffect(()=>{
+    if(isInitialized&&!isAuthenticated)
+      router.replace(`/login?next=${encodeURIComponent(`/mcp/approvals/${approvalId}`)}`);
+  },[isInitialized,isAuthenticated,router,approvalId]);
+  if(!isInitialized||!isAuthenticated||!user?._id||scope.userId!==user._id||scope.region!==region)
+    return <main className="mx-auto max-w-xl px-4 py-12 space-y-4"><Skeleton height={48}/><Skeleton height={240}/></main>;
+  return <ScopedMcpApproval key={JSON.stringify([scope.userId,scope.region,approvalId])} approvalId={approvalId} scope={scope}/>;
+}
+function ScopedMcpApproval({approvalId,scope}:{approvalId:string;scope:QueryScope}){
+  const {user}=useAuth();
+  const headingId=useId(),statusId=useId();
+  const [submitting,setSubmitting]=useState<'approve'|'deny'|null>(null);
+  const [actionError,setActionError]=useState<string|null>(null);
+  const [decisionAttempted,setDecisionAttempted]=useState(false);
+  const decisionLock=useRef(false),mounted=useRef(false);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
+  const scopeCurrent=()=>{
+    const active=getActiveQueryScope();
+    return mounted.current&&active.userId===scope.userId&&active.region===scope.region;
+  };
+  const approvalQuery=useQuery({
+    queryKey:['mcp','approval',scope.userId,scope.region,approvalId],
+    enabled:Boolean(approvalId),
+    retry:false,
+    refetchOnWindowFocus:true,
+    refetchInterval:query=>['approved','executing'].includes(query.state.data?.status||'')?5000:false,
+    refetchIntervalInBackground:false,
+    queryFn:async()=>{
+      const res=await apiClient.get<ApiResponse<ApprovalRecord>>(`/mcp/approvals/${encodeURIComponent(approvalId)}`,{skipRetry:true});
+      const value=exactMcpApproval(res.data,approvalId);
+      if(!value||!scopeCurrent())throw new Error('Approval unavailable');
+      return value;
     },
   });
-
-  const record = approvalQuery.data ?? null;
-  const queryError =
-    approvalQuery.error instanceof Error ? approvalQuery.error.message : null;
-  const errorMsg = actionError || queryError;
-
-  const handleDecision = async (decision: 'approve' | 'deny') => {
-    if (!record || submitting) return;
-    setSubmitting(decision);
-    setActionError(null);
-    try {
-      await apiClient.post<ApiResponse<{ id: string; status: string }>>(
-        `/mcp/approvals/${encodeURIComponent(approvalId)}/decision`,
-        { decision },
-        { skipRetry: true },
-      );
-      await queryClient.invalidateQueries({ queryKey: ['mcp', 'approval', approvalId] });
-      showToast.success(
-        decision === 'approve' ? 'Action Approved' : 'Action Denied',
-        decision === 'approve'
-          ? 'Return to your AI client to complete this step.'
-          : 'The requested change was cancelled.',
-      );
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Approval update failed.';
-      setActionError(msg);
-      showToast.error('Approval Failed', msg);
-    } finally {
-      setSubmitting(null);
+  // A previously authorized preview must not survive denial, a failed refresh,
+  // changed route/account, or a query currently checking authorization.
+  const record=approvalQuery.isSuccess&&!approvalQuery.isFetching?approvalQuery.data:null;
+  const queryError=approvalQuery.isError?'Could not verify this approval for the current account. Refresh status to try again.':null;
+  const errorMsg=queryError||actionError;
+  const canDecide=isMcpPending(record)&&!submitting&&!decisionAttempted;
+  const handleDecision=async(decision:'approve'|'deny')=>{
+    if(!canDecide||!isMcpPending(record)||!scopeCurrent()||decisionLock.current)return;
+    decisionLock.current=true;setSubmitting(decision);setActionError(null);
+    let attempted=false;
+    try{
+      const refreshed=await approvalQuery.refetch();
+      if(!scopeCurrent())return;
+      const current=refreshed.isSuccess?refreshed.data:null;
+      if(!isMcpPending(current)||!sameMcpApprovalReview(record,current)){
+        setActionError('Approval details or status changed. Review the current request; no decision was submitted.');
+        return;
+      }
+      attempted=true;setDecisionAttempted(true);
+      const response=await apiClient.post<ApiResponse<{id:string;status:string}>>(
+        `/mcp/approvals/${encodeURIComponent(approvalId)}/decision`,{decision},{skipRetry:true});
+      if(!scopeCurrent())return;
+      if(!confirmsMcpDecision(response.data,approvalId,decision))throw Error('Unconfirmed decision');
+      await approvalQuery.refetch();
+      if(!scopeCurrent())return;
+      showToast.success(decision==='approve'?'Action Approved':'Action Denied',decision==='approve'?'The decision was recorded. Execution must still be verified.':'The decision was recorded.');
+    }catch{
+      if(!scopeCurrent())return;
+      setActionError(attempted?'Decision outcome not confirmed. Refresh status and inspect the saved trip; do not resubmit this approval.':'Could not refresh the approval. No decision was submitted.');
+      if(attempted)await approvalQuery.refetch();
+    }finally{
+      decisionLock.current=false;if(scopeCurrent())setSubmitting(null);
     }
   };
-
-  if (!isInitialized || !isAuthenticated) {
-    return (
-      <main className="mx-auto max-w-xl px-4 py-12 space-y-4">
-        <Skeleton height={48} />
-        <Skeleton height={240} />
-      </main>
-    );
-  }
 
   const title = record ? ACTION_TITLES[record.action] || `Approve ${record.action}` : 'Confirm AI Action';
   const preview = record?.preview || {};
@@ -196,7 +193,9 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
           ) : null}
         </div>
 
-        {approvalQuery.isLoading ? (
+        <Button type="button" size="sm" variant="outline" disabled={approvalQuery.isFetching||submitting!==null} onClick={()=>void approvalQuery.refetch()}>Refresh approval status</Button>
+
+        {approvalQuery.isFetching ? (
           <div className="space-y-3">
             <Skeleton height={80} />
             <Skeleton height={120} />
@@ -229,7 +228,7 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
                 <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
                   Status:
                 </strong>{' '}
-                {record.expired && record.status === 'pending' ? 'expired' : record.status}
+                {record.status === 'pending' && !isMcpPending(record) ? 'expired' : record.status}
               </p>
               <p>
                 <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
@@ -478,7 +477,7 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
               </pre>
             </div>
 
-            {record.status === 'pending' && !record.expired ? (
+            {canDecide ? (
               <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
                 <Button
                   type="button"
@@ -508,15 +507,9 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
                   color: 'var(--token-semantic-colors-text-primary)',
                 }}
               >
-                {record.status === 'approved'
-                  ? 'Approved! Return to your AI assistant to complete execution.'
-                  : record.status === 'executed'
-                    ? 'This approved action has already been executed safely.'
-                    : record.status === 'partial_failed'
-                      ? 'This action partially completed and needs recovery inspection. Check the saved trip before retrying.'
-                      : record.status === 'cancelled'
-                        ? 'This approval was cancelled because its OAuth grant was revoked.'
-                        : 'This approval request is no longer pending.'}
+                {decisionAttempted&&isMcpPending(record)
+                  ? 'Decision already attempted. Refresh status; do not resubmit while the outcome is unconfirmed.'
+                  : mcpApprovalStatusText(record)}
               </p>
             )}
           </form>

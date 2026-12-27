@@ -4,7 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/features/auth/AuthContext';
-import { useVendorDashboard } from '@/hooks/useLocal';
+import { useVendorDashboardSummary } from '@/hooks/useLocal';
 import { getUserActiveMode } from '@/lib/roleHelpers';
 import { AppIcon, type AppIconName } from './AppIcon';
 
@@ -29,7 +29,7 @@ export function CustomBottomTabBar({
   const { user } = useAuth();
   const activeMode = getUserActiveMode(user);
   const isBusiness = activeMode === 'vendor' || pathname.startsWith('/vendor');
-  const { data: vendorDash } = useVendorDashboard(isBusiness);
+  const { data: vendorDash } = useVendorDashboardSummary(isBusiness);
 
   const navItems: BottomNavItem[] = isBusiness
     ? [

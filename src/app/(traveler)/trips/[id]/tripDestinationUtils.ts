@@ -139,9 +139,13 @@ export function formatExpenseStopOptions(
 
 /** Display route order for repeated destination names without changing their stored IDs or names. */
 export function formatPlannerStopOptions(stops: IStop[], tripTitle?: string) {
-  const realStops = getRealDestinationStops(stops, tripTitle);
-  return realStops.map((stop, index) => ({
-    id: stop._id || stop.id,
-    label: `Stop ${index + 1} · ${getStopDisplayLabel(stop, tripTitle)}`,
-  }));
+  return stops.flatMap((stop, index) => {
+    const id = stop._id || stop.id;
+    if (!id || isPlaceholderStop(stop, tripTitle)) return [];
+    const country = stop.country?.trim() || stop.countryCode?.trim();
+    const date = (value?: string) => /^\d{4}-\d{2}-\d{2}$/.test(value?.slice(0, 10) || '') ? value!.slice(0, 10) : '';
+    const start = date(stop.startDate), end = date(stop.endDate);
+    const dateRange = start && end && start !== end ? `${start} – ${end}` : start || end;
+    return [{ id, label: [`Stop ${index + 1} · ${getStopDisplayLabel(stop, tripTitle)}`, country, dateRange].filter(Boolean).join(' · ') }];
+  });
 }

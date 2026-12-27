@@ -5,8 +5,16 @@ import { localDiscoverApi } from '@/api/discover';
 import { localMasterApi, localServicesApi } from '@/api/master';
 import { localVendorApi } from '@/api/vendor';
 import { localAdminApi } from '@/api/admin';
+import { isAdminUser } from '@/lib/roleHelpers';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useRegionStore } from '@/stores/region.store';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { safeVendorReservation,type SafeVendorReservation } from '@/lib/vendorReservationProof';
+import { currentVendorBookingDetail,currentVendorBookingListRow } from '@/lib/vendorBookingReview';
+import { vendorFinanceScope,ownedVendorRow,ownedVendorRows,ownedVendorPayoutSettings,type VendorFinanceScope } from '@/lib/vendorFinanceScope';
+import { sameClaimScope } from '@/lib/settlementClaimNotifications';
+import { liveReservationVoucher } from '@/lib/reservationVoucherProof';
+import { ownedBookingStatus } from '@/lib/ownedBookingStatus';
 import {
   buildMasterLookupIndex,
   filterActiveSorted,
@@ -48,7 +56,6 @@ const MASTER_BOOTSTRAP_STORAGE_PREFIX = 'wakeru:master_bootstrap:';
 const GEO_STORAGE_PREFIX = 'wakeru:geo:';
 const FX_STORAGE_PREFIX = 'wakeru:fx:';
 const BOOKINGS_VAULT_KEY = 'wakeru:voucher_bookings_v1';
-const VOUCHERS_VAULT_KEY = 'wakeru:vouchers_v1';
 const MASTER_STALE_TIME_MS = 1000 * 60 * 60 * 12;
 const MASTER_GC_TIME_MS = 1000 * 60 * 60 * 24;
 const GEO_STALE_TIME_MS = 1000 * 60 * 60 * 12;
@@ -106,22 +113,6 @@ function getCachedBookings(): BookingRequest[] {
   return map ? Object.values(map) : [];
 }
 
-function getCachedBookingDetail(id: string): BookingRequest | undefined {
-  const map = readStorageJson<Record<string, BookingRequest>>(BOOKINGS_VAULT_KEY);
-  return map?.[id];
-}
-
-function saveCachedVoucher(resv: Reservation): void {
-  if (!resv?.id) return;
-  const existing = readStorageJson<Record<string, Reservation>>(VOUCHERS_VAULT_KEY) || {};
-  existing[resv.id] = resv;
-  writeStorageJson(VOUCHERS_VAULT_KEY, existing);
-}
-
-function getCachedVoucher(id: string): Reservation | undefined {
-  const map = readStorageJson<Record<string, Reservation>>(VOUCHERS_VAULT_KEY);
-  return map?.[id];
-}
 
 // ============================================================
 // Discovery & Business Hooks
@@ -276,47 +267,65 @@ export function useTravelerBookings() {
   });
 }
 
+/** Checkout detail is live owned data only, never a stale vault cache after denial. */
 export function useTravelerBookingDetail(id?: string) {
+  const scope=getActiveQueryScope();
   return useQuery({
-    queryKey: queryKeys.local.travelerBookingDetail(id || ''),
-    queryFn: async () => {
-      if (!id) return null;
-      try {
-        const res = await localDiscoverApi.getTravelerBookingDetail(id);
-        const data = res?.data ?? null;
-        if (data) saveCachedBookings([data]);
-        return data;
-      } catch (err) {
-        const cached = getCachedBookingDetail(id);
-        if (cached) return cached;
-        throw err;
+    queryKey:queryKeys.local.travelerBookingDetail(id||''),
+    queryFn:async()=>{
+      if(!id)return null;
+      const res=await localDiscoverApi.getTravelerBookingDetail(id);
+      if(!sameClaimScope(scope,getActiveQueryScope()))throw Error('Booking account changed');
+      const data=res?.data??null;
+      if(data){
+        const owned=data as BookingRequest & {travelerUserId?:string|null;regionCode?:string|null};
+        if(owned.id!==id||!(owned.travelerUserId===scope.userId||(owned.travelerUserId===null&&Boolean(owned.travelerHash)))||
+          (owned.regionCode!=null&&owned.regionCode!==scope.region))throw Error('Booking ownership or identity unavailable');
       }
+      return data;
     },
-    initialData: () => (id ? getCachedBookingDetail(id) : undefined),
-    initialDataUpdatedAt: 0,
-    enabled: Boolean(id),
+    enabled:Boolean(id)&&scope.userId!=='anon',
+    staleTime:0,
+    retry:false,
   });
 }
 
-export function useTravelerReservationDetail(id?: string) {
+/** Authoritative read-only payment state; no stale or cached checkout decisions. */
+export function useOwnedBookingPaymentStatus(id?:string){
+  const scope=getActiveQueryScope();
   return useQuery({
-    queryKey: queryKeys.local.travelerReservationDetail(id || ''),
-    queryFn: async () => {
-      if (!id) return null;
-      try {
-        const res = await localDiscoverApi.getTravelerReservationDetail(id);
-        const data = res?.data ?? null;
-        if (data) saveCachedVoucher(data);
-        return data;
-      } catch (err) {
-        const cached = getCachedVoucher(id);
-        if (cached) return cached;
-        throw err;
-      }
+    queryKey:[...queryKeys.local.travelerBookingDetail(id||''),'payment-status'],
+    queryFn:async()=>{
+      if(!id)return null;
+      const result=await localDiscoverApi.getTravelerBookingPaymentStatus(id);
+      if(!sameClaimScope(scope,getActiveQueryScope()))throw Error('Booking account changed');
+      const status=ownedBookingStatus(result?.data,id);
+      if(!status)throw Error('Owned payment status unavailable');
+      return status;
     },
-    initialData: () => (id ? getCachedVoucher(id) : undefined),
-    initialDataUpdatedAt: 0,
-    enabled: Boolean(id),
+    enabled:Boolean(id)&&scope.userId!=='anon',
+    staleTime:0,
+    retry:false,
+  });
+}
+
+/** Current-owner live reservation metadata only. Existing vault storage is left
+ * untouched; it cannot prove account/region ownership or credential validity. */
+export function useTravelerReservationDetail(id?:string){
+  const scope=getActiveQueryScope();
+  return useQuery({
+    queryKey:queryKeys.local.travelerReservationDetail(id||''),
+    queryFn:async()=>{
+      if(!id)return null;
+      const result=await localDiscoverApi.getTravelerReservationDetail(id);
+      if(!sameClaimScope(scope,getActiveQueryScope()))throw Error('Reservation account changed');
+      const voucher=liveReservationVoucher(result?.data,id,scope);
+      if(!voucher)throw Error('Reservation ownership or identity unavailable');
+      return voucher;
+    },
+    enabled:Boolean(id)&&scope.userId!=='anon',
+    staleTime:0,
+    retry:false,
   });
 }
 
@@ -934,12 +943,8 @@ export function useVendorDashboard(enabled = true) {
 }
 
 export function useVendorDashboardSummary(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.local.vendorDashboardSummary,
-    queryFn: async ({ signal }) => localVendorApi.getDashboardSummary(signal),
-    enabled,
-    staleTime: 20 * 1000,
-  });
+  return useVendorFinanceRead(queryKeys.local.vendorDashboardSummary,(scope,signal)=>
+    localVendorApi.getDashboardSummary({signal,regionCode:scope.region}),enabled);
 }
 
 export function useActivateBusinessMode() {
@@ -1112,16 +1117,13 @@ export function useVendorLeads(businessId?: string, enabled = true) {
   });
 }
 
-export function useVendorBookingDetail(requestId?: string, enabled = true) {
-  return useQuery({
-    queryKey: ['local', 'vendor', 'bookingDetail', requestId || ''],
-    queryFn: async () => {
-      if (!requestId) return null;
-      const res = await localVendorApi.getBookingRequestDetail(requestId);
-      return res?.data ?? null;
-    },
-    enabled: Boolean(requestId) && enabled,
-  });
+export function useVendorBookingDetail(requestId?: string, enabled = true,scope?:VendorFinanceScope) {
+  return useVendorFinanceRead(['local','vendor','bookingDetail',requestId||''],async(verified,signal)=>{
+    if(!requestId)throw Error('Booking details unavailable');
+    const res=await localVendorApi.getBookingRequestDetail(requestId,{signal,regionCode:verified.region});
+    if(!currentVendorBookingDetail(res,verified,requestId))throw Error('Current booking ownership unavailable');
+    return res.data;
+  },Boolean(requestId)&&enabled,scope);
 }
 
 export function useVendorBookingRequests(businessId?: string, enabled = true) {
@@ -1180,16 +1182,22 @@ export function useVendorCampaigns(businessId?: string) {
   });
 }
 
-export function useVendorAnalytics(businessId?: string, timeframe?: string) {
-  return useQuery({
-    queryKey: queryKeys.local.vendorAnalytics(businessId || '', timeframe),
-    queryFn: async () => {
-      if (!businessId) return null;
-      const res = await localVendorApi.getAnalytics(businessId, timeframe);
-      return res.data ?? null;
-    },
-    enabled: Boolean(businessId),
-  });
+/** Legacy analytics has no authoritative period, completeness or denomination
+ * contract. Require explicit scoped business metadata before even requesting it,
+ * and never cache an unverified metrics payload. */
+export function useVendorAnalytics(businessId:string,timeframe:'7d'|'30d'|'90d'|'1y',scope:VendorFinanceScope){
+  return useVendorFinanceRead(['local','vendor','analytics',businessId,timeframe],async(verified,signal)=>{
+    const business=await localVendorApi.getBusinessById(businessId,{view:'summary',signal,regionCode:verified.region});
+    const data=business.data as unknown as Record<string,unknown>|null;
+    if(business.success!==true||!data||data.id!==businessId||data.vendorId!==verified.vendorId||data.regionCode!==verified.region)
+      return {availability:'scope_unverified' as const};
+    if(signal.aborted||!sameClaimScope(verified,getActiveQueryScope()))throw Error('Analytics account changed');
+    const res=await localVendorApi.getAnalytics(businessId,timeframe,{signal,regionCode:verified.region});
+    if(res.success!==true)throw Error('Analytics report unavailable');
+    // The current endpoint can return indistinguishable zeros on failure, raw
+    // mixed currencies, and no exact period/completeness. Do not retain them.
+    return {availability:'report_unverified' as const};
+  },Boolean(businessId),scope);
 }
 
 // ============================================================
@@ -1279,82 +1287,63 @@ export function useVendorBookingRequestsPaged(options?: {
   page?: number;
   limit?: number;
   enabled?: boolean;
+  scope?:VendorFinanceScope;
 }) {
   const statusGroup = options?.statusGroup || 'all';
   const page = options?.page || 1;
   const limit = options?.limit || 20;
   const search = options?.search?.trim() || '';
-  return useQuery({
-    queryKey: [
-      'vendor',
-      'all-inbound-bookings',
-      'paged',
-      statusGroup,
-      page,
-      limit,
-      search,
-    ],
-    queryFn: async () => {
-      const res = await localVendorApi.getAllBookingRequests({
-        statusGroup,
-        page,
-        limit,
-        ...(search ? { search } : {}),
-      });
-      const items = extractArray<BookingRequest>(res, ['requests', 'bookings']);
-      const pagination = res?.pagination ?? {
-        page,
-        limit,
-        total: items.length,
-        totalPages: Math.max(1, Math.ceil(items.length / limit)),
-      };
-      return {
-        items,
-        pagination: {
-          ...pagination,
-          totalPages: Math.max(1, pagination.totalPages || Math.ceil((pagination.total ?? items.length) / limit)),
-        },
-        counts: res?.counts,
-      };
-    },
-    enabled: options?.enabled !== false,
-    placeholderData: keepPreviousData,
-    staleTime: 15 * 1000,
-  });
+  return useVendorFinanceRead(['vendor','all-inbound-bookings','paged',statusGroup,page,limit,search],async(verified,signal)=>{
+    const res=await localVendorApi.getAllBookingRequests({statusGroup,page,limit,...(search?{search}:{})},{signal,regionCode:verified.region});
+    const items=Array.isArray(res.data)?res.data:Array.isArray(res.requests)?res.requests:null;
+    const pagination=res.pagination;
+    if(res.success!==true||!items||!items.every(item=>currentVendorBookingListRow(item,verified))||!pagination||
+      pagination.page!==page||pagination.limit!==limit||!Number.isSafeInteger(pagination.total)||pagination.total<0||
+      !Number.isSafeInteger(pagination.totalPages)||pagination.totalPages!==Math.max(1,Math.ceil(pagination.total/limit))||items.length>limit||items.length>pagination.total)
+      throw Error('Current booking inbox scope or pagination unavailable');
+    const counts=res.counts;
+    return {items,pagination:{...pagination,totalPages:Math.max(1,pagination.totalPages)},
+      counts:counts&&[counts.new,counts.upcoming,counts.past].every(value=>Number.isSafeInteger(value)&&value>=0)?counts:undefined};
+  },options?.enabled!==false,options?.scope);
 }
 
-export function useUpdateBookingRequestStatus() {
+export function useUpdateBookingRequestStatus(scope?:VendorFinanceScope) {
   const queryClient = useQueryClient();
+  const current=()=>!scope||sameClaimScope(scope,getActiveQueryScope());
+  const currentReview=(reviewed?:VendorFinanceScope)=>!reviewed||Boolean(scope&&scope.userId===reviewed.userId&&scope.region===reviewed.region&&scope.vendorId===reviewed.vendorId&&sameClaimScope(reviewed,getActiveQueryScope()));
+  const matchingScope=(query:{queryKey:readonly unknown[]})=>{
+    if(!scope)return true;
+    const tail=query.queryKey.at(-1) as Partial<VendorFinanceScope>|undefined;
+    return Boolean(tail&&tail.userId===scope.userId&&tail.region===scope.region&&tail.vendorId===scope.vendorId);
+  };
+  const inboundFilter={queryKey:['vendor','all-inbound-bookings'],predicate:matchingScope};
+  const vendorFilter={queryKey:['local','vendor'],predicate:(query:{queryKey:readonly unknown[]})=>query.queryKey[2]!=='finance-session'&&matchingScope(query)};
   return useMutation({
     mutationFn: ({
       requestId,
       status,
-      rejectionReason,
+      rejectionReason,idempotencyKey,reviewedScope,
     }: {
       requestId: string;
       status: VendorStatusActionInput;
       rejectionReason?: string;
-    }) =>
-      localVendorApi.updateBookingRequestStatus(
-        requestId,
-        status,
-        rejectionReason,
-      ),
-    onMutate: async ({ requestId, status, rejectionReason }) => {
-      await queryClient.cancelQueries({
-        queryKey: ['vendor', 'all-inbound-bookings'],
-      });
-      await queryClient.cancelQueries({ queryKey: ['local', 'vendor'] });
+      idempotencyKey?: string;
+      reviewedScope?:VendorFinanceScope;
+    }) => {
+      if(!current()||!currentReview(reviewedScope)||idempotencyKey&&!scope)throw Error('Current vendor booking account changed');
+      return localVendorApi.updateBookingRequestStatus(requestId,status,rejectionReason,scope?{regionCode:scope.region,skipRetry:true,skipAuthRefresh:true,idempotencyKey}:undefined);
+    },
+    onMutate: async ({ requestId, status, rejectionReason,reviewedScope }) => {
+      if(status.toUpperCase()==='COMPLETED'||!current()||!currentReview(reviewedScope))return;
+      await queryClient.cancelQueries(inboundFilter);
+      await queryClient.cancelQueries(vendorFilter);
+      if(!current()||!currentReview(reviewedScope))return;
 
-      const previousAllInbound = queryClient.getQueriesData({
-        queryKey: ['vendor', 'all-inbound-bookings'],
-      });
-      const previousVendor = queryClient.getQueriesData({
-        queryKey: ['local', 'vendor'],
-      });
+      const previousAllInbound=queryClient.getQueriesData(inboundFilter);
+      const previousVendor=queryClient.getQueriesData(vendorFilter);
 
       queryClient.setQueriesData(
-        { queryKey: ['vendor', 'all-inbound-bookings'] },
+        inboundFilter,
         (old) => {
           if (
             old &&
@@ -1381,7 +1370,7 @@ export function useUpdateBookingRequestStatus() {
           );
         },
       );
-      queryClient.setQueriesData({ queryKey: ['local', 'vendor'] }, (old) => {
+      queryClient.setQueriesData(vendorFilter, (old) => {
         if (!Array.isArray(old)) return old;
         return applyOptimisticBookingStatusUpdate(
           old,
@@ -1405,11 +1394,10 @@ export function useUpdateBookingRequestStatus() {
         });
       }
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ['local', 'vendor'] });
-      void queryClient.invalidateQueries({
-        queryKey: ['vendor', 'all-inbound-bookings'],
-      });
+    onSettled: (_data,_error,variables) => {
+      if(!current()||!currentReview(variables.reviewedScope)||variables.status.toUpperCase()==='COMPLETED')return;
+      void queryClient.invalidateQueries(vendorFilter);
+      void queryClient.invalidateQueries(inboundFilter);
       void queryClient.invalidateQueries({
         queryKey: queryKeys.local.travelerBookings,
       });
@@ -1423,22 +1411,6 @@ export function useUpdateBookingRequestStatus() {
   });
 }
 
-export function useCompleteReservation() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (reservationId: string) =>
-      localVendorApi.completeReservation(reservationId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['local', 'vendor'] });
-      void queryClient.invalidateQueries({
-        queryKey: ['vendor', 'all-inbound-bookings'],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.local.travelerBookings,
-      });
-    },
-  });
-}
 
 export function useReplyToReview() {
   const queryClient = useQueryClient();
@@ -2193,16 +2165,58 @@ export function useStartTravelerConversation() {
   });
 }
 
-export function useVendorPayouts(enabled = true) {
-  return useQuery({
-    queryKey: ['local', 'vendor', 'payouts'],
-    queryFn: async () => {
-      const res = await localVendorApi.getPayoutSettings();
-      return res?.data ?? null;
-    },
-    enabled,
-    staleTime: 30 * 1000,
+/** Only a fresh session for the currently active actor and region can authorize finance reads. */
+export function useVendorFinanceSession(enabled=true){
+  const {user,vendor,isAuthenticated}=useAuth();
+  const region=useRegionStore(state=>state.regionCode);
+  const active=getActiveQueryScope();
+  const contextVendorId=typeof vendor?.id==='string'?vendor.id:null;
+  const activeActor=Boolean(isAuthenticated&&user?._id&&user._id===active.userId&&region===active.region);
+  const query=useQuery({
+    queryKey:['local','vendor','finance-session',active,contextVendorId],
+    enabled:enabled&&activeActor,
+    queryFn:async({signal})=>{
+      if(!activeActor||!sameClaimScope(active,getActiveQueryScope()))throw Error('Vendor finance session unavailable');
+      const res=await localVendorApi.getSession({signal,regionCode:region});
+      if(!sameClaimScope(active,getActiveQueryScope())||res.success!==true)
+        throw Error('Vendor finance session unavailable');
+      const scope=vendorFinanceScope(res.data,active.userId,active.region,contextVendorId);
+      if(!scope||!res.data.vendor)throw Error('Vendor finance ownership or region unavailable');
+      // Store only the verified identifying metadata, never the returned auth token.
+      return {scope,vendor:{id:scope.vendorId,email:res.data.vendor.email,mongoUserId:res.data.vendor.mongoUserId}};
+    },staleTime:0,retry:false,refetchOnMount:'always',
   });
+  const data=enabled&&activeActor&&!query.isError&&!query.isFetching?query.data:undefined;
+  return {...query,data,scope:data?.scope??null,isLoading:enabled&&activeActor&&(query.isLoading||query.isFetching),isError:enabled&&(!activeActor||query.isError)};
+}
+
+function useVendorFinanceRead<T>(key:readonly unknown[],load:(scope:VendorFinanceScope,signal:AbortSignal)=>Promise<T>,enabled=true,suppliedScope?:VendorFinanceScope){
+  const session=useVendorFinanceSession(enabled&&!suppliedScope);
+  const active=getActiveQueryScope();
+  const scope=suppliedScope??session.scope;
+  const ready=enabled&&scope!==null&&sameClaimScope(scope,active);
+  const query=useQuery({
+    queryKey:[...key,scope??{...active,vendorId:'unverified'}],
+    enabled:ready,staleTime:0,retry:false,refetchOnMount:'always',
+    queryFn:async({signal})=>{
+      if(!scope||!sameClaimScope(scope,getActiveQueryScope()))throw Error('Vendor finance ownership unavailable');
+      const data=await load(scope,signal);
+      if(!sameClaimScope(scope,getActiveQueryScope()))throw Error('Vendor finance account changed');
+      return data;
+    },
+  });
+  // React Query may retain a former successful value after a denied refresh.
+  return {...query,financeScope:ready?scope:null,data:ready&&!query.isError&&!query.isFetching?query.data:undefined,
+    isLoading:enabled&&(session.isLoading||query.isLoading||query.isFetching),
+    isError:enabled&&(session.isError||query.isError||(!scope&&!session.isLoading))};
+}
+
+export function useVendorPayouts(enabled = true,scope?:VendorFinanceScope) {
+  return useVendorFinanceRead(['local','vendor','payouts'],async (verified,signal)=>{
+    const res=await localVendorApi.getPayoutSettings({signal,regionCode:verified.region});
+    if(res.success!==true||!ownedVendorPayoutSettings(res.data,verified))throw Error('Vendor payout settings ownership unavailable');
+    return res.data;
+  },enabled,scope);
 }
 
 export function useUpdateVendorPayouts() {
@@ -2211,10 +2225,7 @@ export function useUpdateVendorPayouts() {
     mutationFn: (
       payload: Parameters<typeof localVendorApi.updatePayoutSettings>[0],
     ) => localVendorApi.updatePayoutSettings(payload),
-    onSuccess: (res) => {
-      if (res?.data) {
-        queryClient.setQueryData(['local', 'vendor', 'payouts'], res.data);
-      }
+    onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: ['local', 'vendor', 'payouts'],
       });
@@ -2365,31 +2376,19 @@ export function useReleaseServiceHold() {
 }
 
 export function useCheckoutBooking() {
-  const queryClient = useQueryClient();
+  const queryClient=useQueryClient();
   return useMutation({
-    mutationFn: ({
-      bookingRequestId,
-      paymentMode,
-      idempotencyKey,
-    }: {
-      bookingRequestId: string;
-      paymentMode: 'ONLINE_ESCROW' | 'PAY_AT_HOST';
-      idempotencyKey?: string;
-    }) =>
-      localDiscoverApi.checkoutBooking(bookingRequestId, {
-        paymentMode,
-        idempotencyKey,
-      }),
-    onSuccess: (res, vars) => {
-      if (res?.data?.reservation) {
-        saveCachedVoucher(res.data.reservation);
-      }
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.local.travelerBookings,
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.local.travelerBookingDetail(vars.bookingRequestId),
-      });
+    mutationFn:({bookingRequestId,paymentMode,idempotencyKey,scope}:{
+      bookingRequestId:string;paymentMode:'PAY_AT_HOST';idempotencyKey:string;scope:QueryScope;
+    })=>{
+      if(paymentMode!=='PAY_AT_HOST'||!sameClaimScope(scope,getActiveQueryScope()))throw Error('Checkout is unavailable for this account or payment mode.');
+      return localDiscoverApi.checkoutBooking(bookingRequestId,{paymentMode,idempotencyKey});
+    },
+    onSettled:(_res,_error,vars)=>{
+      if(!sameClaimScope(vars.scope,getActiveQueryScope()))return;
+      // Never write an unverified checkout response into the offline voucher cache.
+      void queryClient.invalidateQueries({queryKey:queryKeys.local.travelerBookings});
+      void queryClient.invalidateQueries({queryKey:queryKeys.local.travelerBookingDetail(vars.bookingRequestId)});
     },
   });
 }
@@ -2456,31 +2455,20 @@ export function useVendorServiceTimeSlots(
   });
 }
 
-export function useVendorWallet() {
-  return useQuery({
-    queryKey: queryKeys.local.vendorWallet,
-    queryFn: async () => {
-      const res = await localVendorApi.getWallet();
-      return res?.data || null;
-    },
-    staleTime: 20 * 1000,
-  });
+export function useVendorWallet(scope?:VendorFinanceScope) {
+  return useVendorFinanceRead(queryKeys.local.vendorWallet,async (verified,signal)=>{
+    const res=await localVendorApi.getWallet({signal,regionCode:verified.region});
+    if(res.success!==true||!ownedVendorRow(res.data,verified,false)||(res.data.regionCode!==undefined&&!ownedVendorRow(res.data,verified,true)))throw Error('Wallet ownership unavailable');
+    return res.data;
+  },true,scope);
 }
 
-export function useVendorLedger(page = 1, limit = 25) {
-  return useQuery({
-    queryKey: queryKeys.local.vendorLedger(page),
-    queryFn: async () => {
-      const res = await localVendorApi.getLedger(page, limit);
-      return (
-        res?.data || {
-          items: [],
-          pagination: { page, limit, total: 0, totalPages: 1 },
-        }
-      );
-    },
-    staleTime: 20 * 1000,
-  });
+export function useVendorLedger(page = 1, limit = 25,scope?:VendorFinanceScope) {
+  return useVendorFinanceRead([...queryKeys.local.vendorLedger(page),limit],async (verified,signal)=>{
+    const res=await localVendorApi.getLedger(page,limit,{signal,regionCode:verified.region});
+    if(res.success!==true||!ownedVendorRows(res.data?.items,verified))throw Error('Ledger ownership unavailable');
+    return res.data;
+  },true,scope);
 }
 
 export function useCreateVendorPayoutBatch() {
@@ -2502,22 +2490,12 @@ export function useCreateVendorPayoutBatch() {
   });
 }
 
-export function useVendorGstStatements(params?: {
-  from?: string;
-  to?: string;
-}) {
-  return useQuery({
-    queryKey: [
-      ...queryKeys.local.vendorGstStatements,
-      params?.from || '',
-      params?.to || '',
-    ],
-    queryFn: async () => {
-      const res = await localVendorApi.getGstStatements(params);
-      return res?.data || null;
-    },
-    staleTime: 60 * 1000,
-  });
+export function useVendorGstStatements(params?:{from?:string;to?:string},scope?:VendorFinanceScope) {
+  return useVendorFinanceRead([...queryKeys.local.vendorGstStatements,params?.from||'',params?.to||''],async (verified,signal)=>{
+    const res=await localVendorApi.getGstStatements(params,{signal,regionCode:verified.region});
+    if(res.success!==true||!ownedVendorRow(res.data,verified,false))throw Error('Tax statement ownership unavailable');
+    return res.data;
+  },true,scope);
 }
 
 export function useUpsertVendorTimeSlots() {
@@ -2722,17 +2700,23 @@ export function useUpdateVendorOffer() {
   });
 }
 
-export function useVendorReservationDetail(reservationId?: string | null) {
-  return useQuery({
-    queryKey: ['local', 'vendor', 'reservation', reservationId],
-    queryFn: async () => {
-      if (!reservationId) return null;
-      const res = await localVendorApi.getReservationDetail(reservationId);
-      return res?.data ?? null;
-    },
-    enabled: Boolean(reservationId),
-    staleTime: 30 * 1000,
-  });
+export function useVendorReservationPage(businessId:string,page:number,limit:number,scope:VendorFinanceScope){
+  return useVendorFinanceRead(['local','vendor','reservations',businessId,page,limit],async(verified,signal)=>{
+    const res=await localVendorApi.getReservations(businessId,{page,limit},{signal,regionCode:verified.region});
+    if(res.success!==true||!Array.isArray(res.data))throw Error('Current reservations unavailable');
+    const items=res.data.map(value=>safeVendorReservation(value,businessId,verified.region));
+    if(items.some(value=>value===null))throw Error('Reservation business or region unavailable');
+    return {items:items as SafeVendorReservation[],pagination:res.pagination};
+  },true,scope);
+}
+export function useVendorReservationDetail(businessId:string,reservationId:string|null,scope:VendorFinanceScope) {
+  return useVendorFinanceRead(['local','vendor','reservation',businessId,reservationId],async(verified,signal)=>{
+    if(!reservationId)throw Error('Reservation identity unavailable');
+    const res=await localVendorApi.getReservationDetail(reservationId,{signal,regionCode:verified.region});
+    const detail=res.success===true?safeVendorReservation(res.data,businessId,verified.region,reservationId):null;
+    if(!detail)throw Error('Current owned reservation unavailable');
+    return detail;
+  },Boolean(reservationId),scope);
 }
 
 export function usePublicBusinessServices(businessId?: string) {
@@ -2994,14 +2978,12 @@ export function useRemoveBusinessMember() {
   });
 }
 
-export function useVendorInvoices() {
-  return useQuery({
-    queryKey: queryKeys.local.vendorInvoices,
-    queryFn: async () => {
-      const res = await localVendorApi.getInvoices();
-      return res.data ?? [];
-    },
-  });
+export function useVendorInvoices(scope?:VendorFinanceScope) {
+  return useVendorFinanceRead(queryKeys.local.vendorInvoices,async (verified,signal)=>{
+    const res=await localVendorApi.getInvoices({signal,regionCode:verified.region});
+    if(res.success!==true||!ownedVendorRows(res.data,verified))throw Error('Invoice ownership unavailable');
+    return res.data;
+  },true,scope);
 }
 
 export function useVendorSupportTickets(filters?: { status?: string; page?: number; limit?: number }) {
@@ -3122,31 +3104,37 @@ export function useAdminPayoutAccounts(
   });
 }
 
+export function useAdminPayoutFinanceScope(){
+  const {user,isAuthenticated}=useAuth();
+  const region=useRegionStore(state=>state.regionCode);
+  const active=getActiveQueryScope();
+  return isAuthenticated&&isAdminUser(user)&&user?._id===active.userId&&region===active.region?{userId:active.userId,region}:null;
+}
 export function useAdminPayoutAccountsPaged(
-  filters?: { kycStatus?: string; search?: string; page?: number; limit?: number },
-  enabled = true,
-) {
+  filters?: {kycStatus?:string;search?:string;page?:number;limit?:number},enabled=true,
+){
+  const scope=useAdminPayoutFinanceScope();
   return useQuery({
-    queryKey: queryKeys.local.adminPayoutAccounts({ ...filters, _paged: 1 } as typeof filters),
-    queryFn: ({ signal }) => localAdminApi.getPayoutAccounts({ ...filters, signal }),
-    placeholderData: keepPreviousData,
-    enabled,
+    queryKey:[...queryKeys.local.adminPayoutAccounts({...filters,_paged:1} as typeof filters),scope],
+    queryFn:async({signal})=>{
+      if(!scope||!sameClaimScope(scope,getActiveQueryScope()))throw Error('Admin finance access unavailable');
+      const res=await localAdminApi.getPayoutAccounts({...filters,signal,regionCode:scope.region});
+      if(!sameClaimScope(scope,getActiveQueryScope())||res.success!==true||!Array.isArray(res.data)||!res.data.every(row=>row.regionCode===scope.region))throw Error('Admin payout account scope unavailable');
+      return res;
+    },enabled:enabled&&Boolean(scope),staleTime:0,retry:false,refetchOnMount:'always',
   });
 }
 
-export function useReviewAdminPayoutKyc() {
-  const queryClient = useQueryClient();
+export function useReviewAdminPayoutKyc(){
+  const queryClient=useQueryClient(),scope=useAdminPayoutFinanceScope();
   return useMutation({
-    mutationFn: ({
-      accountId,
-      data,
-    }: {
-      accountId: string;
-      data: { status: 'VERIFIED' | 'REJECTED'; payoutsEnabled?: boolean; reason?: string };
-    }) => localAdminApi.reviewPayoutAccountKyc(accountId, data),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['local', 'admin', 'payout-accounts'] });
+    mutationFn:async({accountId,data}:{accountId:string;data:{status:'VERIFIED'|'REJECTED';payoutsEnabled?:boolean;reason?:string}})=>{
+      if(!scope||!sameClaimScope(scope,getActiveQueryScope())||data.payoutsEnabled===true)throw Error('Current admin review required');
+      const res=await localAdminApi.reviewPayoutAccountKyc(accountId,data,scope.region);
+      if(!sameClaimScope(scope,getActiveQueryScope()))throw Error('Admin account changed');
+      return res;
     },
+    onSuccess:()=>void queryClient.invalidateQueries({queryKey:['local','admin','payout-accounts']}),
   });
 }
 
@@ -3166,14 +3154,17 @@ export function useAdminPayoutBatches(
 }
 
 export function useAdminPayoutBatchesPaged(
-  filters?: { status?: string; vendorAccountId?: string; page?: number; limit?: number },
-  enabled = true,
-) {
+  filters?:{status?:string;vendorAccountId?:string;page?:number;limit?:number},enabled=true,
+){
+  const scope=useAdminPayoutFinanceScope();
   return useQuery({
-    queryKey: queryKeys.local.adminPayoutBatches({ ...filters, _paged: 1 } as typeof filters),
-    queryFn: ({ signal }) => localAdminApi.getPayoutBatches({ ...filters, signal }),
-    placeholderData: keepPreviousData,
-    enabled,
+    queryKey:[...queryKeys.local.adminPayoutBatches({...filters,_paged:1} as typeof filters),scope],
+    queryFn:async({signal})=>{
+      if(!scope||!sameClaimScope(scope,getActiveQueryScope()))throw Error('Admin finance access unavailable');
+      const res=await localAdminApi.getPayoutBatches({...filters,signal,regionCode:scope.region});
+      if(!sameClaimScope(scope,getActiveQueryScope())||res.success!==true||!Array.isArray(res.data)||!res.data.every(row=>row.regionCode===scope.region))throw Error('Admin payout batch scope unavailable');
+      return res;
+    },enabled:enabled&&Boolean(scope),staleTime:0,retry:false,refetchOnMount:'always',
   });
 }
 
@@ -3193,13 +3184,16 @@ export function useUpdateAdminPayoutBatchStatus() {
   });
 }
 
-export function useGenerateAdminPayoutInvoice() {
-  const queryClient = useQueryClient();
+export function useGenerateAdminPayoutInvoice(){
+  const queryClient=useQueryClient(),scope=useAdminPayoutFinanceScope();
   return useMutation({
-    mutationFn: (batchId: string) => localAdminApi.generatePayoutBatchInvoice(batchId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['local', 'admin', 'payout-batches'] });
+    mutationFn:async(batchId:string)=>{
+      if(!scope||!sameClaimScope(scope,getActiveQueryScope()))throw Error('Current admin review required');
+      const res=await localAdminApi.generatePayoutBatchInvoice(batchId,scope.region);
+      if(!sameClaimScope(scope,getActiveQueryScope()))throw Error('Admin account changed');
+      return res;
     },
+    onSuccess:()=>void queryClient.invalidateQueries({queryKey:['local','admin','payout-batches']}),
   });
 }
 

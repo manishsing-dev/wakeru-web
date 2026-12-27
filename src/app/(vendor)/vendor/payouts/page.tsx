@@ -1,27 +1,29 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { vendorApi } from '@/api/vendor';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
-  useCreateVendorPayoutBatch,
   useUpdateVendorPayouts,
   useVendorGstStatements,
   useVendorInvoices,
   useVendorLedger,
   useVendorPayouts,
-  useVendorProfile,
-  useVendorSession,
+  useVendorFinanceSession,
   useVendorWallet,
 } from '@/hooks/useLocal';
 import {
   firebaseReauthenticateWithGoogle,
   firebaseReauthenticateWithPassword,
 } from '@/lib/firebaseAuth';
-import { formatCurrency, formatDate, minorToMajor } from '@/lib/formatters';
+import { formatCurrency, formatDate } from '@/lib/formatters';
+import { getActiveQueryScope } from '@/lib/queryScope';
+import type { VendorFinanceScope } from '@/lib/vendorFinanceScope';
+import { reservationPriceGroups,verifiedPayoutSettingsReview,payoutRecordedBalances } from '@/lib/payoutReviewProof';
+import { bookingQuoteExponent } from '@/lib/bookingCheckoutReview';
 import { getRegionMeta, useRegionStore } from '@/stores/region.store';
 import { showToast } from '@/stores/toast.store';
-import type { VendorGstStatement, VendorInvoice } from '@/types/local.types';
+import type { VendorGstStatement } from '@/types/local.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -65,11 +67,14 @@ interface LedgerRowShape {
 
 type PayoutAccountUpdatePayload = Parameters<typeof vendorApi.updatePayoutSettings>[0];
 
-function minorToMajorSafe(
-  val: string | number | bigint | null | undefined,
-  currency: string,
-): number {
-  return minorToMajor(val, currency);
+function recordedMoney(value: string|number|bigint|null|undefined,currency: string|null|undefined):string {
+  if(typeof currency!=='string'||bookingQuoteExponent(currency)===null)return 'Unavailable';
+  const exponent=bookingQuoteExponent(currency);
+  if(exponent===null||exponent===undefined)return 'Unavailable';
+  if(typeof value==='string'&&!/^-?\d+$/.test(value)||value===null||value===undefined)return 'Unavailable';
+  const minor=Number(value);
+  if(!Number.isSafeInteger(minor))return 'Unavailable';
+  return formatCurrency(minor/10**exponent,currency);
 }
 
 function PayoutSettingsForm({
@@ -91,18 +96,15 @@ function PayoutSettingsForm({
   const [accountHolderName, setAccountHolderName] = useState(existing?.accountHolderName || '');
   const [upiId, setUpiId] = useState(existing?.upiId || '');
   const [bankName, setBankName] = useState(existing?.bankName || '');
-  const [accountNumber, setAccountNumber] = useState(existing?.bankAccountNumber || '');
+  const [accountNumber, setAccountNumber] = useState('');
   const [ifscCode, setIfscCode] = useState(existing?.ifscCode || '');
-  const [razorpayLinkedAccountId, setRazorpayLinkedAccountId] = useState(
-    existing?.razorpayLinkedAccountId || '',
-  );
-  const [iban, setIban] = useState(existing?.iban || '');
+  const providerReferenceOnFile=Boolean(existing?.razorpayLinkedAccountId||existing?.stripeConnectedAccountId);
+  const hasExistingBank=Boolean(existing?.accountNumberLast4||existing?.iban);
+  // The server returns a masked IBAN; never write the placeholder back as an account number.
+  const [iban,setIban]=useState('');
   const [swiftCode, setSwiftCode] = useState(existing?.swiftCode || '');
   const [bankCountry, setBankCountry] = useState(existing?.bankCountry || defaultCountry);
   const [payoutCurrency, setPayoutCurrency] = useState(existing?.payoutCurrency || defaultCurrency);
-  const [stripeConnectedAccountId, setStripeConnectedAccountId] = useState(
-    existing?.stripeConnectedAccountId || '',
-  );
   const [schedule, setSchedule] = useState<ScheduleType>(existing?.payoutSchedule || 'weekly');
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -110,7 +112,7 @@ function PayoutSettingsForm({
     if (isIndia) {
       if (
         !upiId.trim() &&
-        !razorpayLinkedAccountId.trim() &&
+        !providerReferenceOnFile && !hasExistingBank &&
         (!accountNumber.trim() || !ifscCode.trim())
       ) {
         showToast.warning(
@@ -119,18 +121,22 @@ function PayoutSettingsForm({
         );
         return;
       }
-    } else if (!iban.trim() && !stripeConnectedAccountId.trim() && !accountNumber.trim()) {
+    } else if (!iban.trim() && !providerReferenceOnFile && !hasExistingBank && !accountNumber.trim()) {
       showToast.warning(
         'Incomplete Payout Info',
-        'Enter an IBAN/Account Number, SWIFT code, or Stripe Connected Account ID.',
+        'Enter an IBAN/Account Number and applicable SWIFT code.',
       );
       return;
     }
 
+    if(!existing&&bookingQuoteExponent(payoutCurrency.trim().toUpperCase())===null){
+      showToast.warning('Payout currency required','Choose a supported currency for the new payout account.');return;
+    }
+    if(iban.trim()&&/[*•]/.test(iban)){showToast.warning('Enter full IBAN','Do not submit a masked account reference.');return;}
     onSave({
       accountHolderName: accountHolderName.trim() || 'Partner Account',
       payoutSchedule: schedule,
-      payoutCurrency: payoutCurrency.trim().toUpperCase() || defaultCurrency,
+      ...(!existing?{payoutCurrency:payoutCurrency.trim().toUpperCase()}:{}),
       bankCountry: bankCountry.trim().toUpperCase() || defaultCountry,
       ...(isIndia
         ? {
@@ -138,14 +144,12 @@ function PayoutSettingsForm({
             bankName: bankName.trim() || undefined,
             accountNumber: accountNumber.trim() || undefined,
             ifscCode: ifscCode.trim().toUpperCase() || undefined,
-            razorpayLinkedAccountId: razorpayLinkedAccountId.trim() || undefined,
           }
         : {
             bankName: bankName.trim() || undefined,
             accountNumber: accountNumber.trim() || undefined,
             iban: iban.trim().toUpperCase() || undefined,
             swiftCode: swiftCode.trim().toUpperCase() || undefined,
-            stripeConnectedAccountId: stripeConnectedAccountId.trim() || undefined,
           }),
     });
   };
@@ -154,7 +158,7 @@ function PayoutSettingsForm({
     <form onSubmit={handleSubmit} className="space-y-3">
       <div className="space-y-1.5">
         <Typography variant="caption" weight="semibold" color="textSecondary">
-          Settlement Frequency ({regionCode} · {payoutCurrency})
+          Settlement Frequency ({regionCode} · {existing?(bookingQuoteExponent(existing.payoutCurrency)!==null?existing.payoutCurrency:'Unavailable'):payoutCurrency})
         </Typography>
         <div className="flex flex-wrap gap-2">
           {(['daily', 'weekly', 'monthly'] as const).map((s) => (
@@ -193,12 +197,6 @@ function PayoutSettingsForm({
               onChangeText={setAccountNumber}
             />
             <Input label="IFSC Code" value={ifscCode} onChangeText={setIfscCode} />
-            <Input
-              label="Razorpay Linked Account ID (Optional)"
-              placeholder="acc_..."
-              value={razorpayLinkedAccountId}
-              onChangeText={setRazorpayLinkedAccountId}
-            />
           </div>
         </>
       ) : (
@@ -207,7 +205,7 @@ function PayoutSettingsForm({
           <Input label="Bank Name" value={bankName} onChangeText={setBankName} />
           <Input
             label="IBAN / Routing Account"
-            placeholder="DE89 3704 ..."
+            placeholder={existing?.iban?'Saved IBAN on file — enter full value only to replace':'DE89 3704 ...'}
             value={iban}
             onChangeText={setIban}
           />
@@ -218,21 +216,12 @@ function PayoutSettingsForm({
             value={bankCountry}
             onChangeText={setBankCountry}
           />
-          <Input
-            label="Payout Currency"
-            placeholder={defaultCurrency}
-            value={payoutCurrency}
-            onChangeText={setPayoutCurrency}
-          />
-          <Input
-            label="Stripe Connected Account ID (Optional)"
-            placeholder="acct_..."
-            value={stripeConnectedAccountId}
-            onChangeText={setStripeConnectedAccountId}
-          />
+          {!existing?<Input label="Payout Currency" placeholder={defaultCurrency} value={payoutCurrency} onChangeText={setPayoutCurrency}/>:null}
         </div>
       )}
 
+      <p role="status">{providerReferenceOnFile?'A provider reference is recorded.':'No provider reference is recorded.'} Provider verification and withdrawals require review.
+        {existing?' Existing payout denomination changes require authorized review.':''}</p>
       <div className="flex justify-end">
         <Button type="submit" variant="primary" size="sm" isLoading={saving}>
           Save Payout Account
@@ -242,8 +231,22 @@ function PayoutSettingsForm({
   );
 }
 
-export default function VendorPayoutsPage() {
-  const { user } = useAuth();
+export default function VendorPayoutsPage(){
+  const session=useVendorFinanceSession();
+  if(session.isLoading)return <Skeleton height={240}/>;
+  if(!session.scope||!session.data)return <RetryErrorState title="Vendor finance access unavailable" message="Verify the current vendor account and region before viewing financial records." isRetrying={session.isFetching} onRetry={()=>void session.refetch()}/>;
+  return <ScopedVendorPayoutsPage key={JSON.stringify(session.scope)} scope={session.scope} vendor={session.data.vendor}/>;
+}
+function ScopedVendorPayoutsPage({scope,vendor}:{scope:VendorFinanceScope;vendor:{id:string;email?:string;mongoUserId?:string|null}}) {
+  const {user,vendor:contextVendor}=useAuth();
+  const mounted=useRef(false),contextVendorId=useRef<unknown>(contextVendor?.id);
+  useLayoutEffect(()=>{contextVendorId.current=contextVendor?.id;},[contextVendor?.id]);
+  useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
+  const scopeCurrent=()=>{
+    const active=getActiveQueryScope();
+    return mounted.current&&active.userId===scope.userId&&active.region===scope.region&&
+      (typeof contextVendorId.current!=='string'||contextVendorId.current===scope.vendorId);
+  };
   const regionCode = useRegionStore((s) => s.regionCode);
   const regionMeta = getRegionMeta(regionCode);
 
@@ -255,39 +258,38 @@ export default function VendorPayoutsPage() {
     isError: payoutsError,
     isFetching: payoutsFetching,
     refetch,
-  } = useVendorPayouts();
+  } = useVendorPayouts(true,scope);
   const {
     data: walletData,
     isLoading: walletLoading,
     isError: walletError,
     isFetching: walletFetching,
     refetch: refetchWallet,
-  } = useVendorWallet();
+  } = useVendorWallet(scope);
   const {
     data: ledgerData,
     isLoading: ledgerLoading,
     isError: ledgerError,
     isFetching: ledgerFetching,
     refetch: refetchLedger,
-  } = useVendorLedger(ledgerPage, 20);
+  } = useVendorLedger(ledgerPage,20,scope);
   const {
     data: gstData,
+    isLoading: gstLoading,
     isError: gstError,
     isFetching: gstFetching,
     refetch: refetchGst,
-  } = useVendorGstStatements();
+  } = useVendorGstStatements(undefined,scope);
   const {
-    data: invoices = [],
+    data: invoices,
+    isLoading: invoicesLoading,
     isError: invoicesError,
     isFetching: invoicesFetching,
     refetch: refetchInvoices,
-  } = useVendorInvoices();
-  const [selectedInvoice, setSelectedInvoice] = useState<VendorInvoice | null>(null);
-
-  const { data: sessionData } = useVendorSession();
-  const { data: vendorProfile } = useVendorProfile();
+  } = useVendorInvoices(scope);
+  const [selectedInvoiceId,setSelectedInvoiceId]=useState<string|null>(null);
+  const selectedInvoice=!invoicesError&&!invoicesFetching?invoices?.find(inv=>inv.id===selectedInvoiceId)??null:null;
   const updatePayouts = useUpdateVendorPayouts();
-  const createPayoutBatch = useCreateVendorPayoutBatch();
 
   const [pendingPayload, setPendingPayload] = useState<PayoutAccountUpdatePayload | null>(null);
   const [stepUpOpen, setStepUpOpen] = useState(false);
@@ -300,27 +302,21 @@ export default function VendorPayoutsPage() {
   const [stepUpError, setStepUpError] = useState<string | null>(null);
   const [verifyingStepUp, setVerifyingStepUp] = useState(false);
 
-  const vendorEmail =
-    (typeof vendorProfile?.email === 'string' && vendorProfile.email) ||
-    (typeof sessionData?.vendor?.email === 'string' && sessionData.vendor.email) ||
-    user?.email ||
-    '';
-  const hasLinkedTravelerAccount = Boolean(
-    vendorProfile?.mongoUserId || sessionData?.vendor?.mongoUserId || user?._id,
-  );
+  const vendorEmail=vendor.email||user?.email||'';
+  const hasLinkedTravelerAccount=Boolean(vendor.mongoUserId||user?._id);
 
   const existing = (payoutsData as { payoutAccount?: PayoutAccountShape } | undefined)
     ?.payoutAccount;
-  const displayCurrency = walletData?.currency || existing?.payoutCurrency || regionMeta.currency;
-  const walletAvailable = minorToMajorSafe(walletData?.walletBalanceMinor, displayCurrency);
-  const escrowPending = minorToMajorSafe(walletData?.pendingEscrowMinor, displayCurrency);
-  const completedPayoutsTotal = minorToMajorSafe(
-    (payoutsData as { summary?: { completedEarningsMinor?: string | number | bigint } } | undefined)
-      ?.summary?.completedEarningsMinor,
-    displayCurrency,
-  );
-  const hasBalanceError = walletError;
-  const hasCompletedError = payoutsError;
+  const displayCurrency=existing?.payoutCurrency||regionMeta.currency;
+  const recordedBalances=payoutRecordedBalances(payoutsData,scope.vendorId,scope.region);
+  const walletAvailable=recordedBalances?.wallet?recordedMoney(recordedBalances.wallet.minor,recordedBalances.wallet.currency):'Unavailable';
+  const escrowPending=recordedBalances?.escrow?recordedMoney(recordedBalances.escrow.minor,recordedBalances.escrow.currency):'Unavailable';
+  // The legacy summary combines reservation minor units across currencies. It cannot establish a monetary total.
+  const reservationGroups=useMemo(()=>reservationPriceGroups(payoutsData,scope.vendorId,scope.region),[payoutsData,scope.vendorId,scope.region]);
+  const completedGroup=reservationGroups?.completed.length===1?reservationGroups.completed[0]:null;
+  const completedPayoutsTotal=completedGroup?.currency&&completedGroup.amountMinor!==null?recordedMoney(completedGroup.amountMinor,completedGroup.currency):reservationGroups?.completed.length===0?'No recorded reservations':'See recorded groups';
+  const hasBalanceError = walletError||walletLoading||walletFetching||!walletData||payoutsError||payoutsFetching||!recordedBalances;
+  const hasCompletedError = payoutsError||payoutsFetching||!payoutsData;
 
   const ledgerItems = (ledgerData?.items || []) as LedgerRowShape[];
   const ledgerTotal = ledgerData?.pagination?.total ?? ledgerItems.length;
@@ -330,30 +326,10 @@ export default function VendorPayoutsPage() {
 
   const kpis = useMemo<KpiStripItem[]>(
     () => [
-      {
-        label: 'Available Payout',
-        value: hasBalanceError ? 'Unavailable' : formatCurrency(walletAvailable, displayCurrency),
-        tone: hasBalanceError ? 'warning' : 'success',
-      },
-      {
-        label: 'Held in Escrow',
-        value: hasBalanceError ? 'Unavailable' : formatCurrency(escrowPending, displayCurrency),
-        tone: hasBalanceError || escrowPending > 0 ? 'warning' : 'neutral',
-      },
-      {
-        label: 'Completed',
-        value: hasCompletedError ? 'Unavailable' : formatCurrency(completedPayoutsTotal, displayCurrency),
-        tone: hasCompletedError ? 'warning' : 'accent',
-      },
-    ],
-    [
-      hasBalanceError,
-      hasCompletedError,
-      walletAvailable,
-      escrowPending,
-      completedPayoutsTotal,
-      displayCurrency,
-    ],
+      {label:'Recorded wallet balance',value:hasBalanceError?'Unavailable':walletAvailable,tone:'neutral'},
+      {label:'Recorded escrow balance',value:hasBalanceError?'Unavailable':escrowPending,tone:'warning'},
+      {label:'Recorded completed reservation prices',value:hasCompletedError||!reservationGroups?'Unavailable':completedPayoutsTotal,tone:'neutral'},
+    ],[hasBalanceError,hasCompletedError,walletAvailable,escrowPending,completedPayoutsTotal,reservationGroups],
   );
 
   const ledgerColumns = useMemo<ResponsiveColumn<LedgerRowShape>[]>(
@@ -381,26 +357,30 @@ export default function VendorPayoutsPage() {
         header: 'Amount',
         align: 'right',
         renderCell: (entry) => {
-          const entryCurrency = entry.currency || displayCurrency;
+          const entryCurrency = entry.currency;
           return (
             <span className="font-semibold tabular-nums">
-              {formatCurrency(minorToMajorSafe(entry.amountMinor, entryCurrency), entryCurrency)}
+              {recordedMoney(entry.amountMinor,entryCurrency)}
             </span>
           );
         },
       },
     ],
-    [displayCurrency],
+    [],
   );
 
   const submitPayoutUpdate = async (payload: PayoutAccountUpdatePayload) => {
+    if(!scopeCurrent())return;
     try {
-      await updatePayouts.mutateAsync(payload);
-      showToast.success('Saved', 'Payout account updated.');
+      const res=await updatePayouts.mutateAsync(payload);
+      if(!scopeCurrent())return;
+      if(verifiedPayoutSettingsReview(res,scope.vendorId,scope.region,payload))showToast.success('Saved','Payout account details recorded. Provider verification remains under review.');
+      else showToast.warning('Payout settings need review','The saved details could not be verified; no provider verification is confirmed.');
       setPendingPayload(null);
       setStepUpOpen(false);
       void refetch();
     } catch (err: unknown) {
+      if(!scopeCurrent())return;
       const msg = err instanceof Error ? err.message : '';
       const code = (err as { code?: string; statusCode?: number })?.code || '';
       const status = (err as { statusCode?: number })?.statusCode;
@@ -420,7 +400,7 @@ export default function VendorPayoutsPage() {
 
   const handleConfirmStepUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pendingPayload) return;
+    if (!pendingPayload||!scopeCurrent()) return;
     setStepUpError(null);
     setVerifyingStepUp(true);
     try {
@@ -433,28 +413,33 @@ export default function VendorPayoutsPage() {
           vendorEmail,
           stepUpPassword,
         );
+        if(!scopeCurrent())return;
         await vendorApi.verifyPayoutStepUp({ idToken });
       } else if (stepUpMode === 'partner_password') {
         if (!stepUpPassword.trim()) {
           setStepUpError('Enter your standalone partner password.');
           return;
         }
+        if(!scopeCurrent())return;
         await vendorApi.verifyPayoutStepUp({ password: stepUpPassword });
       } else {
         if (!stepUpConfirmEmail.trim() || stepUpPhrase.trim().toUpperCase() !== 'CONFIRM') {
           setStepUpError('Enter your registered partner email and type CONFIRM.');
           return;
         }
+        if(!scopeCurrent())return;
         await vendorApi.verifyPayoutStepUp({
           confirmEmail: stepUpConfirmEmail.trim(),
           confirmPhrase: stepUpPhrase.trim().toUpperCase(),
         });
       }
+      if(!scopeCurrent())return;
       setStepUpPassword('');
       setStepUpPhrase('');
       setStepUpError(null);
       await submitPayoutUpdate(pendingPayload);
     } catch (err: unknown) {
+      if(!scopeCurrent())return;
       const msg =
         err instanceof Error
           ? err.message
@@ -462,28 +447,31 @@ export default function VendorPayoutsPage() {
       setStepUpError(msg);
       showToast.error('Step-Up Verification Failed', msg);
     } finally {
-      setVerifyingStepUp(false);
+      if(scopeCurrent())setVerifyingStepUp(false);
     }
   };
 
   const handleGoogleStepUp = async () => {
-    if (!pendingPayload) return;
+    if (!pendingPayload||!scopeCurrent()) return;
     setStepUpError(null);
     setVerifyingStepUp(true);
     try {
       const idToken = await firebaseReauthenticateWithGoogle();
+      if(!scopeCurrent())return;
       await vendorApi.verifyPayoutStepUp({ idToken });
+      if(!scopeCurrent())return;
       setStepUpPassword('');
       setStepUpPhrase('');
       setStepUpError(null);
       await submitPayoutUpdate(pendingPayload);
     } catch (err: unknown) {
+      if(!scopeCurrent())return;
       const msg =
         err instanceof Error ? err.message : 'Google re-verification failed. Please try again.';
       setStepUpError(msg);
       showToast.error('Step-Up Verification Failed', msg);
     } finally {
-      setVerifyingStepUp(false);
+      if(scopeCurrent())setVerifyingStepUp(false);
     }
   };
 
@@ -502,27 +490,12 @@ export default function VendorPayoutsPage() {
       <PageHeader
         eyebrow={`${regionMeta.flag} ${regionMeta.label}`}
         title="Payouts, Escrow & Tax"
-        subtitle={`${regionMeta.paymentRail} · Manage payout destinations, withdrawals, and GST/SAC statements.`}
+        subtitle={`${regionMeta.paymentRail} · Manage payout destinations and review recorded balances and GST/SAC statements.`}
         actions={
           <Button
             variant="primary"
             size="sm"
-            disabled={walletAvailable <= 0 || walletError || walletLoading || walletFetching}
-            isLoading={createPayoutBatch.isPending}
-            onClick={() =>
-              createPayoutBatch.mutate(undefined, {
-                onSuccess: () => {
-                  showToast.success('Payout Triggered', 'Batch payout request submitted.');
-                  void refetch();
-                },
-                onError: (err: unknown) => {
-                  showToast.error(
-                    'Payout Failed',
-                    err instanceof Error ? err.message : 'Unable to trigger payout.',
-                  );
-                },
-              })
-            }
+            disabled
             leftIcon={<AppIcon name="send" size={14} />}
           >
             Withdraw Balance
@@ -530,7 +503,21 @@ export default function VendorPayoutsPage() {
         }
       />
 
+      <Card variant="outlined" padding="md"><p role="status">Withdrawals and provider releases require review and are unavailable. Recorded ledger balances and statuses are not verified provider receipts.</p></Card>
       <KpiStrip items={kpis} columnsClass="grid-cols-1 sm:grid-cols-3" ariaLabel="Wallet balances" />
+
+      <Card variant="outlined" padding="md" className="space-y-3">
+        <Typography variant="h3" weight="bold">Recorded reservation price groups</Typography>
+        <p>Reservation prices are not verified payments, payouts or provider receipts. Amounts in different currencies are not added together.</p>
+        {reservationGroups&&!payoutsFetching&&!payoutsError?(
+          <div className="grid gap-3 sm:grid-cols-3">
+            {(['completed','upcoming','month'] as const).map(key=><div key={key}>
+              <Typography variant="body" weight="semibold">{key==='completed'?'Completed':key==='upcoming'?'Confirmed upcoming':'Recorded current UTC month'}</Typography>
+              {reservationGroups[key].length===0?<p>No recorded reservations</p>:reservationGroups[key].map((group,index)=><p key={`${group.currency??'unknown'}-${index}`}>{group.currency??'Unknown currency'}: {group.currency&&group.amountMinor!==null?recordedMoney(group.amountMinor,group.currency):'Amount unavailable'} · {group.count} reservation{group.count===1?'':'s'}</p>)}
+            </div>)}
+          </div>
+        ):<p role="status">Grouped recorded prices unavailable.</p>}
+      </Card>
 
       {walletError || payoutsError ? (
         <RetryErrorState
@@ -550,7 +537,7 @@ export default function VendorPayoutsPage() {
             ? 'Bank, UPI & Razorpay Destination'
             : `International Bank & Stripe Connect (${regionCode})`}
         </Typography>
-        <PayoutSettingsForm
+        {!payoutsError&&!payoutsFetching&&payoutsData?<PayoutSettingsForm
           key={`${regionCode}-${existing?.upiId || existing?.iban || existing?.bankAccountNumber || 'empty'}`}
           existing={existing}
           regionCode={regionCode}
@@ -558,7 +545,7 @@ export default function VendorPayoutsPage() {
           defaultCountry={regionMeta.defaultCountryCode}
           saving={updatePayouts.isPending || verifyingStepUp}
           onSave={(payload) => void submitPayoutUpdate(payload)}
-        />
+        />:<p role="status">Payout account settings unavailable.</p>}
       </Card>
 
       <Card variant="outlined" padding="md" className="space-y-3">
@@ -567,9 +554,10 @@ export default function VendorPayoutsPage() {
             GST &amp; SAC Tax Statement
           </Typography>
           <Badge variant="info" size="sm">
-            SAC {gstReport?.sacSummary?.[0]?.sacHsnCode || '998552'}
+            {gstReport?.sacSummary?.[0]?.sacHsnCode?`SAC ${gstReport.sacSummary[0].sacHsnCode}`:'SAC unavailable'}
           </Badge>
         </div>
+        <p>Legacy tax totals do not establish a single verified denomination. Individual recorded invoices retain their own currency.</p>
         {gstError ? (
           <RetryErrorState
             title="Could not load tax statement"
@@ -577,23 +565,17 @@ export default function VendorPayoutsPage() {
             isRetrying={gstFetching}
             onRetry={() => void refetchGst()}
           />
-        ) : (
+        ) : gstLoading||gstFetching||!gstReport ? <p role="status">Tax statement unavailable while checking.</p> : (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 tabular-nums">
             <div
               className="rounded-lg border p-3"
               style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
             >
               <Typography variant="caption" color="textSecondary">
-                Gross Booking Volume
+                Recorded booking volume
               </Typography>
               <Typography variant="h3" weight="bold" color="textPrimary" className="mt-1">
-                {formatCurrency(
-                  minorToMajorSafe(
-                    gstReport?.totals?.grossVolumeMinor,
-                    gstReport?.currency || displayCurrency,
-                  ),
-                  gstReport?.currency || displayCurrency,
-                )}
+                {'Unavailable'}
               </Typography>
             </div>
             <div
@@ -601,16 +583,10 @@ export default function VendorPayoutsPage() {
               style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
             >
               <Typography variant="caption" color="textSecondary">
-                Total Tax Collected
+                Recorded tax total
               </Typography>
               <Typography variant="h3" weight="bold" color="textPrimary" className="mt-1">
-                {formatCurrency(
-                  minorToMajorSafe(
-                    gstReport?.totals?.taxTotalMinor,
-                    gstReport?.currency || displayCurrency,
-                  ),
-                  gstReport?.currency || displayCurrency,
-                )}
+                {'Unavailable'}
               </Typography>
             </div>
             <div
@@ -618,12 +594,10 @@ export default function VendorPayoutsPage() {
               style={{ borderColor: 'var(--token-semantic-colors-border-light)' }}
             >
               <Typography variant="caption" color="textSecondary">
-                Tax Categories ({gstReport?.sacSummary?.length ?? 0})
+                Tax Categories ({Array.isArray(gstReport.sacSummary)?gstReport.sacSummary.length:'Unavailable'})
               </Typography>
               <Typography variant="caption" color="textPrimary" className="mt-1 block">
-                {(gstReport?.sacSummary || []).length > 0
-                  ? gstReport!.sacSummary.map((s) => `${s.sacHsnCode}: ${s.count} tx`).join(' · ')
-                  : 'No tax filings for active period yet'}
+                {Array.isArray(gstReport.sacSummary)?(gstReport.sacSummary.length>0?gstReport.sacSummary.map((s)=>`${s.sacHsnCode}: ${s.count} tx`).join(' · '):'No recorded tax categories'):'Tax categories unavailable'}
               </Typography>
             </div>
           </div>
@@ -633,10 +607,10 @@ export default function VendorPayoutsPage() {
       <Card variant="outlined" padding="md" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Typography variant="h3" weight="bold" color="textPrimary">
-            GST Settlement Invoices ({invoices.length})
+            GST Settlement Invoices ({invoices&&!invoicesError&&!invoicesFetching?invoices.length:'Unavailable'})
           </Typography>
           <Badge variant="neutral" size="sm">
-            SAC 998559
+            Recorded only
           </Badge>
         </div>
         {invoicesError ? (
@@ -646,9 +620,9 @@ export default function VendorPayoutsPage() {
             isRetrying={invoicesFetching}
             onRetry={() => void refetchInvoices()}
           />
-        ) : invoices.length === 0 ? (
+        ) : invoicesLoading||invoicesFetching||!invoices ? <p role="status">Checking current invoices.</p> : invoices.length === 0 ? (
           <Typography variant="caption" color="textSecondary">
-            Settlement GST invoices are generated once payout batches are processed.
+            No recorded settlement invoices are available.
           </Typography>
         ) : (
           <div className="space-y-2">
@@ -663,27 +637,21 @@ export default function VendorPayoutsPage() {
                     <span className="font-mono text-xs font-bold text-primary">
                       {inv.invoiceNumber}
                     </span>
-                    <Badge variant={inv.status === 'paid' ? 'success' : 'warning'} size="sm">
-                      {inv.status}
+                    <Badge variant="neutral" size="sm">
+                      Recorded: {inv.status}
                     </Badge>
                   </div>
                   <p className="text-xs text-secondary tabular-nums">
-                    Issued {formatDate(inv.issuedAt)} · Net Payout:{' '}
+                    Issued {formatDate(inv.issuedAt)} · Recorded net payout:{' '}
                     <strong className="text-primary">
-                      {formatCurrency(
-                        minorToMajorSafe(inv.netPayoutMinor, inv.currency || displayCurrency),
-                        inv.currency || displayCurrency,
-                      )}
+                      {recordedMoney(inv.netPayoutMinor,inv.currency)}
                     </strong>{' '}
                     (Tax:{' '}
-                    {formatCurrency(
-                      minorToMajorSafe(inv.taxMinor, inv.currency || displayCurrency),
-                      inv.currency || displayCurrency,
-                    )}
+                    {recordedMoney(inv.taxMinor,inv.currency)}
                     )
                   </p>
                 </div>
-                <Button size="sm" variant="outline" onClick={() => setSelectedInvoice(inv)}>
+                <Button size="sm" variant="outline" onClick={() => setSelectedInvoiceId(inv.id)}>
                   View &amp; Print
                 </Button>
               </div>
@@ -694,7 +662,7 @@ export default function VendorPayoutsPage() {
 
       <div className="space-y-2">
         <Typography variant="h3" weight="bold" color="textPrimary">
-          Wallet Ledger
+          Recorded Wallet Ledger
         </Typography>
         {ledgerError ? (
           <RetryErrorState
@@ -713,7 +681,7 @@ export default function VendorPayoutsPage() {
           emptyState={{
             icon: 'credit-card',
             title: 'No Ledger Activity Yet',
-            description: 'Escrow credits and payout transfers appear here automatically.',
+            description: 'Recorded ledger entries appear here; they are not verified provider receipts.',
           }}
           pagination={
             ledgerTotalPages > 1
@@ -726,16 +694,13 @@ export default function VendorPayoutsPage() {
               : undefined
           }
           renderMobileRow={(entry) => {
-            const entryCurrency = entry.currency || displayCurrency;
+            const entryCurrency = entry.currency;
             return {
               title: entry.entryType || 'Ledger Entry',
               subtitle: entry.createdAt ? formatDate(entry.createdAt) : 'Recorded',
               status: (
                 <span className="text-xs font-bold tabular-nums text-primary">
-                  {formatCurrency(
-                    minorToMajorSafe(entry.amountMinor, entryCurrency),
-                    entryCurrency,
-                  )}
+                  {recordedMoney(entry.amountMinor,entryCurrency)}
                 </span>
               ),
             };
@@ -902,7 +867,7 @@ export default function VendorPayoutsPage() {
 
       <Modal
         isOpen={Boolean(selectedInvoice)}
-        onClose={() => setSelectedInvoice(null)}
+        onClose={() => setSelectedInvoiceId(null)}
         title={selectedInvoice ? `Tax Invoice · ${selectedInvoice.invoiceNumber}` : 'Tax Invoice'}
         size="lg"
       >
@@ -926,37 +891,25 @@ export default function VendorPayoutsPage() {
               <div className="rounded-lg border p-2.5 border-default">
                 <p className="text-secondary">Gross Volume</p>
                 <p className="font-bold text-primary mt-0.5">
-                  {formatCurrency(
-                    minorToMajorSafe(selectedInvoice.grossAmountMinor, selectedInvoice.currency),
-                    selectedInvoice.currency,
-                  )}
+                  {recordedMoney(selectedInvoice.grossAmountMinor,selectedInvoice.currency)}
                 </p>
               </div>
               <div className="rounded-lg border p-2.5 border-default">
                 <p className="text-secondary">Platform Fee</p>
                 <p className="font-bold text-primary mt-0.5">
-                  {formatCurrency(
-                    minorToMajorSafe(selectedInvoice.platformFeeMinor, selectedInvoice.currency),
-                    selectedInvoice.currency,
-                  )}
+                  {recordedMoney(selectedInvoice.platformFeeMinor,selectedInvoice.currency)}
                 </p>
               </div>
               <div className="rounded-lg border p-2.5 border-default">
                 <p className="text-secondary">GST (18%)</p>
                 <p className="font-bold text-primary mt-0.5">
-                  {formatCurrency(
-                    minorToMajorSafe(selectedInvoice.taxMinor, selectedInvoice.currency),
-                    selectedInvoice.currency,
-                  )}
+                  {recordedMoney(selectedInvoice.taxMinor,selectedInvoice.currency)}
                 </p>
               </div>
               <div className="rounded-lg border p-2.5 border-default">
-                <p className="text-secondary">Net Payout</p>
-                <p className="font-bold text-success mt-0.5">
-                  {formatCurrency(
-                    minorToMajorSafe(selectedInvoice.netPayoutMinor, selectedInvoice.currency),
-                    selectedInvoice.currency,
-                  )}
+                <p className="text-secondary">Recorded net payout</p>
+                <p className="font-bold text-primary mt-0.5">
+                  {recordedMoney(selectedInvoice.netPayoutMinor,selectedInvoice.currency)}
                 </p>
               </div>
             </div>

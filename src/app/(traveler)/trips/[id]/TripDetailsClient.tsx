@@ -2,6 +2,8 @@
 
 import React, { useMemo, useState } from 'react';
 import { settlementDisplayStatus } from '@/lib/settlementDisplayStatus';
+import { joinRequesterName } from '@/lib/joinRequester';
+import { hasCompleteOverviewExpensePages } from './tripOverviewSnapshot';
 import { useRouter } from 'next/navigation';
 import { TripChat } from './TripChat';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -25,6 +27,7 @@ import {
   useGenerateInvite,
   useRevokeInvite,
   useTrip,
+  useTripSpendReconciliation,
   useTripMembers,
   useUnarchiveTrip,
 } from '@/hooks/useTrips';
@@ -50,6 +53,8 @@ import { showToast } from '@/stores/toast.store';
 import { BackgroundPattern } from '@/components/background-patterns';
 import { PublishBlueprintModal } from '@/components/community/PublishBlueprintModal';
 import { TravelPlanWorkspace } from './TravelPlanWorkspace';
+import { SpendReconciliationPanel } from './SpendReconciliationPanel';
+import { mayRetainPlannerDraft } from './bookingScheduleOwnership';
 import { TripExpenseTimeline } from './TripExpenseTimeline';
 import { TripOverviewDashboard } from './TripOverviewDashboard';
 import { TripStopsSection } from './TripStopsSection';
@@ -114,17 +119,19 @@ function settlementStatusVariant(
 
 export function TripDetailsClient({ tripId }: { tripId: string }) {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isAuthenticated, isInitialized } = useAuth();
   const [activeTab, setActiveTab] = useState<TripTabId>('Overview');
   const [addMemberModal, setAddMemberModal] = useState(false);
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [publishBlueprintOpen, setPublishBlueprintOpen] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const reconciliation = useTripSpendReconciliation(tripId, activeTab === 'Expenses' || reportModalOpen);
   const [memberQuery, setMemberQuery] = useState('');
   const debouncedQuery = useDebounce(memberQuery, 300);
 
   const {
     data: trip,
+    isPlaceholderData: tripPlaceholder,
     isLoading,
     isError,
     error,
@@ -133,6 +140,8 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   const {
     data: expensesData,
     isLoading: expensesLoading,
+    isFetching: expensesFetching,
+    isPlaceholderData: expensesPlaceholder,
     isError: expensesError,
     error: expensesErrObj,
     refetch: refetchExpenses,
@@ -156,6 +165,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   });
   const {
     data: travelPlan,
+    isPlaceholderData: planPlaceholder,
     isLoading: travelPlanLoading,
     isError: travelPlanError,
     error: travelPlanErrObj,
@@ -195,7 +205,16 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   const isOwner = useMemo(() => isUserTripOwner(trip, user), [trip, user]);
   const isAdmin = useMemo(() => isUserTripAdmin(trip, user), [trip, user]);
   const canEdit = useMemo(() => isUserTripEditor(trip, user), [trip, user]);
-  const { data: joinRequests = [] } = usePendingJoinRequests(
+  const retainPlannerDraft = travelPlanError && mayRetainPlannerDraft({
+    error: travelPlanErrObj,
+    authenticated: isAuthenticated && isInitialized && Boolean(user),
+    canEdit,
+    tripId,
+    tripRecordId: trip?._id || trip?.id,
+    planTripId: travelPlan?.tripId,
+    placeholder: tripPlaceholder || planPlaceholder,
+  });
+  const { data: joinRequests = [], isError: joinRequestsError, refetch: refetchJoinRequests } = usePendingJoinRequests(
     tripId,
     isAdmin && ((trip?.pendingJoinRequestsCount ?? 1) > 0 || activeTab === 'Members'),
   );
@@ -319,7 +338,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
     }
   };
 
-  const reportOptions = { settlement: settlementData?.settlement };
+  const reportOptions = { settlement: settlementData?.settlement, reconciliation: reconciliation.state };
 
   const handlePrintPdfReport = () => {
     const started = printTripReportPdf(trip, expenses, reportOptions);
@@ -677,8 +696,8 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
       {activeTab === 'Overview' ? (
         <div className="space-y-5">
           <TripOverviewDashboard
-            key={tripId}
             tripId={tripId}
+            key={tripId}
             trip={trip}
             plannedBudget={
               travelPlan?.budgetOverview?.total ??
@@ -695,8 +714,11 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             settlementStatus={settlementStatus}
             expenses={expenses}
             expensesLoading={expensesLoading}
+            expensesFetching={expensesFetching}
+            expensesComplete={!expensesLoading && !expensesError && !expensesPlaceholder && hasCompleteOverviewExpensePages(expensesData?.pages,tripId)}
             expensesError={expensesError}
             onRetryExpenses={() => void refetchExpenses()}
+            onLoadMoreExpenses={hasMoreExpenses ? () => void fetchMoreExpenses() : undefined}
             members={members}
             onExpenseClick={(expense) =>
               router.push(`/expenses/${expense._id || expense.id}`)
@@ -816,7 +838,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               <Skeleton height={160} />
               <Skeleton height={220} />
             </div>
-          ) : travelPlanError ? (
+          ) : travelPlanError && !retainPlannerDraft ? (
             <RetryErrorState
               title="Could not load travel plan"
               message={
@@ -826,7 +848,14 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               }
               onRetry={() => void refetchTravelPlan()}
             />
-          ) : travelPlan ? (
+          ) : travelPlan && !planPlaceholder ? (
+            <>
+            {retainPlannerDraft ? (
+              <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border p-3 text-sm">
+                Latest itinerary refresh failed. The last loaded plan and your open draft are retained.
+                <Button variant="outline" size="sm" onClick={() => void refetchTravelPlan()}>Retry itinerary refresh</Button>
+              </div>
+            ) : null}
             <TravelPlanWorkspace
               tripId={tripId}
               tripTitle={trip.title}
@@ -840,7 +869,9 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               plan={travelPlan}
               canEdit={canEdit}
               onOpenMoreTools={() => setMoreToolsOpen(true)}
+              onRefreshPlan={() => void refetchTravelPlan()}
             />
+            </>
           ) : (
             <EmptyState
               icon="map"
@@ -857,7 +888,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
         <div className="space-y-4">
           <div className="flex justify-between items-center">
             <Typography variant="subtitle" weight="bold" color="textPrimary">
-              All Trip Expenses ({expenses.length})
+              {expensesLoading || expensesPlaceholder ? 'Trip Expenses' : `Loaded Trip Expenses (${expenses.length})`}
             </Typography>
             <div className="flex gap-2">
               <Button
@@ -877,6 +908,8 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               </Button>
             </div>
           </div>
+
+          <SpendReconciliationPanel state={reconciliation.state} stops={stops} onRetry={() => void reconciliation.refetch()} />
 
           {expensesLoading && expenses.length === 0 ? (
             <div className="space-y-3">
@@ -1043,7 +1076,9 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             </div>
             )}
 
-            {isAdmin && joinRequests.length > 0 ? (
+            {isAdmin && joinRequestsError ? (
+              <RetryErrorState title="Could not load join requests" message="Pending requests are unavailable." onRetry={()=>void refetchJoinRequests()} />
+            ) : isAdmin && joinRequests.length > 0 ? (
               <GlassCard padding="lg" className="space-y-3">
                 <Typography variant="subtitle" weight="bold" color="textPrimary">
                   Pending Join Requests ({joinRequests.length})
@@ -1051,20 +1086,22 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                 {joinRequests.map((req) => (
                   <Card key={req._id} variant="outlined" padding="sm" className="flex items-center justify-between gap-2">
                     <Typography variant="bodySm" weight="semibold" color="textPrimary">
-                      {req.userName?.trim() || req.user?.displayName?.trim() || req.user?.name?.trim() || 'Traveler'}
+                      {joinRequesterName(req)}
                     </Typography>
                     <div className="flex gap-2">
                       <Button
                         variant="primary"
                         size="sm"
-                        onClick={() => void approveJoinMutation.mutateAsync(req._id)}
+                        disabled={approveJoinMutation.isPending || rejectJoinMutation.isPending}
+                        onClick={() => approveJoinMutation.mutate(req._id)}
                       >
                         Approve
                       </Button>
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => void rejectJoinMutation.mutateAsync(req._id)}
+                        disabled={approveJoinMutation.isPending || rejectJoinMutation.isPending}
+                        onClick={() => rejectJoinMutation.mutate(req._id)}
                       >
                         Decline
                       </Button>
@@ -1527,7 +1564,9 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                   </p>
                 );
               }
-              return searchedUsers.map((u) => {
+              return <>
+                <p role="status" className="text-xs">{searchedUsers.length} matching {searchedUsers.length===1?'user':'users'} found.</p>
+                {searchedUsers.map((u) => {
                 const uid = u._id || u.id || '';
                 const alreadyAdded = members.some((m) => m.userId === uid);
                 return (
@@ -1548,19 +1587,21 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                     <Button
                       variant={alreadyAdded ? 'outline' : 'primary'}
                       size="sm"
-                      disabled={alreadyAdded || addMemberMutation.isPending}
+                      disabled={!uid || alreadyAdded || addMemberMutation.isPending}
                       onClick={() =>
                         uid &&
                         void addMemberMutation
                           .mutateAsync({ tripId, userId: uid })
                           .then(() => setAddMemberModal(false))
+                          .catch(() => undefined)
                       }
                     >
                       {alreadyAdded ? 'Joined' : 'Add'}
                     </Button>
                   </Card>
                 );
-              });
+              })}
+              </>;
             })()}
           </div>
         </div>
@@ -1803,6 +1844,12 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             >
               Settle Up unavailable; showing net before settlements.
             </p>
+          ) : null}
+          {reconciliation.state.status !== 'ready' ? (
+            <div className="space-y-1">
+              <p role="status" className="text-xs">{reconciliation.state.status === 'loading' ? 'Loading shared spend reconciliation…' : 'Shared spend reconciliation unavailable; report does not claim a net.'}</p>
+              {reconciliation.state.status === 'unavailable' ? <Button type="button" variant="outline" size="sm" onClick={() => void reconciliation.refetch()}>Retry reconciliation</Button> : null}
+            </div>
           ) : null}
           <textarea
             readOnly

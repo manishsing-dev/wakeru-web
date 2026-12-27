@@ -3,18 +3,13 @@
 import React from 'react';
 import { useRouter } from 'next/navigation';
 import { SimpleBarChart, SimpleDonut } from '@/components/charts/Charts';
-import { useTripAnalyticsSummary } from '@/hooks/useAnalytics';
 import { useTripAnalytics } from '@/hooks/useExpenses';
 import { useTrip } from '@/hooks/useTrips';
-import { formatCurrency } from '@/lib/formatters';
+import { formatPublicAnalyticsAmount, sourceCurrencySummary } from '@/lib/publicTripAnalytics';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
-import {
-  EmptyState,
-  RetryErrorState,
-  Skeleton,
-} from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { GlassCard } from '@/design-system/components/GlassCard';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -27,275 +22,135 @@ const PALETTE = [
   'var(--token-domain-colors-expense-category-other)',
 ];
 
-interface TripAnalyticsSummaryShape {
-  summary?: {
-    totalSpent?: number;
-    totalExpenses?: number;
-    averagePerExpense?: number;
-    averagePerDay?: number;
-    averagePerPerson?: number;
-  };
-  settlement?: {
-    settlementRate?: number;
-    settledCount?: number;
-    unsettledCount?: number;
-  };
-  highestExpense?: {
-    title?: string;
-    amountBase?: number;
-    paidByName?: string;
-  } | null;
-  categories?: Array<{
-    _id?: string;
-    category?: string;
-    totalAmount?: number;
-    total?: number;
-  }>;
-  dailySpending?: Array<{
-    _id?: string;
-    date?: string;
-    label?: string;
-    totalAmount?: number;
-    total?: number;
-  }>;
-}
-
 export function TripAnalyticsClient({ tripId }: { tripId: string }) {
   const router = useRouter();
-  const { data: trip } = useTrip(tripId);
-  const {
-    data,
-    isLoading: expenseLoading,
-    isError: expenseError,
-    error: expenseErr,
-    refetch: refetchExpenses,
-  } = useTripAnalytics(tripId);
-  const {
-    data: summaryRaw,
-    isLoading: summaryLoading,
-    isError: summaryError,
-    error: summaryErr,
-    refetch: refetchSummary,
-  } = useTripAnalyticsSummary(tripId);
+  const { data: trip, isError: tripError, refetch: refetchTrip } = useTrip(tripId);
+  const reportQuery = useTripAnalytics(tripId);
+  const report = reportQuery.data;
+  const currencyDiffers = !!report && !tripError && typeof trip?.baseCurrency === 'string' &&
+    trip.baseCurrency !== report.baseCurrency;
+  const loading = reportQuery.isPending || reportQuery.isFetching;
+  const current = !loading && !reportQuery.isError && !currencyDiffers ? report : undefined;
+  const formatAmount = (value: number) => current ? formatPublicAnalyticsAmount(value,current) : 'Unavailable';
 
-  const baseCurrency = trip?.baseCurrency || 'INR';
-  const payload = (data ?? {}) as {
-    overall?: { totalSpent?: number; expenseCount?: number };
-    byCategory?: Array<{
-      _id?: string;
-      category?: string;
-      totalAmount?: number;
-      total?: number;
-    }>;
-    dailyTrend?: Array<{
-      _id?: string;
-      date?: string;
-      label?: string;
-      totalAmount?: number;
-      total?: number;
-    }>;
+  const retry = () => {
+    void refetchTrip();
+    void reportQuery.refetch();
   };
-  const deepAnalytics = (summaryRaw ?? {}) as TripAnalyticsSummaryShape;
-
-  const categories = payload.byCategory?.length
-    ? payload.byCategory
-    : (deepAnalytics.categories ?? []);
-  const dailyTrend = payload.dailyTrend?.length
-    ? payload.dailyTrend
-    : (deepAnalytics.dailySpending ?? []);
-  const totalSpent =
-    deepAnalytics.summary?.totalSpent ?? payload.overall?.totalSpent ?? 0;
-
-  const isLoading = expenseLoading && summaryLoading;
-  const isError = expenseError && summaryError;
-  const activeError = summaryErr || expenseErr;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => router.push(`/trips/${tripId}`)}
-            leftIcon={<AppIcon name="arrow-left" size={18} />}
-          >
-            Back to Trip
-          </Button>
+          <Button variant="ghost" size="sm" onClick={() => router.push(`/trips/${tripId}`)}
+            leftIcon={<AppIcon name="arrow-left" size={16} />}>Back to Trip</Button>
           <div>
-            <Typography variant="h1" weight="bold" color="textPrimary">
-              Trip Analytics
-            </Typography>
+            <Typography variant="h1" weight="bold" color="textPrimary">Trip Analytics</Typography>
             <Typography variant="caption" color="textSecondary">
-              {trip?.title || 'Group Trip Spend Intelligence'}
+              {current && !tripError && (trip?._id === tripId || trip?.id === tripId) ? trip.title : 'Shared trip expense analytics'}
             </Typography>
           </div>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => router.push(`/trips/${tripId}/insights`)}
-          leftIcon={<AppIcon name="sparkles" size={15} />}
-        >
-          AI Insights
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={retry} isLoading={reportQuery.isFetching}
+            leftIcon={<AppIcon name="refresh-cw" size={15} />}>Refresh</Button>
+          <Button variant="outline" size="sm" onClick={() => router.push(`/trips/${tripId}/insights`)}
+            leftIcon={<AppIcon name="sparkles" size={15} />}>AI Insights</Button>
+        </div>
       </div>
 
-      {isLoading ? (
-        <div className="space-y-4">
+      {loading ? (
+        <div className="space-y-4" role="status">
+          <Typography variant="caption" color="textSecondary">Loading current shared expense analytics…</Typography>
           <Skeleton height={120} />
           <Skeleton height={240} />
         </div>
-      ) : isError ? (
-        <RetryErrorState
-          title="Failed to load analytics"
-          message={
-            activeError instanceof Error
-              ? activeError.message
-              : 'Check your connection and retry.'
-          }
-          onRetry={() => {
-            void refetchExpenses();
-            void refetchSummary();
-          }}
-        />
+      ) : !current ? (
+        <RetryErrorState title="Public trip analytics unavailable"
+          message={currencyDiffers ? 'The report currency differs from the current trip. Refresh before relying on these amounts.' :
+            'The shared expense report could not be verified. No previous or guessed amounts are shown.'}
+          onRetry={retry} />
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-5" role="region" aria-label="Verified shared expense analytics">
+          <GlassCard padding="md">
+            <Typography variant="caption" color="textSecondary">
+              Active shared expense rows only; private-vault and archived expenses are excluded.
+              Recorded spend is not approved-correction net or a payment balance. Base currency: {current.baseCurrency}.
+            </Typography>
+          </GlassCard>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <GlassCard padding="lg">
-              <Typography variant="caption" color="textTertiary">
-                TOTAL TRIP EXPENSES
-              </Typography>
-              <Typography variant="display" weight="bold" color="primary">
-                {formatCurrency(totalSpent, baseCurrency)}
+              <Typography variant="caption" color="textTertiary">TOTAL SHARED EXPENSES</Typography>
+              <Typography variant="display" weight="bold" color="primary">{formatAmount(current.totalSpent)}</Typography>
+              <Typography variant="caption" color="textSecondary">{current.totalExpenses} public expense {current.totalExpenses === 1 ? 'row' : 'rows'}</Typography>
+            </GlassCard>
+            <GlassCard padding="lg">
+              <Typography variant="caption" color="textTertiary">AVG PER RECORDED DAY</Typography>
+              <Typography variant="h2" weight="bold" color="textPrimary">
+                {current.days.length > 0 ? formatAmount(current.totalSpent/current.days.length) : 'Unavailable'}
               </Typography>
             </GlassCard>
             <GlassCard padding="lg">
-              <Typography variant="caption" color="textTertiary">
-                AVG PER DAY
-              </Typography>
-              <Typography variant="h2" weight="bold" color="textPrimary">
-                {formatCurrency(
-                  deepAnalytics.summary?.averagePerDay ?? 0,
-                  baseCurrency,
-                )}
-              </Typography>
-            </GlassCard>
-            <GlassCard padding="lg">
-              <Typography variant="caption" color="textTertiary">
-                AVG PER TRAVELER
-              </Typography>
-              <Typography variant="h2" weight="bold" color="textPrimary">
-                {formatCurrency(
-                  deepAnalytics.summary?.averagePerPerson ?? 0,
-                  baseCurrency,
-                )}
-              </Typography>
+              <Typography variant="caption" color="textTertiary">AVG PER SHARED EXPENSE</Typography>
+              <Typography variant="h2" weight="bold" color="textPrimary">{formatAmount(current.avgExpense)}</Typography>
+              <Typography variant="caption" color="textSecondary">Traveler average not available from this report.</Typography>
             </GlassCard>
             <GlassCard padding="lg" className="space-y-1">
-              <Typography variant="caption" color="textTertiary">
-                SETTLEMENT PROGRESS
-              </Typography>
-              <div className="flex items-center gap-2">
-                <Typography variant="h2" weight="bold" color="textPrimary">
-                  {deepAnalytics.settlement?.settlementRate ?? 0}%
-                </Typography>
-                <Badge
-                  variant={
-                    (deepAnalytics.settlement?.unsettledCount ?? 0) === 0
-                      ? 'success'
-                      : 'warning'
-                  }
-                  size="sm"
-                  label={`${deepAnalytics.settlement?.settledCount ?? 0} settled`}
-                />
-              </div>
+              <Typography variant="caption" color="textTertiary">SETTLEMENT PROGRESS</Typography>
+              <Typography variant="h2" weight="bold" color="textPrimary">Unavailable</Typography>
+              <Button variant="ghost" size="sm" onClick={() => router.push(`/settlements/${tripId}`)}>Open Settle Up</Button>
             </GlassCard>
           </div>
 
-          {deepAnalytics.highestExpense ? (
+          {current.totalExpenses > 0 ? (
             <GlassCard padding="md" className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm">
                 <AppIcon name="trending-up" size={16} color="var(--token-semantic-colors-interaction-primary-default)" />
-                <span style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                  Highest single expense:
-                </span>
-                <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
-                  {deepAnalytics.highestExpense.title}
-                </strong>
-                {deepAnalytics.highestExpense.paidByName ? (
-                  <span style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}>
-                    (paid by {deepAnalytics.highestExpense.paidByName})
-                  </span>
-                ) : null}
+                <span style={{ color:'var(--token-semantic-colors-text-secondary)' }}>Highest single shared expense:</span>
               </div>
-              <Badge
-                variant="secondary"
-                label={formatCurrency(
-                  deepAnalytics.highestExpense.amountBase ?? 0,
-                  baseCurrency,
-                )}
-              />
+              <Badge variant="secondary" label={formatAmount(current.maxExpense)} />
             </GlassCard>
           ) : null}
 
-          {categories.length === 0 ? (
-            <EmptyState
-              icon="pie-chart"
-              title="No expense analytics yet"
-              description="Log trip expenses to visualize category breakdowns and trends."
-              actionLabel="Add Expense"
-              onAction={() => router.push(`/trips/${tripId}/expenses/add`)}
-            />
+          {current.totalExpenses === 0 ? (
+            <EmptyState icon="pie-chart" title="No shared expense rows in this report"
+              description="The verified shared expense total is zero. Private expenses are not part of this report."
+              actionLabel="Add Expense" onAction={() => router.push(`/trips/${tripId}/expenses/add`)} />
           ) : (
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
               <GlassCard padding="lg" className="space-y-4">
-                <Typography variant="subtitle" weight="bold" color="textPrimary">
-                  Category Share
-                </Typography>
-                <SimpleDonut
-                  data={categories.slice(0, 6).map((c, idx) => {
-                    const val = c.totalAmount ?? c.total ?? 0;
-                    return {
-                      label: c._id || c.category || 'other',
-                      value: val,
-                      percentage: totalSpent > 0 ? (val / totalSpent) * 100 : 0,
-                      color: PALETTE[idx % PALETTE.length],
-                    };
-                  })}
-                  totalValue={formatCurrency(totalSpent, baseCurrency)}
-                  totalLabel="Total"
-                />
+                <Typography variant="subtitle" weight="bold" color="textPrimary">Category Share ({current.baseCurrency})</Typography>
+                <SimpleDonut data={current.categories.map((c,idx)=>({
+                  label:c.key,value:c.totalBase,percentage:current.totalSpent>0?c.totalBase/current.totalSpent*100:0,
+                  color:PALETTE[idx%PALETTE.length],
+                }))} totalValue={formatAmount(current.totalSpent)} totalLabel="Shared total"
+                  caption={`Shared expense category share (${current.baseCurrency})`} formatValue={formatAmount} />
               </GlassCard>
-
               <GlassCard padding="lg" className="space-y-4">
-                <Typography variant="subtitle" weight="bold" color="textPrimary">
-                  Category Comparison
-                </Typography>
-                <SimpleBarChart
-                  data={categories.slice(0, 6).map((c, idx) => ({
-                    label: c._id || c.category || 'other',
-                    value: c.totalAmount ?? c.total ?? 0,
-                    color: PALETTE[idx % PALETTE.length],
-                  }))}
-                  height={200}
-                />
+                <Typography variant="subtitle" weight="bold" color="textPrimary">Category Comparison ({current.baseCurrency})</Typography>
+                <SimpleBarChart data={current.categories.map((c,idx)=>({label:c.key,value:c.totalBase,color:PALETTE[idx%PALETTE.length]}))}
+                  height={200} maxValue={Math.max(...current.categories.map(c=>c.totalBase))}
+                  caption={`Shared category spend (${current.baseCurrency})`} formatValue={formatAmount} />
+                <ul aria-label="Original currencies by category" className="space-y-2">
+                  {current.categories.map(c=>(
+                    <li key={c.key} className="text-xs">
+                      <strong>{c.key}</strong>: {formatAmount(c.totalBase)} base · Original amounts: {sourceCurrencySummary(c)}
+                    </li>
+                  ))}
+                </ul>
               </GlassCard>
-
-              {dailyTrend.length > 0 && (
-                <GlassCard padding="lg" className="space-y-4 lg:col-span-2">
-                  <Typography variant="subtitle" weight="bold" color="textPrimary">
-                    Daily Spend Trend
-                  </Typography>
-                  <SimpleBarChart
-                    data={dailyTrend.map((d) => ({
-                      label: String(d.label || d.date || d._id || '').slice(0, 10),
-                      value: d.totalAmount ?? d.total ?? 0,
-                    }))}
-                    height={180}
-                  />
-                </GlassCard>
-              )}
+              <GlassCard padding="lg" className="space-y-4 lg:col-span-2">
+                <Typography variant="subtitle" weight="bold" color="textPrimary">Daily Spend Trend ({current.baseCurrency})</Typography>
+                <SimpleBarChart data={current.days.map(day=>({label:day.key,value:day.totalBase}))} height={180}
+                  maxValue={Math.max(...current.days.map(day=>day.totalBase))}
+                  caption={`Shared daily spend (${current.baseCurrency})`} formatValue={formatAmount} />
+                <details>
+                  <summary className="cursor-pointer text-xs font-semibold">Original currencies by day (not added together)</summary>
+                  <ul aria-label="Original currencies by day" className="mt-2 space-y-1">
+                    {current.days.map(day=><li key={day.key} className="text-xs">{day.key}: {sourceCurrencySummary(day)}</li>)}
+                  </ul>
+                </details>
+              </GlassCard>
             </div>
           )}
         </div>

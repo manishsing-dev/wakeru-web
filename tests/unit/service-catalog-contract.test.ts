@@ -65,8 +65,10 @@ function loadTsWithAliases<T>(filePath: string): T {
   return compile(filePath) as T;
 }
 
-const { parseServicePrice } = loadTsWithAliases<{
+const { parseServicePrice, serviceSellingCurrencies, defaultServiceSellingCurrency } = loadTsWithAliases<{
   parseServicePrice: (value: string, currency: string) => number | null;
+  serviceSellingCurrencies:(rows:unknown)=>string[];
+  defaultServiceSellingCurrency:(business:{currency?:string;country?:string;regionCode?:string},rows:unknown)=>string;
 }>(path.join(SRC_DIR, 'features/vendor/servicePrice.ts'));
 
 test('services page removes hardcoded CATEGORY_FACILITIES_MAP and uses shared useServiceCatalog', () => {
@@ -186,4 +188,23 @@ test('label resolvers reflect admin renames while keeping saved keys intact', ()
   assert.equal(resolveServiceTypeLabel('room', catalog), 'Suite / Villa');
   assert.equal(resolvePriceUnitLabel('per night', catalog), 'Per Nightly Stay');
   assert.equal(resolveServiceTypeLabel('mystery_legacy', catalog), 'mystery legacy');
+});
+
+test('WAK-VENDOR-FX-001 listing currency drives exact pricing across catalog currencies, never viewer locale',()=>{
+  const catalog=[{iso2:'IN',name:'India',currency:'INR'},{iso2:'US',name:'United States',currency:'USD'},{iso2:'VN',name:'Vietnam',currency:'VND'},{iso2:'KW',name:'Kuwait',currency:'KWD'},{currency:'EUR',isActive:false}];
+  assert.deepEqual(serviceSellingCurrencies(catalog),['INR','KWD','USD','VND']);
+  assert.equal(defaultServiceSellingCurrency({currency:'USD',country:'India'},catalog),'USD');
+  assert.equal(defaultServiceSellingCurrency({country:'Vietnam'},catalog),'VND');
+  assert.equal(defaultServiceSellingCurrency({regionCode:'SEA'},catalog),'');
+  assert.equal(defaultServiceSellingCurrency({country:'India'},[]),'');
+  assert.equal(parseServicePrice('125.25','USD'),12525);
+  assert.equal(parseServicePrice('1375','VND'),1375);
+  assert.equal(parseServicePrice('1375.1','VND'),null);
+  assert.equal(parseServicePrice('1.234','KWD'),1234);
+  assert.equal(parseServicePrice('1.2345','KWD'),null);
+  assert.equal(parseServicePrice('5',''),null);
+});
+test('WAK-VENDOR-SVC-005 room editor uses only the authoritative sellable inventory field',()=>{
+  const room={supportsUnitInventory:true,supportsTimeSlots:false,supportsCapacity:true,usesDateRange:true,isQuoteOnly:false};
+  assert.deepEqual(filterBlueprintSchemaForCapabilities({fields:[{key:'totalUnits'},{key:'checkInTime'},{key:'bedType'}]},room).fields.map(field=>field.key),['checkInTime','bedType']);
 });

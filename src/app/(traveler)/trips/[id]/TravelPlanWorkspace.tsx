@@ -11,9 +11,11 @@ import { Button } from '@/design-system/components/Button';
 import { GlassCard } from '@/design-system/components/GlassCard';
 import { SegmentedTabs, type SegmentedTabItem } from '@/design-system/components/SegmentedControl';
 import { TripItineraryTimeline } from './TripItineraryTimeline';
+import type { BookingEditTarget } from './bookingScheduleOwnership';
 import { TravelPlanOverviewBar } from './TravelPlanOverviewBar';
 import { TravelPlanLogisticsSections } from './TravelPlanLogisticsSections';
 import { partitionTravelPlanContacts } from './travelPlanContactUtils';
+import { isCancelledBooking } from '@/lib/bookingCostSummary';
 import { initialTripDate, selectPlannerBookingHighlight } from './travelPlanTimelineUtils';
 import {
   TravelPlanChecklistPanel,
@@ -36,6 +38,7 @@ interface TravelPlanWorkspaceProps {
   plan: ITravelPlan;
   canEdit: boolean;
   onOpenMoreTools?: () => void;
+  onRefreshPlan?: () => void;
 }
 
 export function TravelPlanWorkspace({
@@ -51,8 +54,15 @@ export function TravelPlanWorkspace({
   plan,
   canEdit,
   onOpenMoreTools,
+  onRefreshPlan,
 }: TravelPlanWorkspaceProps) {
   const [section, setSection] = useState<PlannerSectionKey>('overview');
+  const [bookingEditTarget, setBookingEditTarget] = useState<BookingEditTarget | null>(null);
+  const changeSection = (next: PlannerSectionKey) => { setBookingEditTarget(null); setSection(next); };
+  const openBookingEditor = (target: BookingEditTarget) => {
+    setBookingEditTarget(target);
+    setSection('bookings');
+  };
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [selectedDateKey, setSelectedDateKey] = useState<string>('');
   const [addActivityTrigger, setAddActivityTrigger] = useState(0);
@@ -117,9 +127,9 @@ export function TravelPlanWorkspace({
   );
   const unownedTasks = openTasks.filter((i) => !i.assignedTo && !i.assignedToName);
   const missingCategories: string[] = [];
-  if (flights.length === 0) missingCategories.push('flight');
-  if (accommodations.length === 0) missingCategories.push('stay');
-  if (transports.length === 0) missingCategories.push('transit');
+  if (!flights.some(item => !isCancelledBooking(item.status))) missingCategories.push('flight');
+  if (!accommodations.some(item => !isCancelledBooking(item.status))) missingCategories.push('stay');
+  if (!transports.some(item => !isCancelledBooking(item.status))) missingCategories.push('transit');
 
   // Show Upcoming Booking ONLY if not already shown inside the selected timeline day (never duplicate Hotel check-in)
   const effectiveSelectedIso = (
@@ -158,7 +168,7 @@ export function TravelPlanWorkspace({
   const handlePrimaryPlannerAction = () => {
     if (canEdit) {
       if (section !== 'overview') {
-        setSection('overview');
+        changeSection('overview');
       }
       setAddActivityTrigger((n) => n + 1);
     } else if (directionsUrl && typeof window !== 'undefined') {
@@ -269,7 +279,7 @@ export function TravelPlanWorkspace({
       <SegmentedTabs
         tabs={tabs}
         activeKey={section}
-        onChange={setSection}
+        onChange={changeSection}
         size="sm"
         ariaLabel="Travel planner sections"
       />
@@ -285,6 +295,7 @@ export function TravelPlanWorkspace({
               tripEndDate={tripEndDate}
               stops={stops}
               days={itineraryDays}
+              planVersion={plan.version}
               flights={flights}
               accommodations={accommodations}
               transportDetails={transports}
@@ -293,6 +304,8 @@ export function TravelPlanWorkspace({
               selectedDateKey={selectedDateKey}
               onSelectDateKey={setSelectedDateKey}
               externalAddTrigger={addActivityTrigger}
+              onOpenBookingEditor={openBookingEditor}
+              onRefreshPlan={onRefreshPlan}
             />
           </div>
 
@@ -328,7 +341,7 @@ export function TravelPlanWorkspace({
                   {missingCategories.length > 0 ? (
                     <button
                       type="button"
-                      onClick={() => setSection('bookings')}
+                      onClick={() => changeSection('bookings')}
                       className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors hover:bg-surface-muted"
                       style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
                     >
@@ -389,7 +402,7 @@ export function TravelPlanWorkspace({
                   </div>
                   <button
                     type="button"
-                    onClick={() => setSection('bookings')}
+                    onClick={() => changeSection('bookings')}
                     className="cursor-pointer text-xs font-semibold hover:underline"
                     style={{ color: 'var(--token-semantic-colors-interaction-primary-default)' }}
                   >
@@ -440,11 +453,14 @@ export function TravelPlanWorkspace({
         <TravelPlanLogisticsSections
           tripId={tripId}
           baseCurrency={baseCurrency}
+          stops={stops}
           plan={plan}
           canEdit={canEdit}
+          initialBookingEdit={bookingEditTarget}
+          onRefreshPlan={onRefreshPlan}
           onOpenItineraryDate={(isoDate) => {
             setSelectedDateKey(isoDate);
-            setSection('overview');
+            changeSection('overview');
           }}
         />
       ) : null}

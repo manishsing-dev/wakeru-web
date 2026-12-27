@@ -69,10 +69,26 @@ function isRealPlaceName(value: string | undefined, tripTitle?: string): boolean
   return true;
 }
 
-function hasDayContent(dayObj?: IItineraryDay): boolean {
+type BookingStatusLists = {
+  flights?: IFlightDetail[];
+  accommodations?: IAccommodationDetail[];
+  transports?: ITransportDetail[];
+};
+
+/** A current linked booking status takes precedence over a historical activity snapshot. */
+export function linkedActivityIsCancelled(activity: IItineraryActivity, bookings: BookingStatusLists = {}): boolean {
+  const candidates = activity.linkedBookingType === 'flight' ? bookings.flights :
+    activity.linkedBookingType === 'stay' ? bookings.accommodations :
+    activity.linkedBookingType === 'transport' ? bookings.transports : undefined;
+  const linked = activity.linkedBookingId
+    ? candidates?.find(item => item._id === activity.linkedBookingId) : undefined;
+  return String(linked?.status ?? activity.linkedBookingStatus ?? '').toLowerCase() === 'cancelled';
+}
+
+function hasDayContent(dayObj?: IItineraryDay, bookings: BookingStatusLists = {}): boolean {
   return Boolean(
     dayObj &&
-      ((dayObj.activities && dayObj.activities.length > 0) ||
+      ((dayObj.activities && dayObj.activities.some(activity => !linkedActivityIsCancelled(activity, bookings))) ||
         dayObj.morningActivity ||
         dayObj.afternoonActivity ||
         dayObj.sunsetActivity ||
@@ -108,8 +124,9 @@ export function buildChronologicalTimelineEntries(params: {
   days: IItineraryDay[];
   orderedStops: IStop[];
   tripTitle?: string;
+  bookings?: BookingStatusLists;
 }): TimelineBuildResult {
-  const { tripStartDate, tripEndDate, days, orderedStops, tripTitle } = params;
+  const { tripStartDate, tripEndDate, days, orderedStops, tripTitle, bookings } = params;
   const startIso = tripStartDate
     ? tripStartDate.slice(0, 10)
     : new Date().toISOString().slice(0, 10);
@@ -147,7 +164,7 @@ export function buildChronologicalTimelineEntries(params: {
       dayNumber: i + 1,
       scope: dayIso > endWindowIso ? 'post_trip' : 'trip',
       destination: isRealPlaceName(rawPlace, tripTitle) ? String(rawPlace).trim() : '',
-      isPlanned: hasDayContent(dayObj),
+      isPlanned: hasDayContent(dayObj, bookings),
     });
   }
 
@@ -167,7 +184,7 @@ export function buildChronologicalTimelineEntries(params: {
       dayNumber: 0,
       scope,
       destination: isRealPlaceName(rawPlace, tripTitle) ? String(rawPlace).trim() : '',
-      isPlanned: hasDayContent(dayObj),
+      isPlanned: hasDayContent(dayObj, bookings),
     });
   }
 

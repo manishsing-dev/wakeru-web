@@ -22,10 +22,11 @@ import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
-import { Skeleton } from '@/design-system/components/Feedback';
+import { RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
+import { formatCurrency } from '@/lib/formatters';
 import { Input } from '@/design-system/components/Input';
 import { Typography } from '@/design-system/components/Typography';
-import { initialStopRate, parseStopRate } from './stopExchangeRate';
+import { initialStopRate, parseStopRate, isStopCurrency, STOP_RATE_HELP, STOP_RATE_MIN } from './stopExchangeRate';
 import { isStopQuotaReached } from './stopQuota';
 
 interface PlaceSearchResult {
@@ -62,7 +63,7 @@ export function StopFormClient({
   const searchParams = useSearchParams();
   const stopId = searchParams.get('stopId') || '';
 
-  const { data: trip, isLoading } = useTrip(tripId);
+  const { data: trip, isLoading, isError, refetch } = useTrip(tripId);
   const existingStop: IStop | undefined = useMemo(
     () =>
       mode === 'edit' && stopId
@@ -91,13 +92,17 @@ export function StopFormClient({
     );
   }
 
+  if (isError || !trip || (trip._id || trip.id) !== tripId || !isStopCurrency(trip.baseCurrency) || (mode === 'edit' && !existingStop)) {
+    return <RetryErrorState title="Destination details unavailable" message="The trip currency or destination could not be confirmed. Retry before saving." onRetry={() => void refetch()}/>;
+  }
+
   return (
     <StopFormInner
       key={formKey}
       tripId={tripId}
       mode={mode}
       stopId={stopId}
-      baseCurrency={trip?.baseCurrency || 'INR'}
+      baseCurrency={trip.baseCurrency}
       existingStop={existingStop}
       stopsCount={trip?.stops?.length ?? 0}
     />
@@ -147,11 +152,22 @@ function StopFormInner({
     initialStopRate(existingStop?.currency || baseCurrency, baseCurrency, existingStop?.currentExchangeRate),
   );
   const currencyRef = useRef(currency);
+  const countryCodeRef = useRef(initialIsoCode);
+  const currencyIntent = useRef(0);
+  const [currencyConfirmationNeeded,setCurrencyConfirmationNeeded] = useState(false);
+  const [currencyLookupPending,setCurrencyLookupPending] = useState(false);
   const chooseCurrency = (nextCurrency: string) => {
+    currencyIntent.current++;
+    setCurrencyLookupPending(false);
+    setCurrencyConfirmationNeeded(false);
     if (currencyRef.current === nextCurrency) return;
     currencyRef.current = nextCurrency;
     setCurrency(nextCurrency);
     setExchangeRate(initialStopRate(nextCurrency, baseCurrency));
+  };
+  const setCountrySelection = (code:string) => {
+    countryCodeRef.current=code;
+    setCountryCode(code);
   };
   const [budget, setBudget] = useState(
     existingStop?.budget ? String(existingStop.budget) : '',
@@ -252,6 +268,27 @@ function StopFormInner({
 
   const { data: supportedCountries = [] } = useSupportedCountries();
   const { checkNearbyStops, suggestStop, getCurrencyInfo } = useLocationService();
+  // Known country presets establish the denomination, never an FX quote. For
+  // countries outside the local catalog, only the newest lookup may affect a draft.
+  const resolveCountryCurrency = async (code: string) => {
+    const known = COUNTRY_CURRENCY_MAP[code]?.currency;
+    if (known && SUPPORTED_CURRENCIES.some(item=>item.code===known)) {
+      chooseCurrency(known);
+      return;
+    }
+    const intent = ++currencyIntent.current;
+    setCurrencyConfirmationNeeded(true);
+    setCurrencyLookupPending(true);
+    const response = await getCurrencyInfo(code).catch(()=>null);
+    if (intent !== currencyIntent.current || countryCodeRef.current !== code) return;
+    const resolved = String(response?.currency || response?.code || '').trim().toUpperCase();
+    if (SUPPORTED_CURRENCIES.some(item=>item.code===resolved)) chooseCurrency(resolved);
+    else setCurrencyLookupPending(false);
+  };
+  const parsedRate = parseStopRate(currency,baseCurrency,exchangeRate);
+  const enteredBudget = budget.trim() ? Number(budget) : null;
+  const convertedBudget = !currencyConfirmationNeeded && parsedRate!==null && enteredBudget!==null && Number.isFinite(enteredBudget) && enteredBudget>0 && Number.isFinite(enteredBudget*parsedRate)
+    ? enteredBudget*parsedRate : null;
 
   // Dismiss search results on outside click or Escape
   useEffect(() => {
@@ -273,6 +310,7 @@ function StopFormInner({
   }, [searchResults.length]);
 
   const inspectCoordinates = async (targetLat: number, targetLng: number) => {
+    const pinIntent = currencyIntent.current;
     setInspectingPin(true);
     setNearbyStopsWarning(null);
     setSuggestedPlaceNote(null);
@@ -319,18 +357,10 @@ function StopFormInner({
           setName((prev) => (prev.trim() ? prev : suggestedCity));
           setCity((prev) => (prev.trim() ? prev : suggestedCity));
         }
-        if (suggestedDisplay) {
-          setCountry((prev) => (prev.trim() ? prev : suggestedDisplay));
-        }
-        if (suggestedCode) {
-          setCountryCode(suggestedCode);
-          const curInfo = await getCurrencyInfo(suggestedCode).catch(() => null);
-          const resolvedCurrency = String(
-            (curInfo as Record<string, unknown> | null)?.currency ||
-              (curInfo as Record<string, unknown> | null)?.code ||
-              '',
-          ).trim();
-          if (resolvedCurrency) chooseCurrency(resolvedCurrency);
+        if (suggestedCode && !countryCodeRef.current && pinIntent === currencyIntent.current && pinIntent===0) {
+          if (suggestedDisplay) setCountry((prev) => (prev.trim() ? prev : suggestedDisplay));
+          setCountrySelection(suggestedCode);
+          await resolveCountryCurrency(suggestedCode);
         }
       }
     } finally {
@@ -341,7 +371,9 @@ function StopFormInner({
   const handleCountrySelect = async (nextCountryName: string) => {
     setCountry(nextCountryName);
     const matchedCode = resolveCountryCode(nextCountryName, supportedCountries) || '';
-    setCountryCode(matchedCode);
+    currencyIntent.current++;
+    setCurrencyLookupPending(false);
+    setCountrySelection(matchedCode);
     if (!matchedCode) return;
     const matchedDisplay = resolveCountryName(nextCountryName, matchedCode, supportedCountries);
     if (
@@ -350,15 +382,7 @@ function StopFormInner({
     ) {
       setCountry(matchedDisplay);
     }
-    const info = await getCurrencyInfo(matchedCode).catch(() => null);
-    const resolvedCur = String(
-      (info as Record<string, unknown> | null)?.currency ||
-        (info as Record<string, unknown> | null)?.code ||
-        '',
-    ).trim();
-    if (resolvedCur) {
-      chooseCurrency(resolvedCur);
-    }
+    await resolveCountryCurrency(matchedCode);
   };
 
   const handlePlaceSearch = async () => {
@@ -374,7 +398,7 @@ function StopFormInner({
       }
     } catch {
       setSearchResults([]);
-      showToast.warning('Search Unavailable', 'Click directly on the map to place a pin.');
+      showToast.warning('Search Unavailable', 'Enter destination details manually, or place a pin if the map is available.');
     } finally {
       setSearching(false);
     }
@@ -417,11 +441,12 @@ function StopFormInner({
 
     const numericBudget = budget.trim() ? Number(budget) : undefined;
     const numericRate = parseStopRate(currency, baseCurrency, exchangeRate);
-    if (numericRate === null) {
-      showToast.warning('Exchange Rate Required', 'Enter a positive conversion rate for this foreign-currency stop.');
+    if (currencyConfirmationNeeded || numericRate === null) {
+      showToast.warning('Exchange Rate Required', currencyConfirmationNeeded ? 'Confirm the local currency before saving.' : STOP_RATE_HELP);
       return;
     }
 
+    const savedNotes = [!hasPin && address.trim() ? `Manual address: ${address.trim()}` : '', notes.trim()].filter(Boolean).join('\n');
     const payload: Record<string, unknown> = {
       name: name.trim(),
       city: city.trim() || name.trim(),
@@ -435,7 +460,7 @@ function StopFormInner({
           : undefined,
       startDate: startDate || undefined,
       endDate: endDate || undefined,
-      notes: notes.trim() || undefined,
+      notes: savedNotes || undefined,
       ...(hasPin
         ? {
             location: {
@@ -593,7 +618,7 @@ function StopFormInner({
                       size="sm"
                       onClick={() => {
                         setCountry(c.name);
-                        setCountryCode(code);
+                        setCountrySelection(code);
                         chooseCurrency(c.currency);
                       }}
                     >
@@ -653,14 +678,19 @@ function StopFormInner({
                 label={`1 ${currency} → ${baseCurrency}`}
                 type="number"
                 step="any"
-                min="0"
+                min={STOP_RATE_MIN}
                 disabled={currency === baseCurrency}
                 required={currency !== baseCurrency}
-                error={currency !== baseCurrency && parseStopRate(currency, baseCurrency, exchangeRate) === null ? 'Enter a positive conversion rate.' : undefined}
+                error={currency !== baseCurrency && parsedRate === null ? STOP_RATE_HELP : undefined}
                 value={exchangeRate}
                 onChangeText={setExchangeRate}
               />
             </div>
+            {currencyConfirmationNeeded && <div role="status" className="space-y-2 text-xs">
+              <p>{currencyLookupPending ? 'Checking destination currency…' : 'Destination currency could not be confirmed. Select or confirm the correct local currency manually.'}</p>
+              <Button type="button" size="sm" variant="outline" onClick={()=>chooseCurrency(currency)}>Confirm {currency} as local currency</Button>
+            </div>}
+            {currency !== baseCurrency && <p className="text-xs">Manual local-to-base rate. Enter the rate from your own verified source; this is not a live FX quote.</p>}
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <Input
@@ -686,6 +716,12 @@ function StopFormInner({
               />
             </div>
 
+            {currency !== baseCurrency && enteredBudget!==null && enteredBudget>0 && (
+              <p role="status" className="text-xs font-semibold tabular-nums">{convertedBudget!==null
+                ? `Estimated budget equivalent at entered rate: ${baseCurrency} ${formatCurrency(convertedBudget,baseCurrency)}`
+                : 'Budget equivalent unavailable until the local currency and positive conversion rate are confirmed.'}</p>
+            )}
+
             <Input
               label="Notes (optional)"
               placeholder="Check-in info, neighbourhood notes, transit reminders..."
@@ -702,7 +738,7 @@ function StopFormInner({
                   Map Pin &amp; Address
                 </Typography>
                 <Typography variant="caption" color="textSecondary">
-                  Search a place or click directly on the map.
+                  Search a place or click directly on the map. A map pin is optional.
                 </Typography>
               </div>
               {hasPin ? (
@@ -783,21 +819,12 @@ function StopFormInner({
                           if (item.currency) chooseCurrency(item.currency);
                           if (item.countryCode) {
                             const normalizedCode = item.countryCode.trim().toUpperCase();
-                            setCountryCode(normalizedCode);
+                            setCountrySelection(normalizedCode);
                             setCountry(
                               resolveCountryName(undefined, normalizedCode, supportedCountries) ||
                                 normalizedCode,
                             );
-                            void getCurrencyInfo(normalizedCode)
-                              .then((curInfo) => {
-                                const resolvedCur = String(
-                                  (curInfo as Record<string, unknown> | null)?.currency ||
-                                    (curInfo as Record<string, unknown> | null)?.code ||
-                                    '',
-                                ).trim();
-                                if (resolvedCur) chooseCurrency(resolvedCur);
-                              })
-                              .catch(() => {});
+                            void resolveCountryCurrency(normalizedCode);
                           }
                           void inspectCoordinates(pLat, pLng);
                           setSearchResults([]);
@@ -903,10 +930,11 @@ function StopFormInner({
 
             <Input
               label="Formatted Address"
-              placeholder="Pinned map address"
+              placeholder="Enter an address"
               value={address}
               onChangeText={setAddress}
             />
+            {!hasPin ? <p className="text-xs" role="status">Without a pin, the address is saved in Notes. No map coordinates are assigned.</p> : null}
           </Card>
         </div>
 
@@ -926,6 +954,7 @@ function StopFormInner({
               type="submit"
               variant="primary"
               isLoading={isBusy}
+              disabled={currencyConfirmationNeeded || parsedRate===null || quotaReached}
               leftIcon={<AppIcon name="check" size={15} />}
               className="w-full sm:w-auto"
             >

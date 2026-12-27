@@ -436,3 +436,29 @@ test('8. Insights, lending, community blueprints & master category schemas valid
     'amenities',
   );
 });
+
+test('vendor finance GETs carry exact region and per-query signals instead of sharing in-flight account requests',async()=>{
+  installBrowserEnv();
+  const calls:Array<{url:string;region:string|null;signal:AbortSignal|null|undefined}>=[];
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  globalThis.fetch=(async(input,init)=>{
+    const url=String(input);
+    calls.push({url,region:new Headers(init?.headers).get('X-Region-Code'),signal:init?.signal});
+    await gate;
+    return Response.json({success:true,data:url.includes('/ledger')?{items:[],total:0,page:1,limit:20}:url.includes('/invoices')?[]:{}});
+  }) as typeof fetch;
+  const {localVendorApi}=loadTsWithAliases<{localVendorApi:typeof import('../../src/api/vendor.ts')['localVendorApi']}>('src/api/vendor.ts');
+  const first=new AbortController(),second=new AbortController();
+  const opts={signal:second.signal,regionCode:'US' as const};
+  // Both requests deliberately share URL and region but represent distinct scope queries.
+  const pending=[localVendorApi.getSession({signal:first.signal,regionCode:'US'}),localVendorApi.getSession(opts),localVendorApi.getPayoutSettings(opts),localVendorApi.getWallet(opts),localVendorApi.getLedger(1,20,opts),localVendorApi.getGstStatements(undefined,opts),localVendorApi.getInvoices(opts)];
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  release();
+  await Promise.all(pending);
+  assert.equal(calls.length,7);
+  assert.equal(calls.filter(call=>call.url.endsWith('/vendor/session')).length,2);
+  assert.equal(calls.every(call=>call.region==='US'),true);
+  assert.equal(calls[0].signal,first.signal);
+  assert.equal(calls.slice(1).every(call=>call.signal===second.signal),true);
+});

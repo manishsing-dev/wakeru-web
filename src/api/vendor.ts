@@ -1,4 +1,4 @@
-import apiClient, { APIError, fetchClient } from './client';
+import apiClient, { APIError, fetchClient, type RequestOptions } from './client';
 import {
   buildVendorStatusUpdatePayload,
   VendorStatusActionInput,
@@ -72,19 +72,16 @@ export const localVendorApi = {
       '/vendor/dashboard',
     ),
 
-  getDashboardSummary: async (signal?: AbortSignal) => {
+  getDashboardSummary: async (options?:Pick<RequestOptions,'signal'|'regionCode'>) => {
     const res = await apiClient.get<{ success: boolean; data: Record<string, unknown> }>(
       '/vendor/dashboard/summary',
-      signal ? { signal } : undefined,
+      options,
     );
-    return validateContract(
-      VendorDashboardSummarySchema,
-      res.data ?? {},
-      'GET /vendor/dashboard/summary',
-    );
+    if(res.success!==true)throw new APIError(502,'VENDOR_DASHBOARD_UNAVAILABLE','Current vendor dashboard is unavailable.');
+    return validateContract(VendorDashboardSummarySchema,res.data,'GET /vendor/dashboard/summary',{strict:true});
   },
 
-  getSession: () =>
+  getSession: (options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{
       success: boolean;
       data: {
@@ -93,7 +90,7 @@ export const localVendorApi = {
         token?: string | null;
         vendorRegistrationEnabled?: boolean;
       };
-    }>('/vendor/session'),
+    }>('/vendor/session',options),
 
   register: (data: { email: string; password: string; phone?: string }) =>
     apiClient.post<{
@@ -159,12 +156,13 @@ export const localVendorApi = {
       data,
     ),
 
-  getBusinessById: (id: string, options?: { view?: 'summary' | 'full'; signal?: AbortSignal }) =>
+  getBusinessById: (id: string, options?: { view?: 'summary' | 'full'; signal?: AbortSignal;regionCode?:RequestOptions['regionCode'] }) =>
     apiClient.get<{ success: boolean; data: Business }>(
       `/vendor/businesses/${id}`,
       {
         ...(options?.view ? { params: { view: options.view } } : {}),
         ...(options?.signal ? { signal: options.signal } : {}),
+        regionCode:options?.regionCode,
       },
     ),
 
@@ -470,7 +468,7 @@ export const localVendorApi = {
     search?: string;
     page?: number;
     limit?: number;
-  }) =>
+  },options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{
       success: boolean;
       data: BookingRequest[];
@@ -486,7 +484,7 @@ export const localVendorApi = {
         upcoming: number;
         past: number;
       };
-    }>('/vendor/booking-requests', { params }),
+    }>('/vendor/booking-requests', { params,...options }),
 
   getBookingRequests: (
     businessId: string,
@@ -501,42 +499,35 @@ export const localVendorApi = {
       params ? { params } : undefined,
     ),
 
-  getBookingRequestDetail: (requestId: string) =>
+  getBookingRequestDetail: (requestId: string,options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{ success: boolean; data: BookingRequest }>(
-      `/vendor/booking-requests/${requestId}`,
+      `/vendor/booking-requests/${requestId}`,options,
     ),
 
   updateBookingRequestStatus: (
     requestId: string,
     status: VendorStatusActionInput,
     reason?: string,
+    options?:Pick<RequestOptions,'regionCode'|'skipRetry'|'skipAuthRefresh'|'idempotencyKey'>,
   ) => {
     const payload = buildVendorStatusUpdatePayload(status, reason);
     if (payload.action === 'complete') {
-      return apiClient
-        .patch<{ success: boolean; data: BookingRequest | Reservation }>(
-          `/vendor/reservations/${requestId}/complete`,
-        )
-        .catch(() =>
-          apiClient.patch<{ success: boolean; data: BookingRequest }>(
-            `/vendor/booking-requests/${requestId}`,
-            {
-              action: 'complete',
-              status: 'COMPLETED',
-            },
-          ),
-        );
+      // A booking request ID is not a reservation ID. Never guess, and never
+      // fall back to a second mutation when a completion outcome is unknown.
+      return Promise.reject(new APIError(409,'RESERVATION_COMPLETION_REQUIRES_RESERVATION',
+        'Review the exact current reservation before completing it.'));
     }
 
     return apiClient.patch<{ success: boolean; data: BookingRequest }>(
       `/vendor/booking-requests/${requestId}`,
-      payload,
+      payload,options,
     );
   },
 
   getReservations: async (
     businessId: string,
     params?: { status?: string; page?: number; limit?: number },
+    options?:Pick<RequestOptions,'signal'|'regionCode'>,
   ) => {
     const res = await apiClient.get<{
       success: boolean;
@@ -546,8 +537,13 @@ export const localVendorApi = {
       pagination?: Record<string, unknown>;
     }>(
       `/vendor/businesses/${businessId}/reservations`,
-      params ? { params } : undefined,
+      {...options,params},
     );
+    if(options){
+      const data=res.data,items=Array.isArray(data)?data:data?.reservations,meta=Array.isArray(data)?res.pagination:data?.pagination??res.pagination;
+      const requestedPage=params?.page??1,requestedLimit=params?.limit??20;
+      if(res.success!==true||!Array.isArray(items)||!meta||!Number.isSafeInteger(meta.total)||!Number.isSafeInteger(meta.page)||!Number.isSafeInteger(meta.limit)||meta.page!==requestedPage||meta.limit!==requestedLimit||Number(meta.total)<items.length||items.length>requestedLimit||!Number.isSafeInteger(meta.totalPages)||(Number(meta.total)===0?!(meta.totalPages===0||meta.totalPages===1):meta.totalPages!==Math.ceil(Number(meta.total)/requestedLimit)))throw Error('Current reservation page unavailable');
+    }
     const validated = validateContract(
       VendorReservationsEnvelopeSchema,
       res.data ?? [],
@@ -565,14 +561,14 @@ export const localVendorApi = {
     };
   },
 
-  completeReservation: (reservationId: string) =>
+  completeReservation: (reservationId: string,options?:Pick<RequestOptions,'regionCode'>) =>
     apiClient.patch<{ success: boolean; data: Reservation }>(
-      `/vendor/reservations/${reservationId}/complete`,
+      `/vendor/reservations/${reservationId}/complete`,undefined,{...options,skipRetry:true},
     ),
 
-  getReservationDetail: (reservationId: string) =>
+  getReservationDetail: (reservationId: string,options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{ success: boolean; data: Reservation }>(
-      `/vendor/reservations/${reservationId}`,
+      `/vendor/reservations/${reservationId}`,options,
     ),
 
   getReviews: async (
@@ -654,10 +650,10 @@ export const localVendorApi = {
       { status },
     ),
 
-  getAnalytics: (businessId: string, timeframe?: string) =>
+  getAnalytics: (businessId: string, timeframe?: string,options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{ success: boolean; data: Record<string, unknown> }>(
       `/vendor/businesses/${businessId}/analytics`,
-      { params: { timeframe } },
+      {...options,params:{timeframe}},
     ),
 
   getInboxConversations: (businessId?: string) =>
@@ -690,9 +686,9 @@ export const localVendorApi = {
       `/vendor/inbox/conversations/${conversationId}/read`,
     ),
 
-  getPayoutSettings: () =>
+  getPayoutSettings: (options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{ success: boolean; data: VendorPayoutsResponse }>(
-      '/vendor/payouts',
+      '/vendor/payouts',options,
     ),
 
   verifyPayoutStepUp: (payload: {
@@ -769,12 +765,12 @@ export const localVendorApi = {
       { slots },
     ),
 
-  getWallet: () =>
+  getWallet: (options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{ success: boolean; data: VendorWalletSummary }>(
-      '/vendor/wallet',
+      '/vendor/wallet',options,
     ),
 
-  getLedger: async (page = 1, limit = 25) => {
+  getLedger: async (page = 1, limit = 25,options?:Pick<RequestOptions,'signal'|'regionCode'>) => {
     const res = await apiClient.get<{
       success: boolean;
       data: {
@@ -789,10 +785,13 @@ export const localVendorApi = {
           totalPages: number;
         };
       };
-    }>('/vendor/ledger', { params: { page, limit } });
+    }>('/vendor/ledger', { ...options,params: { page, limit } });
+    if(res.success!==true||!res.data||!Array.isArray(res.data.items))throw Error('Wallet ledger unavailable');
+    const proof=res.data.pagination??res.data;
+    if(!Number.isSafeInteger(proof.total)||!Number.isSafeInteger(proof.page)||!Number.isSafeInteger(proof.limit)||Number(proof.total)<res.data.items.length||Number(proof.page)!==page||Number(proof.limit)!==limit||res.data.items.length>limit)throw Error('Wallet ledger pagination unavailable');
     const validated = validateContract(
       VendorLedgerEnvelopeSchema,
-      res.data ?? { items: [] },
+      res.data,
       'GET /vendor/ledger',
     );
     const items = (validated.items ?? []) as unknown as VendorWalletLedgerEntry[];
@@ -819,14 +818,14 @@ export const localVendorApi = {
       amountMinor !== undefined ? { amountMinor: String(amountMinor) } : {},
     ),
 
-  getGstStatements: (params?: { from?: string; to?: string }) =>
+  getGstStatements: (params?: { from?: string; to?: string },options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{ success: boolean; data: VendorGstStatement }>(
       '/vendor/gst-statements',
-      params ? { params } : undefined,
+      {...options,params},
     ),
 
-  getInvoices: () =>
-    apiClient.get<{ success: boolean; data: VendorInvoice[] }>('/vendor/invoices'),
+  getInvoices: (options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
+    apiClient.get<{ success: boolean; data: VendorInvoice[] }>('/vendor/invoices',options),
 
   getInvoiceDetail: (invoiceId: string) =>
     apiClient.get<{ success: boolean; data: VendorInvoice }>(

@@ -1,13 +1,17 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   useAdminPayoutAccountsPaged,
+  useAdminPayoutFinanceScope,
   useAdminPayoutBatchesPaged,
   useGenerateAdminPayoutInvoice,
   useReviewAdminPayoutKyc,
-  useUpdateAdminPayoutBatchStatus,
 } from '@/hooks/useLocal';
+import { getActiveQueryScope } from '@/lib/queryScope';
+import { recordedMinor,verifiedKycReview,verifiedInvoiceReview } from '@/lib/payoutReviewProof';
+import type { AdminPayoutAccountRecord,AdminPayoutBatchRecord } from '@/types/local.types';
+import { showConfirmDialog } from '@/stores/dialog.store';
 import { formatDate, formatMinorCurrency } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 import { Badge } from '@/design-system/components/Badge';
@@ -30,7 +34,18 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
-export default function AdminPayoutsPage() {
+function recordedMoney(value:unknown,currency:unknown):string {
+  const money=recordedMinor(value,currency);
+  return money?formatMinorCurrency(money.minor,money.currency):'Unavailable';
+}
+export default function AdminPayoutsPage(){
+  const scope=useAdminPayoutFinanceScope();
+  return scope?<ScopedAdminPayoutsPage key={JSON.stringify(scope)} scope={scope}/>:<RetryErrorState title="Admin finance access unavailable" message="Current admin account and operating region must be verified."/>;
+}
+function ScopedAdminPayoutsPage({scope}:{scope:NonNullable<ReturnType<typeof useAdminPayoutFinanceScope>>}){
+  const mounted=useRef(false),actionLock=useRef(false);
+  useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
+  const scopeCurrent=()=>{const active=getActiveQueryScope();return mounted.current&&active.userId===scope.userId&&active.region===scope.region;};
   const [activeTab, setActiveTab] = useState<PayoutTab>('ACCOUNTS');
   const [kycFilter, setKycFilter] = useState<KycFilter>('ALL');
   const [accountSearch, setAccountSearch] = useState('');
@@ -48,20 +63,65 @@ export default function AdminPayoutsPage() {
   );
 
   const reviewKyc = useReviewAdminPayoutKyc();
-  const updateBatch = useUpdateAdminPayoutBatchStatus();
   const generateInvoice = useGenerateAdminPayoutInvoice();
 
-  const accounts = accountsQuery.data?.data ?? [];
+  const accounts = !accountsQuery.isError&&!accountsQuery.isFetching?accountsQuery.data?.data??[]:[];
   const accountsPagination = accountsQuery.data?.pagination;
-  const batches = batchesQuery.data?.data ?? [];
+  const batches = !batchesQuery.isError&&!batchesQuery.isFetching?batchesQuery.data?.data??[]:[];
   const batchesPagination = batchesQuery.data?.pagination;
+
+  const reviewDocument=(account:AdminPayoutAccountRecord,status:'VERIFIED'|'REJECTED')=>{
+    if(!scopeCurrent()||actionLock.current||accountsQuery.isFetching||accountsQuery.isError||account.regionCode!==scope.region)return;
+    showConfirmDialog({title:status==='VERIFIED'?'Record KYC document review?':'Record KYC rejection?',message:'This records the document review only. Provider verification and withdrawals remain unavailable.',confirmLabel:'Record review',destructive:status==='REJECTED',
+      onConfirm:async()=>{
+        if(!scopeCurrent()||actionLock.current)return;
+        actionLock.current=true;
+        try{
+          const read=await accountsQuery.refetch();
+          if(!scopeCurrent())return;
+          const current=read.data?.data.find(row=>row.id===account.id);
+          if(read.isError||!current||current.regionCode!==scope.region||current.kycStatus!==account.kycStatus){showToast.warning('Review current account','The account review changed or is unavailable. No review submitted.');return;}
+          const res=await reviewKyc.mutateAsync({accountId:account.id,data:status==='REJECTED'?{status,reason:'Bank/UPI holder details require re-verification.'}:{status}});
+          if(!scopeCurrent())return;
+          if(verifiedKycReview(res,account.id,scope.region,status))showToast.info('Document review recorded','Provider verification and withdrawals still require review.');
+          else showToast.warning('Review acknowledgement unavailable','Refresh the account; no provider verification is confirmed.');
+          void accountsQuery.refetch();
+        }catch(err){if(scopeCurrent()){showToast.fromError(err,'Review Failed');void accountsQuery.refetch();}}
+        finally{actionLock.current=false;}
+      }
+    });
+  };
+  const issueInvoice=(batch:AdminPayoutBatchRecord)=>{
+    const money=recordedMinor(batch.totalAmountMinor,batch.currency);
+    if(!scopeCurrent()||actionLock.current||batchesQuery.isFetching||batchesQuery.isError||batch.regionCode!==scope.region||!money||money.minor<=0)return;
+    showConfirmDialog({title:'Review and issue GST invoice?',message:'The server must verify exact linked recorded credit entries. An issued invoice is not a payment receipt.',confirmLabel:'Review and issue',
+      onConfirm:async()=>{
+        if(!scopeCurrent()||actionLock.current)return;
+        actionLock.current=true;
+        try{
+          const read=await batchesQuery.refetch();
+          if(!scopeCurrent())return;
+          const current=read.data?.data.find(row=>row.id===batch.id);
+          if(read.isError||!current||current.regionCode!==scope.region||current.vendorAccountId!==batch.vendorAccountId||current.totalAmountMinor!==batch.totalAmountMinor||current.currency!==batch.currency||current.invoices?.length){showToast.warning('Review current batch','The batch changed or is unavailable. No invoice request submitted.');return;}
+          const res=await generateInvoice.mutateAsync(batch.id);
+          if(!scopeCurrent())return;
+          const proof=verifiedInvoiceReview(res,batch.id,batch.vendorAccountId,scope.region);
+          if(proof?.kind==='issued')showToast.info('GST invoice issued',`${proof.invoiceNumber} · Payment receipt not verified.`);
+          else if(proof?.kind==='historical')showToast.info('Recorded invoice',`${proof.invoiceNumber} · Payment receipt not verified.`);
+          else showToast.warning('Invoice acknowledgement unavailable','Refresh the batch. No payment receipt or new invoice is confirmed.');
+          void batchesQuery.refetch();
+        }catch(err){if(scopeCurrent()){showToast.fromError(err,'Invoice Generation Failed');void batchesQuery.refetch();}}
+        finally{actionLock.current=false;}
+      }
+    });
+  };
 
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="Finance Operations"
         title="Payouts, Bank KYC & GST Invoices"
-        subtitle="Approve partner settlement destinations, track payout batches, and issue GST commission invoices."
+        subtitle="Record KYC document review, review recorded settlement batches, and issue supported GST invoices."
         actions={
           <Button
             variant="outline"
@@ -76,6 +136,7 @@ export default function AdminPayoutsPage() {
         }
       />
 
+      <Card variant="outlined" padding="md"><p role="status">Provider verification, payout release and paid-out status require verified provider receipts. Historical flags and batches are recorded values only.</p></Card>
       <ScrollableTabs<PayoutTab>
         tabs={[
           { key: 'ACCOUNTS', label: 'Payout KYC Queue' },
@@ -112,7 +173,7 @@ export default function AdminPayoutsPage() {
             />
           </FilterBar>
 
-          {accountsQuery.isLoading ? (
+          {accountsQuery.isLoading||accountsQuery.isFetching ? (
             <Skeleton height={160} />
           ) : accountsQuery.isError ? (
             <RetryErrorState
@@ -133,7 +194,8 @@ export default function AdminPayoutsPage() {
           ) : (
             <div className="space-y-2">
               {accounts.map((acc) => {
-                const kyc = String(acc.kycStatus || 'PENDING').toUpperCase();
+                const kyc = String(acc.kycStatus || 'UNKNOWN').toUpperCase();
+                const reviewable=['PENDING','SUBMITTED','VERIFIED','REJECTED'].includes(kyc);
                 return (
                   <Card key={acc.id} variant="outlined" padding="sm">
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -148,66 +210,20 @@ export default function AdminPayoutsPage() {
                             }
                             size="sm"
                           >
-                            {kyc}
+                            Recorded KYC: {kyc}
                           </Badge>
-                          <Badge variant={acc.payoutsEnabled ? 'success' : 'neutral'} size="sm">
-                            {acc.payoutsEnabled ? 'Payouts Enabled' : 'Payouts Locked'}
-                          </Badge>
+                          <Badge variant="neutral" size="sm">Provider review required</Badge>
                         </div>
                         <Typography variant="caption" color="textSecondary">
                           {acc.vendorAccount?.email || acc.vendorAccountId} ·{' '}
                           {acc.upiId ? `UPI: ${acc.upiId}` : acc.accountNumberLast4 ? `Bank ****${acc.accountNumberLast4}` : 'No rail'} ·{' '}
-                          Wallet: {formatMinorCurrency(acc.walletBalanceMinor, acc.payoutCurrency || 'INR')}
+                          Recorded wallet: {recordedMoney(acc.walletBalanceMinor,acc.payoutCurrency)}
                         </Typography>
                       </div>
 
                       <div className="flex flex-wrap gap-1.5">
-                        {kyc !== 'VERIFIED' ? (
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            isLoading={reviewKyc.isPending}
-                            onClick={() =>
-                              reviewKyc.mutate(
-                                {
-                                  accountId: acc.id,
-                                  data: { status: 'VERIFIED', payoutsEnabled: true },
-                                },
-                                {
-                                  onSuccess: () => showToast.success('Approved', 'Payout KYC verified & unlocked.'),
-                                  onError: (err) => showToast.fromError(err, 'Review Failed'),
-                                },
-                              )
-                            }
-                          >
-                            Verify Payout KYC
-                          </Button>
-                        ) : null}
-                        {kyc !== 'REJECTED' ? (
-                          <Button
-                            size="sm"
-                            variant="danger"
-                            isLoading={reviewKyc.isPending}
-                            onClick={() =>
-                              reviewKyc.mutate(
-                                {
-                                  accountId: acc.id,
-                                  data: {
-                                    status: 'REJECTED',
-                                    payoutsEnabled: false,
-                                    reason: 'Bank/UPI holder details require re-verification.',
-                                  },
-                                },
-                                {
-                                  onSuccess: () => showToast.info('Rejected', 'Payout KYC rejected.'),
-                                  onError: (err) => showToast.fromError(err, 'Review Failed'),
-                                },
-                              )
-                            }
-                          >
-                            Reject
-                          </Button>
-                        ) : null}
+                        {reviewable&&kyc!=='VERIFIED'?<Button size="sm" variant="primary" disabled={reviewKyc.isPending||accountsQuery.isFetching} onClick={()=>reviewDocument(acc,'VERIFIED')}>Record KYC document review</Button>:null}
+                        {reviewable&&kyc!=='REJECTED'?<Button size="sm" variant="danger" disabled={reviewKyc.isPending||accountsQuery.isFetching} onClick={()=>reviewDocument(acc,'REJECTED')}>Reject document review</Button>:null}
                       </div>
                     </div>
                   </Card>
@@ -257,7 +273,7 @@ export default function AdminPayoutsPage() {
             }}
           />
 
-          {batchesQuery.isLoading ? (
+          {batchesQuery.isLoading||batchesQuery.isFetching ? (
             <Skeleton height={160} />
           ) : batchesQuery.isError ? (
             <RetryErrorState
@@ -278,7 +294,7 @@ export default function AdminPayoutsPage() {
           ) : (
             <div className="space-y-2">
               {batches.map((b) => {
-                const st = String(b.status || 'PENDING').toUpperCase();
+                const st = String(b.status || 'UNKNOWN').toUpperCase();
                 const hasInvoice = Boolean(b.invoices && b.invoices.length > 0);
                 return (
                   <Card key={b.id} variant="outlined" padding="sm">
@@ -287,64 +303,29 @@ export default function AdminPayoutsPage() {
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-xs font-bold text-primary">{b.id}</span>
                           <Badge
-                            variant={st === 'PAID_OUT' ? 'success' : st === 'FAILED' ? 'danger' : 'warning'}
+                            variant={st === 'FAILED' ? 'danger' : 'neutral'}
                             size="sm"
                           >
-                            {st}
+                            Recorded: {st}
                           </Badge>
+                          <Badge variant="neutral" size="sm">Receipt unverified</Badge>
                           {hasInvoice ? (
                             <Badge variant="info" size="sm">
-                              {b.invoices![0].invoiceNumber}
+                              Recorded invoice: {b.invoices![0].invoiceNumber}
                             </Badge>
                           ) : null}
                         </div>
                         <Typography variant="caption" color="textSecondary">
-                          {b.vendorAccount?.email || b.vendorAccountId} · Amount:{' '}
+                          {b.vendorAccount?.email || b.vendorAccountId} · Recorded amount:{' '}
                           <strong className="text-primary tabular-nums">
-                            {formatMinorCurrency(b.totalAmountMinor, b.currency || 'INR')}
+                            {recordedMoney(b.totalAmountMinor,b.currency)}
                           </strong>{' '}
                           · {formatDate(b.processedAt || b.createdAt)}
                         </Typography>
                       </div>
 
                       <div className="flex flex-wrap gap-1.5">
-                        {st !== 'PAID_OUT' ? (
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            isLoading={updateBatch.isPending}
-                            onClick={() =>
-                              updateBatch.mutate(
-                                { batchId: b.id, data: { status: 'PAID_OUT' } },
-                                {
-                                  onSuccess: () => showToast.success('Marked Paid', 'Batch marked PAID_OUT.'),
-                                  onError: (err) => showToast.fromError(err, 'Update Failed'),
-                                },
-                              )
-                            }
-                          >
-                            Mark Paid Out
-                          </Button>
-                        ) : null}
-                        {!hasInvoice ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            isLoading={generateInvoice.isPending}
-                            onClick={() =>
-                              generateInvoice.mutate(b.id, {
-                                onSuccess: (res) =>
-                                  showToast.success(
-                                    'Invoice Issued',
-                                    `Generated ${res.data?.invoiceNumber || 'GST invoice'}.`,
-                                  ),
-                                onError: (err) => showToast.fromError(err, 'Invoice Generation Failed'),
-                              })
-                            }
-                          >
-                            Generate GST Invoice
-                          </Button>
-                        ) : null}
+                        {!hasInvoice&&recordedMinor(b.totalAmountMinor,b.currency)?.minor!==undefined&&(recordedMinor(b.totalAmountMinor,b.currency)?.minor??0)>0&&['PENDING','PROCESSING','PAID_OUT','FAILED'].includes(st)?<Button size="sm" variant="outline" disabled={generateInvoice.isPending||batchesQuery.isFetching} onClick={()=>issueInvoice(b)}>Review &amp; issue GST invoice</Button>:null}
                       </div>
                     </div>
                   </Card>

@@ -54,7 +54,7 @@ import { AppIcon } from '@/design-system/components/AppIcon';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
 import { formatCurrency } from '@/lib/formatters';
 import { toMajorUnits } from '@/lib/money';
-import { parseServicePrice, servicePriceError } from '@/features/vendor/servicePrice';
+import { defaultServiceSellingCurrency, parseServicePrice, serviceCurrencyCode, servicePriceError, serviceSellingCurrencies } from '@/features/vendor/servicePrice';
 
 const BLOCKING_MAPPING_STATUSES = new Set<CatalogMappingStatus>([
   'unknown',
@@ -162,7 +162,7 @@ export default function ServicesPage() {
   const [serviceName, setServiceName] = useState('');
   const [selectedServiceType, setSelectedServiceType] = useState<string | null>(null);
   const [price, setPrice] = useState('');
-  const [sellingCurrency, setSellingCurrency] = useState('INR');
+  const [selectedSellingCurrency, setSelectedSellingCurrency] = useState<string | null>(null);
   const [priceUnit, setPriceUnit] = useState('');
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
@@ -199,22 +199,12 @@ export default function ServicesPage() {
   const businessCategory = business?.category;
   const regionCode = (business?.regionCode || storeRegion || 'IN').toUpperCase();
 
-  const { data: marketplaceCountries } = useQuery({
+  const { data: marketplaceCountries, isLoading: currencyLoading, isError: currencyError, refetch: refetchCurrencies } = useQuery({
     queryKey: ['vendor', 'selling-currency-countries'],
     queryFn: async () => (await masterApi.getGeoCountries()).data,
   });
-  const sellingCurrencies = useMemo(
-    () =>
-      [
-        ...new Set([
-          'INR',
-          ...(marketplaceCountries?.flatMap((country) =>
-            /^[A-Z]{3}$/.test(country.currency) ? [country.currency] : [],
-          ) ?? []),
-        ]),
-      ].sort(),
-    [marketplaceCountries],
-  );
+  const sellingCurrencies = useMemo(()=>serviceSellingCurrencies(marketplaceCountries),[marketplaceCountries]);
+  const sellingCurrency = selectedSellingCurrency ?? defaultServiceSellingCurrency(business,marketplaceCountries);
 
   const {
     data: services = [],
@@ -420,9 +410,8 @@ export default function ServicesPage() {
       extractServiceDisplayFields(service);
     setEditSvcType(normalizeCatalogSlug(service.serviceType || ''));
     setEditSvcName(service.serviceName || service.name || '');
-    setEditSvcPrice(
-      String(toMajorUnits(service.basePriceMinor ?? service.priceMinor ?? 0, service.currency)),
-    );
+    const serviceCurrency=serviceCurrencyCode(service.currency);
+    setEditSvcPrice(serviceCurrency ? String(toMajorUnits(service.basePriceMinor ?? service.priceMinor ?? 0, serviceCurrency)) : '');
     setEditSvcPriceUnit(service.priceUnit || '');
     setEditSvcInventory(String(service.totalInventory ?? 1));
     setEditSvcDesc(service.description || '');
@@ -474,7 +463,7 @@ export default function ServicesPage() {
     if (priceMinor === null) {
       nextFieldErrors.price = servicePriceError(sellingCurrency);
     }
-    if (!sellingCurrencies.includes(sellingCurrency)) {
+    if (currencyError || !sellingCurrencies.includes(sellingCurrency)) {
       nextFieldErrors.price = 'Select a supported selling currency.';
     }
     if (!priceUnit.trim() && !saveAsDraft) {
@@ -502,7 +491,7 @@ export default function ServicesPage() {
     }
 
     const cleanAttrs = stripIncompatibleServiceAttributes(blueprintAttrs, createCapabilities);
-    if (supportsUnitInventory && cleanAttrs.totalUnits == null) {
+    if (supportsUnitInventory) {
       cleanAttrs.totalUnits = invNum;
     }
     const sErrs = validateWebSchemaForm(createBlueprintSchema, cleanAttrs);
@@ -558,6 +547,7 @@ export default function ServicesPage() {
       setShowCreateForm(false);
       setServiceName('');
       setPrice('');
+      setSelectedSellingCurrency(null);
       setPriceUnit('');
       setDescription('');
       setImageUrl('');
@@ -580,7 +570,7 @@ export default function ServicesPage() {
     setSuccess(null);
 
     const nextErrs: Record<string, string> = {};
-    const currency = service.currency || 'INR';
+    const currency = serviceCurrencyCode(service.currency) || '';
     const priceMinor = parseServicePrice(editSvcPrice, currency);
     const supportsUnitInventory = Boolean(editCapabilities?.supportsUnitInventory);
     const supportsCapacity = Boolean(editCapabilities?.supportsCapacity);
@@ -889,28 +879,32 @@ export default function ServicesPage() {
               <select
                 id="service-currency"
                 value={sellingCurrency}
+                disabled={currencyLoading || currencyError || sellingCurrencies.length===0}
                 onChange={(event) => {
-                  setSellingCurrency(event.target.value);
+                  setSelectedSellingCurrency(event.target.value);
                   clearFieldError('price');
                   clearFieldError('basePriceMinor');
                 }}
                 className="w-full rounded-control border border-default bg-surface px-3 py-2 text-sm"
               >
+                <option value="">{currencyLoading?'Loading currencies...':'Select selling currency'}</option>
                 {sellingCurrencies.map((currency) => (
                   <option key={currency} value={currency}>
                     {currency}
                   </option>
                 ))}
               </select>
+              {currencyError || (!currencyLoading && sellingCurrencies.length===0) ? <p role="status" className="text-xs text-secondary">Selling currencies unavailable. <button type="button" className="underline" onClick={()=>void refetchCurrencies()}>Retry currencies</button></p> : null}
             </div>
 
             <Input
-              label={`Price (${sellingCurrency})`}
+              label={sellingCurrency ? `Price (${sellingCurrency})` : 'Price (select currency)'}
               required
               type="number"
               step="any"
               min="0"
               value={price}
+              disabled={!sellingCurrency || !sellingCurrencies.includes(sellingCurrency) || currencyError}
               error={fieldErrors.price || fieldErrors.basePriceMinor}
               onChange={(e) => {
                 setPrice(e.target.value);
@@ -1176,12 +1170,13 @@ export default function ServicesPage() {
                       key={service.id}
                       tabIndex={0}
                       aria-selected={selectedServiceId === service.id}
-                      onClick={() => {
+                      onClick={(event) => {
+                        event.currentTarget.focus();
                         setEditingService(false);
                         setSelectedServiceId(service.id);
                       }}
                       onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
+                        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
                           event.preventDefault();
                           setEditingService(false);
                           setSelectedServiceId(service.id);
@@ -1230,10 +1225,7 @@ export default function ServicesPage() {
                         ) : (
                           <>
                             <p className="text-xs font-semibold text-primary">
-                              {formatCurrency(
-                                toMajorUnits(pMinor, service.currency),
-                                service.currency || 'INR',
-                              )}
+                              {serviceCurrencyCode(service.currency) ? formatCurrency(toMajorUnits(pMinor, service.currency), service.currency) : 'Currency unavailable'}
                             </p>
                             <p className="mt-0.5 text-[10px] text-tertiary">{unitLabel}</p>
                           </>
@@ -1262,11 +1254,20 @@ export default function ServicesPage() {
                         })()}
                       </TableCell>
                       <TableCell className="!px-2 !py-2">
-                        <AppIcon
-                          name="chevron-right"
-                          size={14}
-                          color="var(--token-semantic-colors-text-tertiary)"
-                        />
+                        <button
+                          type="button"
+                          aria-label={`View details for ${sName}`}
+                          aria-haspopup="dialog"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            event.currentTarget.focus();
+                            setEditingService(false);
+                            setSelectedServiceId(service.id);
+                          }}
+                          className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-md outline-none hover:bg-surface-muted focus-visible:ring-2"
+                        >
+                          <AppIcon name="chevron-right" size={14} color="var(--token-semantic-colors-text-tertiary)" />
+                        </button>
                       </TableCell>
                     </TableRow>
                   );
@@ -1410,12 +1411,13 @@ export default function ServicesPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <Input
-                  label={`Price (${selectedService.currency || 'INR'})`}
+                  label={serviceCurrencyCode(selectedService.currency) ? `Price (${selectedService.currency})` : 'Price (currency unavailable)'}
                   required
                   type="number"
                   min="0"
                   step="any"
                   value={editSvcPrice}
+                  disabled={!serviceCurrencyCode(selectedService.currency)}
                   error={editFieldErrors.basePriceMinor}
                   onChangeText={(v) => {
                     setEditSvcPrice(v);
@@ -1646,10 +1648,7 @@ export default function ServicesPage() {
                             'Quote on request'
                           ) : (
                             <>
-                              {formatCurrency(
-                                toMajorUnits(pMinor, selectedService.currency),
-                                selectedService.currency || 'INR',
-                              )}
+                              {serviceCurrencyCode(selectedService.currency) ? formatCurrency(toMajorUnits(pMinor, selectedService.currency), selectedService.currency) : 'Currency unavailable'}
                               <span className="ml-1 text-xs font-normal text-secondary">
                                 {unitLabel}
                               </span>

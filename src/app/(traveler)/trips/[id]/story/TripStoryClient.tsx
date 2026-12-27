@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useTripStory } from '@/hooks/useTrips';
+import { useTrip, useTripStory } from '@/hooks/useTrips';
 import { formatCurrency } from '@/lib/formatters';
 import { useRegionStore } from '@/stores/region.store';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -16,6 +16,9 @@ import {
 } from '@/design-system/components/Feedback';
 import { GlassCard } from '@/design-system/components/GlassCard';
 import { Typography } from '@/design-system/components/Typography';
+import { useAuth } from '@/features/auth/AuthContext';
+import { getPassportTrip } from './passportModel';
+import { TravelPassport } from './TravelPassport';
 
 interface StorySlide {
   id: string;
@@ -28,8 +31,20 @@ export function TripStoryClient({ tripId }: { tripId: string }) {
   const router = useRouter();
   const regionCurrency = useRegionStore((s) => s.currency) || 'INR';
   const { data: storyData, isLoading, isError, error, refetch } = useTripStory(tripId);
+  const { isAuthenticated, isInitialized } = useAuth();
+  const { data: trip, isError: tripError, isPlaceholderData: tripPlaceholder } = useTrip(tripId);
+  const passportTrip = useMemo(() => getPassportTrip(tripId, tripError || tripPlaceholder ? null : trip), [tripId, trip, tripError, tripPlaceholder]);
+  const [mode, setMode] = useState<'passport' | 'slides'>('passport');
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(true);
+  const [reduceMotion, setReduceMotion] = useState(false);
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduceMotion(preference.matches);
+    update();
+    preference.addEventListener('change', update);
+    return () => preference.removeEventListener('change', update);
+  }, []);
 
   const slides = useMemo<StorySlide[]>(() => {
     if (!storyData) return [];
@@ -97,17 +112,19 @@ export function TripStoryClient({ tripId }: { tripId: string }) {
   }, [storyData, regionCurrency]);
 
   useEffect(() => {
-    if (paused || slides.length <= 1) return;
+    if ((mode !== 'slides' && passportTrip) || paused || reduceMotion || slides.length <= 1) return;
     const timer = window.setInterval(() => {
       setCurrentIndex((prev) => (prev + 1) % slides.length);
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [paused, slides.length]);
+  }, [mode, passportTrip, paused, reduceMotion, slides.length]);
 
-  const activeSlide = slides[currentIndex];
+  const activeSlide = slides[currentIndex % Math.max(1, slides.length)];
+  if (!isInitialized) return <Skeleton height={360} />;
+  if (!isAuthenticated) return <EmptyState icon="film" title="Sign in to view this story" description="Trip stories are available to authorized travelers." />;
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
+    <div className="max-w-5xl mx-auto space-y-6">
       <div className="flex items-center justify-between gap-3">
         <Button
           variant="ghost"
@@ -118,7 +135,7 @@ export function TripStoryClient({ tripId }: { tripId: string }) {
           Back to Trip
         </Button>
 
-        {slides.length > 1 ? (
+        {(mode === 'slides' || !passportTrip) && slides.length > 1 && !reduceMotion ? (
           <Button
             variant="outline"
             size="sm"
@@ -129,6 +146,12 @@ export function TripStoryClient({ tripId }: { tripId: string }) {
         ) : null}
       </div>
 
+      {!isLoading && !isError && activeSlide && passportTrip ? (
+        <div className="flex flex-wrap items-center gap-2" aria-label="Story view">
+          <Button variant={mode === 'passport' ? 'primary' : 'outline'} aria-pressed={mode === 'passport'} onClick={() => setMode('passport')}>Travel Passport</Button>
+          <Button variant={mode === 'slides' ? 'primary' : 'outline'} aria-pressed={mode === 'slides'} onClick={() => setMode('slides')}>Original Story</Button>
+        </div>
+      ) : null}
       {isLoading ? (
         <Skeleton height={360} />
       ) : isError ? (
@@ -147,6 +170,8 @@ export function TripStoryClient({ tripId }: { tripId: string }) {
           title="Story not ready yet"
           description="Log expenses and stops to generate an automated trip story recap."
         />
+      ) : mode === 'passport' && passportTrip ? (
+        <TravelPassport key={tripId} trip={passportTrip} />
       ) : (
         <GlassCard padding="xl" variant="prominent" className="space-y-6">
           <div className="flex items-center justify-between gap-2">

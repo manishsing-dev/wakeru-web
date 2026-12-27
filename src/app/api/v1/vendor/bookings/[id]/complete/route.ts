@@ -1,24 +1,8 @@
-import { NextRequest } from 'next/server';
-import { callWakeruUpstream } from '@/server/wakeruApiClient';
-import { getSessionTokensFromRequest } from '@/server/auth';
-
-export async function POST(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  const { id } = await params;
-  const { accessToken, vendorToken, regionCode } = getSessionTokensFromRequest(req);
-  const body = await req.json().catch(() => ({}));
-  const upstream = await callWakeruUpstream(`/vendor/booking-requests/${id}`, {
-    method: 'PATCH',
-    body: { ...body, action: 'complete' },
-    accessToken,
-    vendorToken,
-    regionCode,
-    idempotencyKey: req.headers.get('idempotency-key') || undefined,
-  });
-  return new Response(JSON.stringify(upstream.data || {}), {
-    status: upstream.status,
-    headers: { 'Content-Type': 'application/json', 'X-Region-Code': regionCode },
-  });
+/** Legacy booking-ID completion is deliberately unavailable. A host must
+ * review the actual reservation in its current business scope. No upstream
+ * mutation is attempted from this alias. */
+export async function POST() {
+  return Response.json({success:false,error:{code:'RESERVATION_COMPLETION_REQUIRES_RESERVATION',
+    message:'Review the exact current reservation before completing it.'}},
+  {status:409,headers:{'Cache-Control':'no-store'}});
 }

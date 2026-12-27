@@ -2,9 +2,8 @@
 
 import React, { useMemo, useState } from 'react';
 import { useUserAnalytics, useYearlySummary } from '@/hooks/useAnalytics';
-import { useDashboard } from '@/hooks/useDashboard';
 import { formatCurrency } from '@/lib/formatters';
-import { useRegionStore } from '@/stores/region.store';
+import { finiteAmount, selectAnalyticsPeriod } from '@/lib/analyticsCurrency';
 import { SimpleBarChart, SimpleDonut } from '@/components/charts/Charts';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Button } from '@/design-system/components/Button';
@@ -63,12 +62,12 @@ interface ExpenseMetric {
 
 interface AnalyticsData {
   summary?: {
-    totalSpent?: number;
+    totalSpent?: number | null;
     totalExpenses?: number;
-    averagePerExpense?: number;
-    averagePerDay?: number;
-    medianExpense?: number;
-    baseCurrency?: string;
+    averagePerExpense?: number | null;
+    averagePerDay?: number | null;
+    medianExpense?: number | null;
+    baseCurrency?: string | null;
   };
   categories?: CategoryMetric[];
   monthlySpending?: MonthMetric[];
@@ -78,9 +77,10 @@ interface AnalyticsData {
 }
 
 interface YearlyData {
-  totalSpent?: number;
+  totalSpent?: number | null;
   totalExpenses?: number;
-  averagePerMonth?: number;
+  averagePerMonth?: number | null;
+  currency?: string | null;
   categories?: CategoryMetric[];
   monthlyBreakdown?: MonthMetric[];
 }
@@ -161,7 +161,7 @@ function computeStartDateIso(range: TimeRange, anchorTimestamp: number): string 
 }
 
 export function AnalyticsClient() {
-  const regionCurrency = useRegionStore((s) => s.currency);
+  const [preferredCurrency, setPreferredCurrency] = useState<string>();
   const [anchorTimestamp] = useState(() => Date.now());
   const [selectedYear, setSelectedYear] = useState(
     () => new Date(anchorTimestamp).getFullYear(),
@@ -173,10 +173,10 @@ export function AnalyticsClient() {
     [timeRange, anchorTimestamp],
   );
 
-  const { data: dashboardData } = useDashboard();
   const {
     data: analyticsRaw,
     isLoading: analyticsLoading,
+    isError: analyticsError,
     refetch: refetchAnalytics,
   } = useUserAnalytics({
     groupBy: 'month',
@@ -185,6 +185,7 @@ export function AnalyticsClient() {
   const {
     data: yearlyRaw,
     isLoading: yearlyLoading,
+    isError: yearlyError,
     refetch: refetchYearly,
   } = useYearlySummary(selectedYear);
 
@@ -198,92 +199,67 @@ export function AnalyticsClient() {
     | undefined;
   const yearlyData = yearly?.data ?? yearly;
 
-  const summary = analyticsData?.summary;
   const currentYear = new Date(anchorTimestamp).getFullYear();
   const isYearView = timeRange === '1Y';
-  const categories = useMemo<CategoryMetric[]>(
-    () =>
-      (isYearView ? yearlyData?.categories : analyticsData?.categories) ||
-      yearlyData?.categories ||
-      [],
-    [analyticsData, isYearView, yearlyData],
-  );
-  const monthlySpending = useMemo<MonthMetric[]>(
-    () =>
-      (isYearView ? yearlyData?.monthlyBreakdown : analyticsData?.monthlySpending) ||
-      analyticsData?.monthlySpending ||
-      yearlyData?.monthlyBreakdown ||
-      [],
-    [analyticsData, isYearView, yearlyData],
-  );
-  const tripBreakdown = useMemo<TripMetric[]>(
-    () => analyticsData?.tripBreakdown || [],
-    [analyticsData],
-  );
-  const highestExpense = analyticsData?.highestExpense;
-  const lowestExpense = analyticsData?.lowestExpense;
+  const period = isYearView
+    ? selectAnalyticsPeriod(yearlyError ? null : yearlyData, 'yearly', preferredCurrency)
+    : selectAnalyticsPeriod(analyticsError ? null : analyticsData, 'user', preferredCurrency);
+  const selectedAnalytics = isYearView ? null : period.selected as AnalyticsData | null;
+  const selectedYearly = isYearView ? period.selected as YearlyData | null : null;
+  const summary = selectedAnalytics?.summary;
+  const currency = period.currency;
+  const categories: CategoryMetric[] = currency ? (isYearView ? selectedYearly?.categories : selectedAnalytics?.categories) ?? [] : [];
+  const monthlySpending: MonthMetric[] = currency ? (isYearView ? selectedYearly?.monthlyBreakdown : selectedAnalytics?.monthlySpending) ?? [] : [];
+  const tripBreakdown: TripMetric[] = currency ? selectedAnalytics?.tripBreakdown ?? [] : [];
+  const highestExpense = currency ? selectedAnalytics?.highestExpense : undefined;
+  const lowestExpense = currency ? selectedAnalytics?.lowestExpense : undefined;
 
-  const totalSpent = (isYearView ? yearlyData?.totalSpent : summary?.totalSpent) ??
-    summary?.totalSpent ??
-    yearlyData?.totalSpent ??
-    0;
-  const totalCount = (isYearView ? yearlyData?.totalExpenses : summary?.totalExpenses) ??
-    summary?.totalExpenses ??
-    yearlyData?.totalExpenses ??
-    0;
-  const avgPerExpense = (isYearView ? undefined : summary?.averagePerExpense) ??
-    (totalCount > 0 ? totalSpent / totalCount : 0);
+  const totalSpent = finiteAmount(isYearView ? selectedYearly?.totalSpent : summary?.totalSpent);
+  const totalCount = period.totalExpenses;
+  const avgPerExpense = finiteAmount(summary?.averagePerExpense) ??
+    (totalSpent !== null && totalCount !== null ? (totalCount > 0 ? totalSpent / totalCount : 0) : null);
   const daysInYear =
     new Date(selectedYear, 1, 29).getDate() === 29 ? 366 : 365;
-  const avgPerDay = (isYearView ? undefined : summary?.averagePerDay) ??
-    (isYearView ? totalSpent / daysInYear : 0);
-  const currency =
-    summary?.baseCurrency ||
-    (dashboardData as { baseCurrency?: string } | undefined)?.baseCurrency ||
-    regionCurrency ||
-    'INR';
+  const avgPerDay = isYearView ? (totalSpent === null ? null : totalSpent / daysInYear) : finiteAmount(summary?.averagePerDay);
+  const money = (amount: number | null) => amount === null ? 'Unavailable' :
+    currency ? formatCurrency(amount, currency) :
+    period.status === 'empty' && amount === 0 ? '0 (no recorded spend)' : 'Unavailable';
 
   const metrics: Array<{ label: string; value: string; icon: AppIconName }> = [
     {
       label: `Total spend · ${timeRange}`,
-      value: formatCurrency(totalSpent, currency),
+      value: money(totalSpent),
       icon: 'wallet',
     },
     {
       label: 'Logged expenses',
-      value: totalCount.toLocaleString(),
+      value: totalCount?.toLocaleString() ?? 'Unavailable',
       icon: 'receipt',
     },
     {
       label: 'Average per expense',
-      value: formatCurrency(avgPerExpense, currency),
+      value: money(avgPerExpense),
       icon: 'bar-chart-2',
     },
     {
       label: 'Median expense',
       value:
-        isYearView || summary?.medianExpense === undefined
-          ? '—'
-          : formatCurrency(summary.medianExpense, currency),
+        isYearView ? '—' : money(finiteAmount(summary?.medianExpense)),
       icon: 'activity',
     },
     {
       label: 'Daily average',
-      value: formatCurrency(avgPerDay, currency),
+      value: money(avgPerDay),
       icon: 'calendar',
     },
   ];
 
-  const barData = useMemo(
-    () =>
-      fillMissingMonths(monthlySpending).map((m) => ({
-        label: formatMonthLabel(m),
-        value: Number(m.totalAmount || 0),
-      })),
-    [monthlySpending],
-  );
+  const barData = fillMissingMonths(monthlySpending).map(m => ({
+    label: formatMonthLabel(m),
+    value: Number(m.totalAmount || 0),
+  }));
 
-  const donutData = useMemo(() => {
+  const donutData = (() => {
     const palette = [
       'var(--token-semantic-colors-interaction-primary-default)',
       'var(--token-semantic-colors-feedback-success)',
@@ -303,7 +279,7 @@ export function AnalyticsClient() {
         percentage: c.percentage ?? (value / sum) * 100,
       };
     });
-  }, [categories]);
+  })();
 
   const pageLoading = isYearView ? yearlyLoading : analyticsLoading;
   const hasCached = isYearView ? Boolean(yearlyRaw) : Boolean(analyticsRaw);
@@ -358,6 +334,22 @@ export function AnalyticsClient() {
         activeKey={timeRange}
         onChange={setTimeRange}
       />
+
+      {period.mixed && (
+        <Card variant="outlined" padding="md" className="space-y-3">
+          <Typography variant="subtitle" weight="bold">Spend by currency</Typography>
+          <Typography variant="caption" color="textSecondary">Currencies cannot be added without exchange rates. Select a currency to view its own totals and charts.</Typography>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Analytics currency">
+            {period.groups.map(group => (
+              <Button key={group.currency} type="button" variant={currency===group.currency?'primary':'outline'}
+                aria-pressed={currency===group.currency} onClick={()=>setPreferredCurrency(group.currency)}>
+                {group.currency}: {formatCurrency(group.totalSpent,group.currency)}
+              </Button>
+            ))}
+          </div>
+        </Card>
+      )}
+      {period.status==='unavailable' && <p role="status">Spending totals for the selected period are unavailable. No other period is substituted.</p>}
 
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
@@ -421,7 +413,7 @@ export function AnalyticsClient() {
             <EmptyState
               icon="bar-chart-2"
               title="No Monthly Data"
-              description="Add expenses in this timeframe to visualize monthly velocity."
+              description={period.status==='unavailable'?'Monthly spending is unavailable for this period.':'Add expenses in this timeframe to visualize monthly velocity.'}
             />
           ) : (
             <SimpleBarChart data={barData} height={260} showValues />
@@ -448,13 +440,13 @@ export function AnalyticsClient() {
             <EmptyState
               icon="pie-chart"
               title="No Category Breakdown"
-              description="Category proportions appear once expenses are categorized."
+              description={period.status==='unavailable'?'Category spending is unavailable for this period.':'Category proportions appear once expenses are categorized.'}
             />
           ) : (
             <SimpleDonut
               data={donutData}
               totalLabel="Total"
-              totalValue={formatCurrency(totalSpent, currency)}
+              totalValue={money(totalSpent)}
               showLegend
             />
           )}
@@ -518,7 +510,7 @@ export function AnalyticsClient() {
                   </div>
                 </div>
                 <Typography variant="body" weight="bold" color="textPrimary" className="tabular-nums sm:text-right">
-                  {formatCurrency(t.totalAmount || 0, currency)}
+                  {money(finiteAmount(t.totalAmount))}
                 </Typography>
               </div>
             ))}
@@ -555,7 +547,7 @@ export function AnalyticsClient() {
                       color="var(--token-semantic-colors-interaction-primary-default)"
                     />
                     <Typography variant="body" weight="bold" color="textPrimary" className="mt-1 tabular-nums">
-                      {formatCurrency(expense.amountBase ?? expense.amountLocal ?? 0, currency)}
+                      {money(finiteAmount(expense.amountBase))}
                     </Typography>
                   </div>
                 </div>

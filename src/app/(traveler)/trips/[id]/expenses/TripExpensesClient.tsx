@@ -3,9 +3,11 @@
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useInfiniteTripExpenses } from '@/hooks/useExpenses';
-import { useTrip } from '@/hooks/useTrips';
+import { useTrip, useTripSpendReconciliation } from '@/hooks/useTrips';
+import { SpendReconciliationPanel } from '../SpendReconciliationPanel';
 import { formatCurrency } from '@/lib/formatters';
 import { TripExpenseTimeline } from '../TripExpenseTimeline';
+import { expenseAmountInBase, validOverviewCurrency } from '../tripOverviewSnapshot';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
@@ -35,9 +37,11 @@ export function TripExpensesClient({ tripId }: { tripId: string }) {
   const [search, setSearch] = useState('');
 
   const { data: trip } = useTrip(tripId);
+  const reconciliation = useTripSpendReconciliation(tripId);
   const {
     data,
     isLoading,
+    isFetching,
     isError,
     error,
     hasNextPage,
@@ -54,11 +58,10 @@ export function TripExpensesClient({ tripId }: { tripId: string }) {
     [data],
   );
 
-  const baseCurrency = trip?.baseCurrency || 'INR';
-  const totalBase = expenses.reduce(
-    (sum, e) => sum + (e.amountBase ?? e.amount ?? 0),
-    0,
-  );
+  const baseCurrency = validOverviewCurrency(trip?.baseCurrency);
+  const loadedBaseAmounts = expenses.map(expense => expenseAmountInBase(expense, baseCurrency));
+  const loadedBaseSum = baseCurrency && loadedBaseAmounts.every((amount): amount is number => amount !== null)
+    ? loadedBaseAmounts.reduce((sum, amount) => sum + amount, 0) : null;
 
   return (
     <div className="space-y-6">
@@ -77,8 +80,8 @@ export function TripExpensesClient({ tripId }: { tripId: string }) {
               {trip?.title ? `${trip.title} · Expenses` : 'Trip Expenses'}
             </Typography>
             <Typography variant="caption" color="textSecondary">
-              {expenses.length} item{expenses.length === 1 ? '' : 's'} · Total{' '}
-              {formatCurrency(totalBase, baseCurrency)}
+              {isLoading ? 'Loading ledger…' : isError ? 'Ledger unavailable' : isFetching ? 'Refreshing ledger…' :
+                `${expenses.length} loaded item${expenses.length === 1 ? '' : 's'} · Loaded base row sum: ${loadedBaseSum !== null && baseCurrency ? formatCurrency(loadedBaseSum, baseCurrency) : 'Unavailable'}`}
             </Typography>
           </div>
         </div>
@@ -110,6 +113,8 @@ export function TripExpensesClient({ tripId }: { tripId: string }) {
           </Button>
         </div>
       </div>
+
+      <SpendReconciliationPanel state={reconciliation.state} stops={trip?.stops} onRetry={() => void reconciliation.refetch()} />
 
       <Card variant="outlined" padding="md" className="space-y-3">
         <Input
@@ -154,6 +159,7 @@ export function TripExpensesClient({ tripId }: { tripId: string }) {
         <TripExpenseTimeline
           expenses={expenses}
           members={trip?.members ?? []}
+          reportBaseCurrency={baseCurrency}
           tripStartDate={trip?.startDate}
           tripEndDate={trip?.endDate}
           hasNextPage={Boolean(hasNextPage)}

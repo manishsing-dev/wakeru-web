@@ -16,6 +16,7 @@ export default async function AddTripExpensePage({
   searchParams: Promise<{
     title?: string;
     amount?: string;
+    bookingCurrency?: string;
     category?: string;
     notes?: string;
     stopId?: string;
@@ -31,6 +32,7 @@ export default async function AddTripExpensePage({
         initialTripId={id}
         presetTitle={query.title}
         presetAmount={query.amount}
+        presetBookingCurrency={query.bookingCurrency}
         presetCategory={query.category}
         presetNotes={query.notes}
         presetStopId={query.stopId}

@@ -13,6 +13,7 @@ export interface TransactionTimelineItem<T> {
   date?: string;
   amount: number;
   currency?: string;
+  amountDisplay?: string;
   category?: string;
   categoryLabel?: string;
   detail?: string;
@@ -252,10 +253,7 @@ export function TransactionTimeline<T>({
                       boxShadow: 'var(--token-semantic-shadows-card)',
                       outlineColor: 'var(--token-semantic-colors-focus-ring)',
                     }}
-                    aria-label={`${item.title}, ${formatCurrency(
-                      item.amount,
-                      item.currency,
-                    )}. ${item.detail || item.categoryLabel || meta.label}.`}
+                    aria-label={`${item.title}, ${item.amountDisplay ?? formatCurrency(item.amount, item.currency)}. ${item.detail || item.categoryLabel || meta.label}.`}
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
                       <span
@@ -332,7 +330,7 @@ export function TransactionTimeline<T>({
                         }}
                       >
                         {item.direction === 'credit' ? '+' : item.direction === 'debit' ? '−' : ''}
-                        {formatCurrency(item.amount, item.currency)}
+                        {item.amountDisplay ?? formatCurrency(item.amount, item.currency)}
                       </span>
                       {item.statusLabel ? (
                         <Badge

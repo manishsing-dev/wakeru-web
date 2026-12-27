@@ -384,18 +384,36 @@ export const AdminOverviewSchema = z
   })
   .passthrough();
 
+const DashboardCountSchema=z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 export const VendorDashboardSummarySchema = z
   .object({
-    todayNewRequests: z.coerce.number().int().min(0).default(0),
-    pendingRequestsTotal: z.coerce.number().int().min(0).default(0),
-    upcomingBookings: z.coerce.number().int().min(0).default(0),
-    monthEarningsMinor: z.coerce.number().min(0).default(0),
-    currency: z.string().default('INR'),
-    averageRating: z.number().nullable().optional(),
-    totalReviews: z.coerce.number().int().min(0).default(0),
-    unreadMessages: z.coerce.number().int().min(0).default(0),
-    businessesCount: z.coerce.number().int().min(0).default(0),
-    verifiedCount: z.coerce.number().int().min(0).default(0),
-    underReviewCount: z.coerce.number().int().min(0).default(0),
+    todayNewRequests: DashboardCountSchema,
+    pendingRequestsTotal: DashboardCountSchema,
+    upcomingBookings: DashboardCountSchema,
+    monthEarningsMinor: DashboardCountSchema.nullable(),
+    currency: z.string().nullable(),
+    financialSummaryAccess:z.enum(['restricted','legacy_recorded_reservation_prices_unverified']),
+    averageRating: z.number().min(0).max(5).nullable(),
+    totalReviews: DashboardCountSchema,
+    unreadMessages: DashboardCountSchema,
+    businessesCount: DashboardCountSchema,
+    verifiedCount: DashboardCountSchema,
+    underReviewCount: DashboardCountSchema,
   })
-  .passthrough();
+  .superRefine((data,ctx)=>{
+    // Actual scoped business findMany returns these three complete counts.
+    if(data.verifiedCount>data.businessesCount||data.underReviewCount!==data.businessesCount-data.verifiedCount)
+      ctx.addIssue({code:'custom',path:['businessesCount'],message:'Current business counts do not reconcile'});
+    if(data.financialSummaryAccess==='restricted'&&(data.monthEarningsMinor!==null||data.currency!==null))
+      ctx.addIssue({code:'custom',path:['monthEarningsMinor'],message:'Restricted dashboard cannot contain monetary values'});
+  })
+  .transform(data=>({
+    financialSummaryAccess:data.financialSummaryAccess,
+    businessesCount:data.businessesCount,verifiedCount:data.verifiedCount,underReviewCount:data.underReviewCount,
+    // Current backend independently catches failures as zero for these
+    // metrics and reports a legacy nominal monetary aggregate. No completion
+    // marker exists. Neither a reported value nor zero is verified here.
+    todayNewRequests:null as number|null,pendingRequestsTotal:null as number|null,upcomingBookings:null as number|null,
+    averageRating:null as number|null,totalReviews:null as number|null,unreadMessages:null as number|null,
+    monthEarningsMinor:null as number|null,currency:null as string|null,
+  }));

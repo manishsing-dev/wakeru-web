@@ -6,6 +6,7 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { useDashboard } from '@/hooks/useDashboard';
 import { useExpense, useInfiniteMyExpenses } from '@/hooks/useExpenses';
 import { formatCurrency, formatDate } from '@/lib/formatters';
+import { getExpenseNoteDisplay } from '@/lib/expenseNoteDisplay';
 import { getExpenseSplitPresentation } from '@/lib/money';
 import { TripExpenseTimeline } from '../trips/[id]/TripExpenseTimeline';
 import type { IExpense } from '@/types/expense.types';
@@ -174,7 +175,7 @@ function formatCategoryName(category?: string): string {
 
 export function ExpensesTabClient() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const identityIds = useMemo(
     () =>
       new Set(
@@ -308,8 +309,10 @@ export function ExpensesTabClient() {
   };
 
   const selectedId = selectedExpense?._id || selectedExpense?.id || '';
-  const { data: fullSelectedExpense, isLoading: isDetailLoading } = useExpense(selectedId);
-  const detailExpense = fullSelectedExpense ?? selectedExpense;
+  const { data: fullSelectedExpense, isLoading: isDetailLoading, isFetching: detailFetching, isError: detailError, refetch: refetchDetail } = useExpense(selectedId);
+  const detailExpense = isAuthenticated && !detailError && fullSelectedExpense &&
+    (fullSelectedExpense._id || fullSelectedExpense.id) === selectedId ? fullSelectedExpense : null;
+  const detailNote = detailFetching ? null : getExpenseNoteDisplay(detailExpense?.notes);
 
   const isExpensesPending = isLoading && !data;
   const isBalancesPending = isDashboardLoading && !balances;
@@ -784,7 +787,7 @@ export function ExpensesTabClient() {
             <Button variant="outline" size="sm" onClick={() => setSelectedExpense(null)}>
               Close
             </Button>
-            {selectedId ? (
+            {detailExpense && selectedId ? (
               <Button
                 variant="primary"
                 size="sm"
@@ -931,14 +934,7 @@ export function ExpensesTabClient() {
               ) : null}
             </div>
 
-            {isDetailLoading && !fullSelectedExpense ? (
-              <div className="space-y-2 py-2">
-                <div className="h-3 w-32 animate-pulse rounded bg-[var(--token-semantic-colors-surface-sunken)]" />
-                <div className="h-12 w-full animate-pulse rounded bg-[var(--token-semantic-colors-surface-sunken)]" />
-              </div>
-            ) : null}
-
-            {detailExpense.notes ? (
+            {detailNote !== null ? (
               <div
                 className="border p-3 text-xs leading-relaxed"
                 style={{
@@ -951,7 +947,7 @@ export function ExpensesTabClient() {
                 <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
                   Notes:
                 </strong>{' '}
-                {detailExpense.notes}
+                {detailNote}
               </div>
             ) : null}
 
@@ -1011,6 +1007,9 @@ export function ExpensesTabClient() {
               </div>
             ) : null}
           </div>
+        ) : selectedId ? (
+          isDetailLoading || detailFetching ? <Skeleton height={120} /> :
+          <RetryErrorState title="Expense details unavailable" message="The selected expense could not be loaded." onRetry={()=>void refetchDetail()} />
         ) : null}
       </Modal>
     </div>

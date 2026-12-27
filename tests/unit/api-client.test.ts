@@ -184,3 +184,15 @@ test('transient 503 errors retry idempotent requests up to MAX_TRANSIENT_RETRIES
   assert.equal(calls, 3);
   assert.equal(res.data.ok, true);
 });
+
+test('vendor review marker prevents generic auth replay on vendor-scoped service mutation',async()=>{
+  installBrowserLocation();
+  const calls:Array<{url:string;key:string|null}>=[];
+  globalThis.fetch=(async(input,init)=>{
+    calls.push({url:String(input),key:new Headers(init?.headers).get('Idempotency-Key')});
+    return Response.json({success:false,error:{code:'VENDOR_SESSION_REVIEW_REQUIRED',message:'Refresh Business Mode and review before retrying.'}},{status:401,headers:{'X-Wakeru-Vendor-Review-Required':'true'}});
+  }) as typeof fetch;
+  const key='f08d5b75-289a-4ba7-a5c8-35bef358acec';
+  await assert.rejects(apiClient.patch('/services/fixture-service',{serviceName:'Synthetic change'},{idempotencyKey:key}),(error:unknown)=>error instanceof APIError&&error.code==='VENDOR_SESSION_REVIEW_REQUIRED');
+  assert.deepEqual(calls,[{url:'/api/v1/services/fixture-service',key}]);
+});

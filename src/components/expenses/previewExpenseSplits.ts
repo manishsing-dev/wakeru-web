@@ -1,5 +1,5 @@
 import { calculateExpenseSplitsMinor, toMajorUnits } from '../../lib/money.ts';
-import { areShareWeightsValid, buildExpenseSplitPayload } from './expenseFormValidation.ts';
+import { arePercentageInputsValid, areShareWeightsValid, buildExpenseSplitPayload, totalShareWeights } from './expenseFormValidation.ts';
 
 type PreviewDraft = Parameters<typeof buildExpenseSplitPayload>[0] & {
   parsedAmount: number;
@@ -12,7 +12,8 @@ type PreviewDraft = Parameters<typeof buildExpenseSplitPayload>[0] & {
 export function previewExpenseSplits(draft: PreviewDraft) {
   const { parsedAmount, currency, baseCurrency, exchangeRate, effectivePaidBy } = draft;
   if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || !Number.isFinite(exchangeRate)) return [];
-  if (draft.splitMethod === 'shares' && !areShareWeightsValid(draft.activeMembers, draft.sharesByMember)) return [];
+  if (draft.splitMethod === 'shares' && (!areShareWeightsValid(draft.activeMembers, draft.sharesByMember) || totalShareWeights(draft.activeMembers, draft.sharesByMember) <= 0)) return [];
+  if (draft.splitMethod === 'percentage' && !arePercentageInputsValid(draft.activeMembers, draft.percentageByMember)) return [];
   const split = buildExpenseSplitPayload(draft);
   const allTripMembers = draft.activeMembers.map(member => ({
     userId: member.userId, displayName: member.displayName || member.userId,

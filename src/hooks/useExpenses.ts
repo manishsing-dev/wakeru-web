@@ -6,6 +6,9 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { expensesApi, type ExpensesQueryParams } from '@/api/expenses';
+import { useAuth } from '@/features/auth/AuthContext';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { loadPublicTripAnalyticsForScope } from '@/lib/publicTripAnalytics';
 import type { PaginatedResponse } from '@/api/client';
 import { showToast } from '@/stores/toast.store';
 import type { IExpense } from '@/types/expense.types';
@@ -123,7 +126,7 @@ export function useInfiniteTripExpenses(
     enabled: Boolean(tripId),
     staleTime: 45_000,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
+    // Never display prior-trip financial rows as a new trip’s data.
   });
 }
 
@@ -160,16 +163,21 @@ export function useInfiniteMyExpenses(filters?: ExpensesQueryParams) {
 }
 
 export function useExpense(expenseId: string) {
+  const {isInitialized, isAuthenticated}=useAuth();
   return useQuery({
     queryKey: queryKeys.expenses.detail(expenseId),
     queryFn: async () => {
       const response = await expensesApi.getExpense(expenseId);
       return response.data?.expense ?? null;
     },
-    enabled: Boolean(expenseId),
+    enabled: isInitialized && isAuthenticated && Boolean(expenseId),
     staleTime: 45_000,
-    refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: true,
+    // A previous expense's sensitive fields must never be a placeholder.
+    retry: (count, error) => {
+      const status = (error as {status?:number})?.status;
+      return status !== 401 && status !== 403 && count < 2;
+    },
   });
 }
 
@@ -211,11 +219,18 @@ function invalidateExpenseRelations(
   void queryClient.invalidateQueries({ queryKey: ['notifications'] });
 }
 
+function matchesExpenseMutationScope(scope?:QueryScope):boolean {
+  if(!scope)return true;
+  const active=getActiveQueryScope();
+  return scope.userId!=='anon'&&active.userId===scope.userId&&active.region===scope.region;
+}
+
 export function useCreateExpense() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ requestKey, ...data }: Partial<IExpense> & Record<string, unknown> & { requestKey?: string }) => {
+    mutationFn: async ({ requestKey, requestScope, ...data }: Partial<IExpense> & Record<string, unknown> & { requestKey?: string; requestScope?:QueryScope }) => {
+      if(!matchesExpenseMutationScope(requestScope))throw new Error('Account or region changed before saving the expense.');
       const response = await expensesApi.create(data, requestKey);
       if (!response.data?.expense) {
         throw new Error(response.message || 'Failed to create expense');
@@ -223,6 +238,7 @@ export function useCreateExpense() {
       return response.data.expense;
     },
     onSuccess: (expense, variables) => {
+      if(!matchesExpenseMutationScope(variables.requestScope))return;
       invalidateExpenseRelations(
         queryClient,
         expense.tripId || (variables.tripId as string | undefined),
@@ -236,7 +252,8 @@ export function useCreateExpense() {
           : 'Expense recorded successfully.',
       );
     },
-    onError: (err) => {
+    onError: (err,variables) => {
+      if(!matchesExpenseMutationScope(variables.requestScope))return;
       showToast.fromError(err, 'Failed to Add Expense');
     },
   });
@@ -249,16 +266,20 @@ export function useUpdateExpense() {
     mutationFn: async ({
       expenseId,
       data,
+      requestScope,
     }: {
       expenseId: string;
       data: Partial<IExpense> & Record<string, unknown>;
       tripId?: string;
       stopId?: string;
+      requestScope?:QueryScope;
     }) => {
+      if(!matchesExpenseMutationScope(requestScope))throw new Error('Account or region changed before updating the expense.');
       const response = await expensesApi.updateExpense(expenseId, data);
       return response.data?.expense;
     },
     onSuccess: (expense, variables) => {
+      if(!matchesExpenseMutationScope(variables.requestScope))return;
       invalidateExpenseRelations(
         queryClient,
         expense?.tripId || variables.tripId || (variables.data.tripId as string | undefined),
@@ -272,7 +293,8 @@ export function useUpdateExpense() {
           : 'Expense updated successfully.',
       );
     },
-    onError: (err) => {
+    onError: (err,variables) => {
+      if(!matchesExpenseMutationScope(variables.requestScope))return;
       showToast.fromError(err, 'Failed to Update Expense');
     },
   });
@@ -368,16 +390,16 @@ export function useMarkSplitPaid() {
 }
 
 export function useTripAnalytics(tripId: string) {
+  const { isInitialized, isAuthenticated } = useAuth();
+  const scope = getActiveQueryScope();
   return useQuery({
     queryKey: queryKeys.expenses.byTripAnalytics(tripId),
-    queryFn: async () => {
-      const response = await expensesApi.getTripAnalytics(tripId);
-      return response.data;
-    },
-    enabled: Boolean(tripId),
+    queryFn: ({signal}) => loadPublicTripAnalyticsForScope(scope, () => expensesApi.getTripAnalytics(tripId,signal)),
+    enabled: isInitialized && isAuthenticated && scope.userId !== 'anon' && Boolean(tripId),
     staleTime: 45_000,
-    refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: true,
+    retry: false,
+    // Never borrow a financial summary from a different trip or account.
   });
 }
 

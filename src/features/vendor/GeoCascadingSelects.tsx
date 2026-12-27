@@ -85,7 +85,7 @@ export function GeoCascadingSelects({
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       <div className="space-y-1">
         <label htmlFor={`${id}-country`} className="block text-xs font-semibold text-text-secondary">
-          Country *
+          Country <span aria-hidden="true">*</span>
         </label>
         {countries.length > 0 ? (
           <select
@@ -176,7 +176,7 @@ export function GeoCascadingSelects({
         {cities.length > 0 ? (
           <>
             <label htmlFor={`${id}-city`} className="block text-xs font-semibold text-text-secondary">
-              City *
+              City <span aria-hidden="true">*</span>
             </label>
             <select
               id={`${id}-city`}

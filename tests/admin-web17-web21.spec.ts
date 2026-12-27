@@ -79,9 +79,9 @@ test('WEB-17: admin payouts, bookings & reservations render JPY, KWD and INR usi
       body: JSON.stringify({
         success: true,
         data: [
-          { id: 'acc_jpy', vendorAccountId: 'ven_jpy', accountHolderName: 'Tokyo Stay', kycStatus: 'VERIFIED', payoutsEnabled: true, payoutCurrency: 'JPY', walletBalanceMinor: '1500' },
-          { id: 'acc_kwd', vendorAccountId: 'ven_kwd', accountHolderName: 'Kuwait Camp', kycStatus: 'VERIFIED', payoutsEnabled: true, payoutCurrency: 'KWD', walletBalanceMinor: '1234' },
-          { id: 'acc_inr', vendorAccountId: 'ven_inr', accountHolderName: 'Goa Villa', kycStatus: 'VERIFIED', payoutsEnabled: true, payoutCurrency: 'INR', walletBalanceMinor: '1234' },
+          { id: 'acc_jpy', regionCode:'IN', vendorAccountId: 'ven_jpy', accountHolderName: 'Tokyo Stay', kycStatus: 'VERIFIED', payoutsEnabled: true, payoutCurrency: 'JPY', walletBalanceMinor: '1500' },
+          { id: 'acc_kwd', regionCode:'IN', vendorAccountId: 'ven_kwd', accountHolderName: 'Kuwait Camp', kycStatus: 'VERIFIED', payoutsEnabled: true, payoutCurrency: 'KWD', walletBalanceMinor: '1234' },
+          { id: 'acc_inr', regionCode:'IN', vendorAccountId: 'ven_inr', accountHolderName: 'Goa Villa', kycStatus: 'VERIFIED', payoutsEnabled: true, payoutCurrency: 'INR', walletBalanceMinor: '1234' },
         ],
         pagination: { page: 1, limit: 20, total: 3, totalPages: 1 },
       }),
@@ -94,9 +94,9 @@ test('WEB-17: admin payouts, bookings & reservations render JPY, KWD and INR usi
       body: JSON.stringify({
         success: true,
         data: [
-          { id: 'pout_jpy', vendorAccountId: 'ven_jpy', status: 'PAID_OUT', currency: 'JPY', totalAmountMinor: '1500', createdAt: '2026-12-18T10:00:00Z', invoices: [] },
-          { id: 'pout_kwd', vendorAccountId: 'ven_kwd', status: 'PAID_OUT', currency: 'KWD', totalAmountMinor: '1234', createdAt: '2026-12-18T10:00:00Z', invoices: [] },
-          { id: 'pout_inr', vendorAccountId: 'ven_inr', status: 'PAID_OUT', currency: 'INR', totalAmountMinor: '1234', createdAt: '2026-12-18T10:00:00Z', invoices: [] },
+          { id: 'pout_jpy', regionCode:'IN', vendorAccountId: 'ven_jpy', status: 'PAID_OUT', currency: 'JPY', totalAmountMinor: '1500', createdAt: '2026-12-18T10:00:00Z', invoices: [] },
+          { id: 'pout_kwd', regionCode:'IN', vendorAccountId: 'ven_kwd', status: 'PAID_OUT', currency: 'KWD', totalAmountMinor: '1234', createdAt: '2026-12-18T10:00:00Z', invoices: [] },
+          { id: 'pout_inr', regionCode:'IN', vendorAccountId: 'ven_inr', status: 'PAID_OUT', currency: 'INR', totalAmountMinor: '1234', createdAt: '2026-12-18T10:00:00Z', invoices: [] },
         ],
         pagination: { page: 1, limit: 20, total: 3, totalPages: 1 },
       }),
@@ -355,6 +355,7 @@ test('WEB-10, WEB-11, WEB-12, WEB-18, WEB-26, WEB-27: pagination, draft isolatio
   // WEB-18 & WEB-26: payouts pagination on both tabs + mobile header wrapping at 390px
   const allAccounts = Array.from({ length: 21 }, (_, idx) => ({
     id: `acc_${idx}`,
+    regionCode:'IN',
     vendorAccountId: `ven_${idx}`,
     accountHolderName: `Partner Holder ${idx}`,
     kycStatus: 'VERIFIED',
@@ -364,6 +365,7 @@ test('WEB-10, WEB-11, WEB-12, WEB-18, WEB-26, WEB-27: pagination, draft isolatio
   }));
   const allBatches = Array.from({ length: 21 }, (_, idx) => ({
     id: `pout_batch_${idx}`,
+    regionCode:'IN',
     vendorAccountId: `ven_${idx}`,
     status: 'PAID_OUT',
     currency: 'INR',
@@ -422,4 +424,64 @@ test('WEB-10, WEB-11, WEB-12, WEB-18, WEB-26, WEB-27: pagination, draft isolatio
   await expect(page.getByText('pout_batch_0')).toBeVisible();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(page.getByText('pout_batch_20')).toBeVisible();
+});
+
+
+test('WAK admin payout review cannot enable provider or mark paid; exact issued invoice only',async({page,baseURL})=>{
+  test.skip(baseURL!=='http://localhost:3220','Synthetic local fixture only');
+  await authenticateAsAdmin(page,baseURL!);
+  const kycBodies:unknown[]=[];const invoiceCalls:string[]=[];let forbiddenWrites=0;
+  const accounts=[
+    {id:'account-one',regionCode:'IN',vendorAccountId:'vendor-one',accountHolderName:'Fixture One',kycStatus:'SUBMITTED',payoutsEnabled:true,payoutCurrency:'JPY',walletBalanceMinor:'1500',providerVerificationStatus:'review_required'},
+    {id:'account-two',regionCode:'IN',vendorAccountId:'vendor-two',accountHolderName:'Fixture Two',kycStatus:'PENDING',payoutsEnabled:false,payoutCurrency:'INR',walletBalanceMinor:null,providerVerificationStatus:'review_required'},
+  ];
+  const batches=[
+    {id:'batch-good',regionCode:'IN',vendorAccountId:'vendor-one',status:'PENDING',currency:'JPY',totalAmountMinor:'1500',createdAt:'2026-12-18T10:00:00Z',receiptStatus:'review_required',invoices:[] as Array<Record<string,unknown>>},
+    {id:'batch-unknown',regionCode:'IN',vendorAccountId:'vendor-two',status:'PAID_OUT',currency:'XXX',totalAmountMinor:'1234',createdAt:'2026-12-18T10:00:00Z',receiptStatus:'review_required',invoices:[]},
+    {id:'batch-historical',regionCode:'IN',vendorAccountId:'vendor-one',status:'PAID_OUT',currency:'KWD',totalAmountMinor:'1234',createdAt:'2026-12-18T10:00:00Z',receiptStatus:'review_required',invoices:[{id:'old-inv',invoiceNumber:'OLD-RECORDED',status:'paid',paymentReceiptStatus:'review_required'}]},
+  ];
+  await page.route('**/api/v1/admin/payouts/**',async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    expect(req.headers()['x-region-code']).toBe('IN');
+    if(path.endsWith('/accounts')&&req.method()==='GET')return route.fulfill({json:{success:true,data:accounts,pagination:{page:1,limit:20,total:accounts.length,totalPages:1}}});
+    if(path.endsWith('/batches')&&req.method()==='GET')return route.fulfill({json:{success:true,data:batches,pagination:{page:1,limit:20,total:batches.length,totalPages:1}}});
+    if(path.endsWith('/kyc')&&req.method()==='PATCH'){
+      const body=req.postDataJSON();kycBodies.push(body);
+      if(path.includes('account-two'))return route.fulfill({json:{success:true,data:{...accounts[1],id:'wrong',kycStatus:'VERIFIED',payoutsEnabled:true}}});
+      accounts[0]={...accounts[0],kycStatus:'VERIFIED',payoutsEnabled:false};
+      return route.fulfill({json:{success:true,data:accounts[0]}});
+    }
+    if(path.endsWith('/invoice')&&req.method()==='POST'){
+      invoiceCalls.push(path);
+      const invoice={id:'invoice-new',invoiceNumber:'QA-ISSUED',payoutBatchId:'batch-good',vendorAccountId:'vendor-one',regionCode:'IN',status:'issued',paymentReceiptStatus:'review_required'};
+      batches[0].invoices=[invoice];
+      return route.fulfill({json:{success:true,data:invoice}});
+    }
+    forbiddenWrites++;
+    return route.fulfill({status:409,json:{success:false,message:'Synthetic forbidden operation'}});
+  });
+  await page.goto('/admin/payouts');
+  await expect(page.getByText('Fixture One')).toBeVisible();
+  await expect(page.getByText('Payouts Enabled',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Record KYC document review'}).first().click();
+  await page.getByRole('dialog').getByRole('button',{name:'Record review'}).click();
+  await expect(page.getByText('Document review recorded',{exact:true})).toBeVisible();
+  expect(kycBodies).toEqual([{status:'VERIFIED'}]);
+  await expect(page.getByText('Fixture Two')).toBeVisible();
+  await page.getByRole('button',{name:'Record KYC document review'}).first().click();
+  await page.getByRole('dialog').getByRole('button',{name:'Record review'}).click();
+  await expect(page.getByText('Review acknowledgement unavailable',{exact:true})).toBeVisible();
+  expect(kycBodies).toEqual([{status:'VERIFIED'},{status:'VERIFIED'}]);
+  await page.getByRole('tab',{name:'Settlement Batches'}).click();
+  await expect(page.getByText('batch-good')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Mark Paid Out'})).toHaveCount(0);
+  await expect(page.getByText('Recorded: PAID_OUT',{exact:true}).first()).toBeVisible();
+  await expect(page.getByText('Recorded invoice: OLD-RECORDED')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Review & issue GST invoice'})).toHaveCount(1);
+  await page.getByRole('button',{name:'Review & issue GST invoice'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'Review and issue'}).click();
+  await expect(page.getByText('GST invoice issued',{exact:true})).toBeVisible();
+  await expect(page.getByText('Recorded invoice: QA-ISSUED')).toBeVisible();
+  expect(invoiceCalls).toEqual(['/api/v1/admin/payouts/batches/batch-good/invoice']);
+  expect(forbiddenWrites).toBe(0);
 });

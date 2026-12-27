@@ -15,7 +15,7 @@ import { Button } from '@/design-system/components/Button';
 import { Badge } from '@/design-system/components/Badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/design-system/components/Table';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
-import { parseServicePrice, servicePriceError } from '@/features/vendor/servicePrice';
+import { parseServicePrice, serviceCurrencyCode, servicePriceError } from '@/features/vendor/servicePrice';
 import { formatMinorCurrency } from '@/lib/formatters';
 
 function lastIncludedDate(exclusiveEnd: string): string {
@@ -39,6 +39,7 @@ export default function BusinessAvailabilityPage({
   const [endDate, setEndDate] = useState('');
   const [isBlocked, setIsBlocked] = useState(true);
   const [priceOverrideMajor, setPriceOverrideMajor] = useState('');
+  const [draftRateCurrency, setDraftRateCurrency] = useState<string | null>(null);
   const [unitsOverride, setUnitsOverride] = useState('');
   const [note, setNote] = useState('');
 
@@ -62,7 +63,7 @@ export default function BusinessAvailabilityPage({
       setServices(svcList);
       setOverrides(ovRes.data || []);
 
-      const targetSvcId = preferredServiceId || svcList[0]?.id || '';
+      const targetSvcId = preferredServiceId ?? svcList[0]?.id ?? '';
       setSelectedServiceId(targetSvcId);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load availability.');
@@ -108,21 +109,40 @@ export default function BusinessAvailabilityPage({
     },
   });
   const slots = slotQuery.data ?? [];
-  const sellingCurrency = services.find(service => service.id === selectedServiceId)?.currency || 'INR';
+  // A business-wide override has no stored currency. It must not be interpreted
+  // in INR or a viewer's locale, or accidentally applied to future services.
+  const sellingCurrency = selectedServiceId ? serviceCurrencyCode(services.find(service => service.id === selectedServiceId)?.currency) : null;
+  const formatOverrideRate = (minor:number, serviceId?:string|null) => {
+    const code=serviceId ? serviceCurrencyCode(services.find(service=>service.id===serviceId)?.currency) : null;
+    return code ? formatMinorCurrency(minor,code) : minor.toLocaleString() + ' minor units (currency unavailable)';
+  };
   const canPublish = Boolean(selectedServiceId) && slotQuery.isSuccess && !slotQuery.isFetching && !submitting;
 
   const handleSaveOverride = async (e: React.FormEvent) => {
     e.preventDefault();
     const lastDate = endDate || startDate;
     const hasPrice = !isBlocked && Boolean(priceOverrideMajor.trim());
-    const priceMinor = hasPrice ? parseServicePrice(priceOverrideMajor, sellingCurrency) : null;
+    const priceMinor = hasPrice && sellingCurrency ? parseServicePrice(priceOverrideMajor, sellingCurrency) : null;
     setFeedback(null);
     if (lastDate < startDate) {
       setError('End date must be on or after start date.');
       return;
     }
-    if (hasPrice && priceMinor === null) {
-      setError(servicePriceError(sellingCurrency));
+    if (hasPrice && !sellingCurrency) {
+      setError('Select a specific service with a known selling currency for a rate override. All Services can still be used for blocks or units-only overrides.');
+      return;
+    }
+    if (hasPrice && draftRateCurrency !== sellingCurrency) {
+      setError('The rate draft was entered in a different currency. Edit the amount to confirm the selected service currency before saving.');
+      return;
+    }
+    if (hasPrice && (priceMinor === null || priceMinor > 100_000_000)) {
+      setError(priceMinor !== null ? 'The rate exceeds the availability override limit of 100,000,000 minor units.' : servicePriceError(sellingCurrency || ''));
+      return;
+    }
+    if (!isBlocked && unitsOverride.trim() &&
+        (!Number.isInteger(Number(unitsOverride)) || Number(unitsOverride)<0 || Number(unitsOverride)>1000)) {
+      setError('Units available must be a whole number from 0 to 1000.');
       return;
     }
     setSubmitting(true);
@@ -142,8 +162,7 @@ export default function BusinessAvailabilityPage({
         });
         if (conflict) {
           const firstOverlap = [startDate, conflict.startDate.slice(0, 10)].sort()[1];
-          const currency = services.find(service => service.id === conflict.serviceId)?.currency || sellingCurrency;
-          setError(`Rate conflict on ${firstOverlap}. Existing rate ${formatMinorCurrency(conflict.priceOverrideMinor, currency)}, new rate ${formatMinorCurrency(priceMinor, sellingCurrency)}. Adjust the dates or remove the existing rule.`);
+          setError('Rate conflict on '+firstOverlap+'. Existing rate '+formatOverrideRate(conflict.priceOverrideMinor!,conflict.serviceId)+', new rate '+formatOverrideRate(priceMinor, selectedServiceId)+'. Adjust the dates or remove the existing rule.');
           return;
         }
       }
@@ -290,16 +309,20 @@ export default function BusinessAvailabilityPage({
                 {!isBlocked ? (
                   <div className="grid grid-cols-2 gap-3">
                     <div className="flex flex-col gap-1">
-                      <label htmlFor="ov-price" className="text-xs font-semibold">Override Rate ({sellingCurrency})</label>
+                      <label htmlFor="ov-price" className="text-xs font-semibold">{sellingCurrency ? 'Override Rate ('+sellingCurrency+')' : 'Override Rate (select a service)'}</label>
                       <input
                         id="ov-price"
                         type="number"
                         min="0"
                         step="any"
                         value={priceOverrideMajor}
-                        onChange={e => setPriceOverrideMajor(e.target.value)}
+                        disabled={!sellingCurrency}
+                        onChange={e => {setPriceOverrideMajor(e.target.value);setDraftRateCurrency(sellingCurrency);}}
                         className={fieldCls}
                       />
+                      {!sellingCurrency ? <p role="status" className="text-xs text-secondary">Choose a service with a known selling currency to set a rate. Business-wide blocks and units remain available.</p> : null}
+                      {priceOverrideMajor && draftRateCurrency!==sellingCurrency ? <p role="status" className="text-xs text-secondary">Rate draft in {draftRateCurrency || 'unknown currency'} retained. Choose the original currency or re-enter the amount.</p> : null}
+                      {priceOverrideMajor && !sellingCurrency ? <Button type="button" variant="outline" size="sm" onClick={()=>{setPriceOverrideMajor('');setDraftRateCurrency(null);}}>Clear rate draft</Button> : null}
                     </div>
                     <div className="flex flex-col gap-1">
                       <label htmlFor="ov-units" className="text-xs font-semibold">Units Available</label>
@@ -347,7 +370,7 @@ export default function BusinessAvailabilityPage({
                         ) : (
                           <span>
                             {ov.priceOverrideMinor !== null && ov.priceOverrideMinor !== undefined
-                              ? `${formatMinorCurrency(ov.priceOverrideMinor, services.find(service => service.id === ov.serviceId)?.currency || 'INR')} `
+                              ? `${formatOverrideRate(ov.priceOverrideMinor,ov.serviceId)} `
                               : ''}
                             {ov.unitsAvailableOverride !== null && ov.unitsAvailableOverride !== undefined
                               ? `(${ov.unitsAvailableOverride} units)`

@@ -10,6 +10,7 @@ import { joinRequestsApi } from '@/api/joinRequests';
 import type { NotificationItem } from '@/api/notifications';
 import { settlementsApi } from '@/api/settlements';
 import { queryKeys } from '@/hooks/queryKeys';
+import { isModernClaimId } from '@/lib/settlementClaimReview';
 import {
   useAcceptFriendRequest,
   useDeclineFriendRequest,
@@ -367,7 +368,13 @@ export function NotificationsClient() {
       return;
     }
 
-    if (normalizedAction === 'open_upi' || normalizedAction === 'view_settlement') {
+    if (normalizedAction === 'open_upi') {
+      done();
+      router.push(tripId ? `/settlements/${encodeURIComponent(tripId)}${payload.transactionId ? '?reviewTransfer='+encodeURIComponent(payload.transactionId) : ''}` : '/settlements');
+      return;
+    }
+
+    if (normalizedAction === 'view_settlement') {
       if (!item.isRead) markAsRead(item._id);
       done();
       router.push(tripId ? `/settlements/${tripId}` : '/settlements');
@@ -375,8 +382,8 @@ export function NotificationsClient() {
     }
 
     if (normalizedAction === 'reject_payment') {
-      if (!tripId || !transactionId) {
-        if (!item.isRead) markAsRead(item._id);
+      if (typeof tripId!=='string'||!tripId||typeof payload.transactionId!=='string'||!payload.transactionId||!transactionId||!isModernClaimId(payload.claimId)) {
+        showToast.info('Review latest claim','Open the settlement to confirm the current claim identity.');
         done();
         router.push(tripId ? `/settlements/${tripId}` : '/settlements');
         return;
@@ -392,8 +399,10 @@ export function NotificationsClient() {
         showToast.info('Payment Rejected', 'Payer notified to retry transfer.');
       } catch (err) {
         if (isAlreadyHandledError(err)) {
-          resolveNotificationLocally(item._id, !item.isRead, 'withdrawn');
-          showToast.info('Already Updated', 'This payment claim is no longer active.');
+          // A generic conflict does not identify which terminal status won.
+          await refetch();
+          void queryClient.invalidateQueries({queryKey:['settlements']});
+          showToast.info('Review latest claim','The request could not be confirmed current. Review the refreshed notification or settlement.');
         } else {
           showToast.fromError(err, 'Reject Failed');
         }
@@ -404,7 +413,8 @@ export function NotificationsClient() {
     }
 
     if (normalizedAction === 'confirm_payment') {
-      if (!tripId || !transactionId) {
+      if (typeof tripId!=='string'||!tripId||typeof payload.transactionId!=='string'||!payload.transactionId||!transactionId||!isModernClaimId(payload.claimId)) {
+        showToast.info('Review latest claim','Open the settlement to confirm the current claim identity.');
         done();
         router.push(tripId ? `/settlements/${tripId}` : '/settlements');
         return;
@@ -421,8 +431,10 @@ export function NotificationsClient() {
         showToast.success('Payment Confirmed', 'Transfer confirmed and settled.');
       } catch (err) {
         if (isAlreadyHandledError(err)) {
-          resolveNotificationLocally(item._id, !item.isRead, 'withdrawn');
-          showToast.info('Already Updated', 'This payment claim was already confirmed, withdrawn, or superseded.');
+          // A generic conflict does not identify which terminal status won.
+          await refetch();
+          void queryClient.invalidateQueries({queryKey:['settlements']});
+          showToast.info('Review latest claim','The request could not be confirmed current. Review the refreshed notification or settlement.');
         } else {
           showToast.fromError(err, 'Confirmation Failed');
         }
@@ -433,23 +445,14 @@ export function NotificationsClient() {
     }
 
     if (normalizedAction === 'mark_paid') {
-      if (!tripId || !transactionId) {
-        done();
-        router.push(tripId ? `/settlements/${tripId}` : '/settlements');
-        return;
+      // A notice may reference an older balance, version or claim. Open the
+      // current authorized transfer for explicit review; never mutate or mark
+      // the notice resolved merely because this CTA was clicked.
+      done();
+      if (tripId && transactionId) {
+        showToast.info('Review current payment','Open the transfer and review its current amount before reporting payment.');
       }
-      try {
-        await settlementsApi.settleSingle(tripId, transactionId);
-        resolveNotificationLocally(item._id, !item.isRead);
-        showToast.success('Payment Marked Sent', 'Recipient notified to confirm.');
-      } catch (err) {
-        if (isAlreadyHandledError(err)) {
-          resolveNotificationLocally(item._id, !item.isRead);
-        }
-        showToast.fromError(err, 'Action Failed');
-      } finally {
-        done();
-      }
+      router.push(tripId ? `/settlements/${encodeURIComponent(tripId)}${transactionId ? '?reviewTransfer='+encodeURIComponent(transactionId) : ''}` : '/settlements');
       return;
     }
 

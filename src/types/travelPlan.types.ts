@@ -49,6 +49,7 @@ export interface IItineraryVendorRef {
 
 export interface IItineraryActivity {
   _id?: string;
+  id?: string;
   time: string;
   activity: string;
   category?: ItineraryActivityCategory;
@@ -64,6 +65,7 @@ export interface IItineraryActivity {
 
 export interface IItineraryDay {
   _id?: string;
+  id?: string;
   dayNumber?: number;
   date?: string;
   day?: string;
@@ -289,6 +291,7 @@ export interface IPlanningProgress {
 
 export interface ITravelPlan {
   _id: string;
+  version?: number;
   tripId: string;
   tripStatus?: 'planning' | 'active' | 'completed' | 'cancelled';
   tripDaysUntil?: number;

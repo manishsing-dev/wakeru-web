@@ -831,7 +831,9 @@ export function filterBlueprintSchemaForCapabilities<
   T extends { fields?: Array<{ key: string }> } | null | undefined,
 >(schema: T, capabilities: ServiceCapabilitiesLike | null | undefined): T {
   if (!schema || !Array.isArray(schema.fields) || !capabilities) return schema;
-  const blocked = new Set<string>();
+  // The service editor owns this booking-critical quantity in one validated
+  // Sellable rooms/units input and mirrors it to blueprint attributes on save.
+  const blocked = new Set<string>(['totalUnits']);
   if (!capabilities.supportsUnitInventory) {
     for (const key of ROOM_ONLY_ATTR_KEYS) blocked.add(key);
   }

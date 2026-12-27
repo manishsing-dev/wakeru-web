@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useInfiniteTripExpenses } from '@/hooks/useExpenses';
 import {
@@ -23,6 +23,11 @@ import {
 } from '@/hooks/useSettlements';
 import { useTrip } from '@/hooks/useTrips';
 import { formatCurrency, formatDate, getInitials } from '@/lib/formatters';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { useRegionStore } from '@/stores/region.store';
+import { formatReviewedPayerAmount, reviewPayerTransfer, samePayerReview, payerReportBody, payerReportReceipt, reviewedPayerLinkProof, type PayerAction, type PayerReview } from '@/lib/settlementPayerReview';
+import { isOutstandingSettlement, isVerifiedSettlementCsvExport, isVerifiedSettlementJsonExport, reviewedSettlementStatus, settlementStatusSnapshot } from '@/lib/settlementStatusSnapshot';
+import { isExactSettlementParticipant, reviewedClaimId, reviewSettlementReversal, reversalReceipt, type ReversalReceipt } from '@/lib/settlementClaimReview';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type { IExpense } from '@/types/expense.types';
@@ -63,10 +68,12 @@ interface TripSettlementTx {
   fromName?: string;
   toName?: string;
   amountBase: number;
+  baseCurrency?:string;
   claimedAmountBase?: number;
   status?: string;
   paymentMethod?: string;
-  claimId?: string;
+  claimId?: string | null;
+  version?: number;
   settledExpenseIds?: string[];
   initiatedAt?: string;
   confirmedAt?: string;
@@ -102,12 +109,6 @@ interface HistoryRecord {
 
 type SettlementFilter = 'all' | 'you_owe' | 'to_receive' | 'awaiting' | 'completed';
 
-function getParticipantId(p: string | ParticipantRef | undefined): string {
-  if (!p) return '';
-  if (typeof p === 'string') return p.trim();
-  return String(p.firebaseUid || p.userId || p._id || p.id || '').trim();
-}
-
 function getParticipantCandidateIds(p: unknown): string[] {
   if (!p) return [];
   if (typeof p === 'string') return [p.trim()];
@@ -139,12 +140,27 @@ function formatStatusLabel(
   }
   if (status === 'disputed') return 'Disputed';
   if (status === 'rejected') return 'Rejected · Retry';
-  return 'Pending';
+  return status === 'pending' ? 'Pending' : 'Status unavailable';
 }
 
 export function TripSettlementClient({ tripId }: { tripId: string }) {
+  const { user }=useAuth();
+  const region=useRegionStore(state=>state.regionCode);
+  const scope=getActiveQueryScope();
+  if(!user?._id||scope.userId!==user._id||scope.region!==region)return <Skeleton height={280} />;
+  return <ScopedTripSettlementClient key={JSON.stringify([scope.userId,scope.region,tripId])} tripId={tripId} scope={scope}/>;
+}
+function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QueryScope}){
   const router = useRouter();
+  const reviewTransferId=useSearchParams().get('reviewTransfer');
   const { user } = useAuth();
+  const payerMounted=useRef(false);
+  useEffect(()=>{payerMounted.current=true;return ()=>{payerMounted.current=false;};},[]);
+  const payerScopeCurrent=()=>{const active=getActiveQueryScope();return payerMounted.current&&active.userId===scope.userId&&active.region===scope.region;};
+  const payerLock=useRef(false);
+  const [payerPreparing,setPayerPreparing]=useState(false);
+  const [payerClaimReview,setPayerClaimReview]=useState<PayerReview|null>(null);
+  const [upiReview,setUpiReview]=useState<PayerReview|null>(null);
 
   const [viewMode, setViewMode] = useState<LedgerViewMode>('table');
   const [filter, setFilter] = useState<SettlementFilter>('all');
@@ -152,6 +168,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   const [expandedTxnId, setExpandedTxnId] = useState<string | null>(null);
   const [breakdownModalTxn, setBreakdownModalTxn] = useState<TripSettlementTx | null>(null);
   const [upiModalLink, setUpiModalLink] = useState<string | null>(null);
+  const reversalReceiptRef=useRef<ReversalReceipt|null>(null);
   const [rejectTxnId, setRejectTxnId] = useState<string | null>(null);
   const [rejectClaimId, setRejectClaimId] = useState<string | undefined>(undefined);
   const [rejectReason, setRejectReason] = useState('');
@@ -184,9 +201,9 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   } = useSettlementHistory(tripId);
 
   const { mutate: calculateSettlement, isPending: isCalculating } = useCalculateSettlement();
-  const { mutate: getPaymentLink, isPending: isInitiating } = useGetPaymentLink();
-  const { mutate: retryPayment, isPending: isRetrying } = useRetryPayment();
-  const { mutate: settleSingle, isPending: isSettlingSingle } = useSettleSingle();
+  const { mutateAsync: getPaymentLink, isPending: isInitiating } = useGetPaymentLink();
+  const { mutateAsync: retryPayment, isPending: isRetrying } = useRetryPayment();
+  const { mutateAsync: settleSingle, isPending: isSettlingSingle } = useSettleSingle();
   const { mutate: confirmTransaction, isPending: isConfirming } = useConfirmTransaction();
   const { mutate: rejectPayment, isPending: isRejecting } = useRejectPayment();
   const { mutate: disputePayment, isPending: isDisputing } = useDisputePayment();
@@ -212,6 +229,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   const settlementRecord = (settlementData as
     | {
         settlement?: {
+          tripId?:string;
           transactions?: TripSettlementTx[];
           baseCurrency?: string;
           totalTransactions?: number;
@@ -224,21 +242,15 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         };
       }
     | undefined)?.settlement;
+  const claimReviewCurrent=settlementRecord?.tripId===tripId&&!isError&&!isFetching&&!settlementRecord?.isStale;
   const transactions = useMemo(
     () => settlementRecord?.transactions ?? [],
     [settlementRecord],
   );
   const baseCurrency = settlementRecord?.baseCurrency || trip?.baseCurrency || 'INR';
 
-  const snapshotCounts = useMemo(() => {
-    const total = transactions.length;
-    const confirmed = transactions.filter((t) => (t.status || '').toLowerCase() === 'confirmed').length;
-    const initiated = transactions.filter((t) => (t.status || '').toLowerCase() === 'initiated').length;
-    const disputed = transactions.filter((t) => (t.status || '').toLowerCase() === 'disputed').length;
-    const pending = transactions.filter((t) => (t.status || 'pending').toLowerCase() === 'pending').length;
-    const isFullySettled = total > 0 && confirmed === total;
-    return { total, confirmed, initiated, disputed, pending, isFullySettled };
-  }, [transactions]);
+  const snapshotCounts = useMemo(() => settlementStatusSnapshot(transactions), [transactions]);
+  const statusCoverageVerified = snapshotCounts.unknown === 0;
 
   const allExpenses = useMemo<IExpense[]>(
     () => expensesData?.pages.flatMap((p) => p?.expenses ?? p?.items ?? []) ?? [],
@@ -293,9 +305,9 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   const youPay = transactions.filter((t) => isFromMe(t));
   const youReceive = transactions.filter((t) => isToMe(t));
 
-  const activeYouPay = youPay.filter((t) => (t.status || 'pending').toLowerCase() !== 'confirmed');
-  const activeYouReceive = youReceive.filter((t) => (t.status || 'pending').toLowerCase() !== 'confirmed');
-  const awaitingConfirmCount = transactions.filter((t) => (t.status || '').toLowerCase() === 'initiated').length;
+  const activeYouPay = youPay.filter((t) => isOutstandingSettlement(t.status));
+  const activeYouReceive = youReceive.filter((t) => isOutstandingSettlement(t.status));
+  const awaitingConfirmCount = snapshotCounts.initiated;
   const completedCount = snapshotCounts.confirmed;
 
   const totalYouPay = activeYouPay.reduce((sum, t) => sum + (t.amountBase || 0), 0);
@@ -304,16 +316,16 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
 
   const filteredTransactions = useMemo(() => {
     if (filter === 'you_owe') {
-      return transactions.filter((t) => isFromMe(t) && (t.status || '').toLowerCase() !== 'confirmed');
+      return transactions.filter((t) => isFromMe(t) && isOutstandingSettlement(t.status));
     }
     if (filter === 'to_receive') {
-      return transactions.filter((t) => isToMe(t) && (t.status || '').toLowerCase() !== 'confirmed');
+      return transactions.filter((t) => isToMe(t) && isOutstandingSettlement(t.status));
     }
     if (filter === 'awaiting') {
-      return transactions.filter((t) => (t.status || '').toLowerCase() === 'initiated');
+      return transactions.filter((t) => reviewedSettlementStatus(t.status) === 'initiated');
     }
     if (filter === 'completed') {
-      return transactions.filter((t) => (t.status || '').toLowerCase() === 'confirmed');
+      return transactions.filter((t) => reviewedSettlementStatus(t.status) === 'confirmed');
     }
     return transactions;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -340,72 +352,107 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     });
   };
 
-  const handlePayNow = (txnId: string) => {
-    getPaymentLink({ tripId, transactionId: txnId }, {
-      onSuccess: (res) => {
-        const upiLink = res?.upiDeepLink;
-        if (typeof upiLink === 'string' && upiLink.startsWith('upi://pay?')) {
-          setUpiModalLink(upiLink);
-        } else {
-          showToast.warning('UPI unavailable', 'Pay outside Wakeru using a verified recipient address, then report the payment only after sending it.');
-        }
-      },
-      onError: () => showToast.warning('UPI unavailable', 'No payment was recorded. Pay outside Wakeru and use Mark Paid only after you have sent it.'),
-    });
+  const currentPayerReview=(tx:TripSettlementTx,action:PayerAction)=>
+    claimReviewCurrent?reviewPayerTransfer(tx,currentUids,tripId,settlementRecord,action):null;
+  const warnPayerReview=()=>{
+    showToast.info('Review current transfer','Refresh and review the current amount, currency and claim before continuing. No payment was submitted.');
+    refreshAll();
+  };
+  const freshPayerReview=async(review:PayerReview,action:PayerAction)=>{
+    if(!payerScopeCurrent())return false;
+    const result=await refetchSettlement();
+    if(!payerScopeCurrent()||result.isError||!result.data?.settlement)return false;
+    const snapshot=result.data.settlement;
+    const current=snapshot.transactions?.find(tx=>(tx._id||tx.id)===review.transactionId);
+    return samePayerReview(review,reviewPayerTransfer(current,currentUids,tripId,snapshot,action));
+  };
+  const handlePayNow = async(tx:TripSettlementTx)=>{
+    const review=currentPayerReview(tx,'payment-link');
+    if(!review||!payerScopeCurrent()){warnPayerReview();return;}
+    if(payerLock.current)return;
+    payerLock.current=true;setPayerPreparing(true);
+    try{
+      if(!await freshPayerReview(review,'payment-link')){if(payerScopeCurrent())warnPayerReview();return;}
+      const result=await getPaymentLink({tripId,transactionId:review.transactionId});
+      if(!payerScopeCurrent())return;
+      const link=reviewedPayerLinkProof(result,review);
+      if(link&&await freshPayerReview(review,'payment-link')){
+        if(!payerScopeCurrent())return;
+        setUpiReview(review);setUpiModalLink(link);
+      }else{
+        if(payerScopeCurrent())showToast.warning('UPI link not verified','Review the current transfer and verify the recipient outside Wakeru before paying. No payment was recorded.');
+      }
+    }catch{
+      if(payerScopeCurrent())showToast.warning('UPI unavailable','No payment was recorded. Verify the current recipient and amount before paying outside Wakeru.');
+    }finally{
+      payerLock.current=false;if(payerScopeCurrent())setPayerPreparing(false);
+    }
   };
 
-  const handleConfirm = (txnId: string, claimId?: string) => {
+  const handleConfirm = (tx:TripSettlementTx) => {
+    const claimId=reviewedClaimId(tx);
+    if(!claimReviewCurrent||claimId===undefined||typeof tx.to!=='string'||!currentUids.has(tx.to)){
+      showToast.info('Review latest claim','Refresh the settlement before confirming a payment.');
+      refreshAll();
+      return;
+    }
     confirmTransaction(
-      { tripId, transactionId: txnId, claimId },
-      { onSuccess: refreshAll },
+      { tripId, transactionId: tx._id, claimId:claimId??undefined },
+      { onSuccess: refreshAll,onError:refreshAll },
     );
   };
 
   const handleMarkSent = (tx: TripSettlementTx) => {
-    setClaimMethod('cash');
-    setClaimNote('');
-    setClaimAmount('');
-    setClaimModalTxn(tx);
+    const review=currentPayerReview(tx,'settle');
+    if(!review||!payerScopeCurrent()){warnPayerReview();return;}
+    setClaimMethod('cash');setClaimNote('');setClaimAmount('');
+    setPayerClaimReview(review);setClaimModalTxn(tx);
+  };
+  const handleConfirmSendClaim = async () => {
+    if(!claimModalTxn||!payerClaimReview||payerLock.current||!payerScopeCurrent())return;
+    const review=payerClaimReview;
+    const body=payerReportBody(review,claimAmount,claimMethod,claimNote);
+    if(!body){showToast.error('Invalid payment amount','Enter an exact positive amount in the reviewed currency, no greater than the outstanding balance.');return;}
+    payerLock.current=true;setPayerPreparing(true);
+    try{
+      if(!await freshPayerReview(review,'settle')){if(payerScopeCurrent())warnPayerReview();return;}
+      const receipt=await payerReportReceipt(scope,review,body,'settle',{getItem:key=>window.sessionStorage.getItem(key),setItem:(key,value)=>window.sessionStorage.setItem(key,value)});
+      if(!payerScopeCurrent())return;
+      if('error' in receipt){showToast.warning('Report not submitted',receipt.error);return;}
+      await settleSingle({review,scope,body,idempotencyKey:receipt.key});
+      if(!payerScopeCurrent())return;
+      setClaimModalTxn(null);setPayerClaimReview(null);setClaimNote('');refreshAll();
+    }catch{
+      // Hook already reports uncertain mutation outcomes. Keep the draft and receipt.
+      if(payerScopeCurrent())refreshAll();
+    }finally{payerLock.current=false;if(payerScopeCurrent())setPayerPreparing(false);}
   };
 
-  const handleConfirmSendClaim = () => {
-    if (!claimModalTxn) return;
-    const enteredAmount = claimAmount.trim();
-    const partialAmount = enteredAmount ? Number(enteredAmount) : undefined;
-    if (partialAmount !== undefined && (!/^\d+(?:\.\d+)?$/.test(enteredAmount) ||
-        !Number.isFinite(partialAmount) || partialAmount <= 0 || partialAmount > claimModalTxn.amountBase)) {
-      showToast.error('Invalid payment amount', 'Enter a positive amount up to the outstanding balance.');
+  const handleRevert = (tx:TripSettlementTx) => {
+    const review=claimReviewCurrent?reviewSettlementReversal(tx,currentUids,tripId,settlementRecord?.tripId):null;
+    if(!review){
+      showToast.info('Review latest claim','Refresh and confirm the current claim identity before withdrawing.');
+      refreshAll();
       return;
     }
-    settleSingle(
-      {
-        tripId,
-        transactionId: claimModalTxn._id,
-        paymentMethod: claimMethod,
-        notes: claimNote.trim() || undefined,
-        partialAmount,
-      },
-      {
-        onSuccess: () => {
-          setClaimModalTxn(null);
-          setClaimNote('');
-          refreshAll();
-        },
-      },
-    );
-  };
-
-  const handleRevert = (txnId: string) => {
+    const scope=getActiveQueryScope();
+    const receipt=reversalReceipt(reversalReceiptRef.current,scope,review,()=>globalThis.crypto?.randomUUID?.());
+    if(!receipt){
+      showToast.error('Secure withdrawal unavailable','Refresh in a secure browser before submitting.');
+      return;
+    }
+    reversalReceiptRef.current=receipt;
     showConfirmDialog({
-      title: 'Undo Payment Claim?',
-      message:
-        'This withdraws your unconfirmed payment claim and resets the transfer back to pending.',
-      confirmLabel: 'Withdraw Claim',
+      title: review.claimId!==null?'Undo Payment Claim?':'Revert Unconfirmed Transfer?',
+      message: review.claimId!==null
+        ? 'This withdraws only the reviewed unconfirmed payment claim and resets its transfer back to pending.'
+        : 'This resets the reviewed legacy unconfirmed transfer to pending, without closing a named claim.',
+      confirmLabel: review.claimId!==null?'Withdraw Claim':'Revert Transfer',
       destructive: true,
       onConfirm: () => {
         revertPayment(
-          { tripId, transactionId: txnId },
-          { onSuccess: refreshAll },
+          {review,scope,idempotencyKey:receipt.key},
+          {onSuccess:refreshAll,onError:refreshAll},
         );
       },
     });
@@ -421,6 +468,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         claimId: rejectClaimId,
       },
       {
+        onError:refreshAll,
         onSuccess: () => {
           setRejectTxnId(null);
           setRejectClaimId(undefined);
@@ -448,7 +496,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
       const fromName = tx.fromName || 'Member';
       const toName = tx.toName || 'Recipient';
       const amt = Number(tx.amountBase || 0);
-      if (tx.status === 'confirmed') return;
+      if (!isOutstandingSettlement(tx.status)) return;
       netByName.set(fromName, (netByName.get(fromName) ?? 0) - amt);
       netByName.set(toName, (netByName.get(toName) ?? 0) + amt);
     });
@@ -482,17 +530,28 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     );
   };
 
-  const handleRetryPayment = (txnId: string) => {
+  const handleRetryPayment = (tx:TripSettlementTx) => {
+    const review=currentPayerReview(tx,'retry');
+    if(!review||!payerScopeCurrent()){warnPayerReview();return;}
     showConfirmDialog({
-      title: 'Retry your payment report?',
-      message: 'Only retry this report if you have already paid the recipient outside Wakeru. This does not send money.',
-      confirmLabel: 'Retry payment report',
-      onConfirm: () => retryPayment({ tripId, transactionId: txnId }, {
-        onSuccess: () => {
-          refreshAll();
-          showToast.info('Report retried', 'Wait for the recipient to confirm your reported payment.');
-        },
-      }),
+      title:'Retry your payment report?',
+      message:'Only retry the reviewed '+formatReviewedPayerAmount(review)+' payment report if you have already paid the recipient outside Wakeru. This does not send money.',
+      confirmLabel:'Retry payment report',
+      onConfirm:async()=>{
+        if(payerLock.current||!payerScopeCurrent())return;
+        payerLock.current=true;setPayerPreparing(true);
+        try{
+          if(!await freshPayerReview(review,'retry')){if(payerScopeCurrent())warnPayerReview();return;}
+          const body=payerReportBody(review,'');
+          if(!body)return;
+          const receipt=await payerReportReceipt(scope,review,body,'retry',{getItem:key=>window.sessionStorage.getItem(key),setItem:(key,value)=>window.sessionStorage.setItem(key,value)});
+          if(!payerScopeCurrent())return;
+          if('error' in receipt){showToast.warning('Report not submitted',receipt.error);return;}
+          await retryPayment({review,scope,body,idempotencyKey:receipt.key});
+          if(payerScopeCurrent())refreshAll();
+        }catch{if(payerScopeCurrent())refreshAll();}
+        finally{payerLock.current=false;if(payerScopeCurrent())setPayerPreparing(false);}
+      },
     });
   };
 
@@ -504,6 +563,12 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
 
   const handleSettleSelected = () => {
     if (selectedTxnIds.length === 0) return;
+    if (selectedTxnIds.some(id => !transactions.some(tx => tx._id === id && reviewedSettlementStatus(tx.status) === 'pending'))) {
+      setSelectedTxnIds([]);
+      showToast.info('Review current transfers','One or more selected transfers are no longer pending.');
+      refreshAll();
+      return;
+    }
     settleSelected(
       { tripId, transactionIds: selectedTxnIds },
       {
@@ -516,10 +581,22 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   };
 
   const handleExport = async (format: 'csv' | 'json') => {
-    const data = await exportSettlement({ tripId, format });
+    let data: Awaited<ReturnType<typeof exportSettlement>>;
+    try {
+      data = await exportSettlement({ tripId, format });
+    } catch {
+      return; // mutation hook reports the request failure
+    }
+    let json:unknown;
+    if (format === 'json') {
+      try { json = JSON.parse(data); } catch { json = undefined; }
+    }
+    if (format === 'csv' ? !isVerifiedSettlementCsvExport(data) : !isVerifiedSettlementJsonExport(json)) {
+      showToast.error('Export unavailable','The server export has unverified status counts or payment-link data. Refresh and retry after the export is verified.');
+      return;
+    }
     if (typeof window === 'undefined') return;
-    const content =
-      typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+    const content = data;
     const mimeType = format === 'csv' ? 'text/csv;charset=utf-8;' : 'application/json';
     const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
@@ -545,7 +622,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     const toIds = new Set(getParticipantCandidateIds(tx.to));
     const fromNameLower = (tx.fromName || '').trim().toLowerCase();
     const toNameLower = (tx.toName || '').trim().toLowerCase();
-    const isConfirmed = (tx.status || '').toLowerCase() === 'confirmed';
+    const isConfirmed = reviewedSettlementStatus(tx.status) === 'confirmed';
 
     const matchesPerson = (
       rawParty: unknown,
@@ -595,8 +672,14 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     role: 'payer' | 'receiver' | 'observer',
     compact = false,
   ) => {
-    const status = (tx.status || 'pending').toLowerCase();
+    const status = reviewedSettlementStatus(tx.status);
     const btnSize = 'sm' as const;
+    if (status === 'unknown') return <Typography variant="caption" color="textTertiary">Status unavailable. Refresh to review.</Typography>;
+    const exactReceiver=typeof tx.to==='string'&&currentUids.has(tx.to);
+    const claimIdentity=reviewedClaimId(tx);
+    const canConfirmClaim=claimReviewCurrent&&claimIdentity!==undefined;
+    const canReviewReversal=claimReviewCurrent&&Boolean(reviewSettlementReversal(tx,currentUids,tripId,settlementRecord?.tripId));
+
 
     return (
       <div className={`flex flex-wrap items-center gap-1.5 ${compact ? 'justify-end' : ''}`}>
@@ -606,7 +689,8 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               variant="primary"
               size={btnSize}
               isLoading={isInitiating}
-              onClick={() => handlePayNow(tx._id)}
+              disabled={payerPreparing||!currentPayerReview(tx,'payment-link')}
+              onClick={() => void handlePayNow(tx)}
             >
               Open UPI App
             </Button>
@@ -614,6 +698,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               variant="outline"
               size={btnSize}
               isLoading={isSettlingSingle}
+              disabled={payerPreparing||!currentPayerReview(tx,'settle')}
               onClick={() => handleMarkSent(tx)}
             >
               Mark Paid
@@ -622,12 +707,13 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         ) : null}
 
         {role === 'payer' &&
-        (status === 'rejected' || status === 'disputed' || (status === 'initiated' && tx.claimedAmountBase === undefined)) ? (
+        (status === 'rejected' || status === 'disputed' || (status === 'initiated' && tx.claimedAmountBase === tx.amountBase)) ? (
           <Button
             variant="outline"
             size={btnSize}
             isLoading={isRetrying}
-            onClick={() => handleRetryPayment(tx._id)}
+            disabled={payerPreparing||!currentPayerReview(tx,'retry')}
+            onClick={() => handleRetryPayment(tx)}
           >
             Retry
           </Button>
@@ -644,13 +730,14 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
           </Button>
         ) : null}
 
-        {role === 'receiver' && status === 'initiated' ? (
+        {exactReceiver && status === 'initiated' ? (
           <>
             <Button
               variant="primary"
               size={btnSize}
               isLoading={isConfirming}
-              onClick={() => handleConfirm(tx._id, tx.claimId)}
+              disabled={!canConfirmClaim}
+              onClick={() => handleConfirm(tx)}
             >
               Confirm
             </Button>
@@ -658,13 +745,16 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               variant="danger"
               size={btnSize}
               isLoading={isRejecting}
+              disabled={!canConfirmClaim}
               onClick={() => {
+                if(!canConfirmClaim)return;
                 setRejectTxnId(tx._id);
-                setRejectClaimId(tx.claimId);
+                setRejectClaimId(claimIdentity??undefined);
               }}
             >
               Reject
             </Button>
+            {!canConfirmClaim && <Typography variant="caption" color="textTertiary">Refresh to review the current claim.</Typography>}
           </>
         ) : null}
 
@@ -680,16 +770,20 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
         ) : null}
 
         {/* Confirmed settlements are strictly locked — never expose Revert after confirmation */}
-        {(role === 'payer' || role === 'receiver') &&
+        {isExactSettlementParticipant(tx,currentUids) &&
         (status === 'initiated' || status === 'disputed') ? (
-          <Button
-            variant="ghost"
-            size={btnSize}
-            isLoading={isReverting}
-            onClick={() => handleRevert(tx._id)}
-          >
-            {status === 'initiated' ? 'Withdraw' : 'Revert'}
-          </Button>
+          <>
+            <Button
+              variant="ghost"
+              size={btnSize}
+              isLoading={isReverting}
+              disabled={!canReviewReversal}
+              onClick={() => handleRevert(tx)}
+            >
+              {status === 'initiated' ? 'Withdraw' : 'Revert'}
+            </Button>
+            {!canReviewReversal && <Typography variant="caption" color="textTertiary">Claim identity unavailable. Refresh before withdrawal.</Typography>}
+          </>
         ) : null}
 
         {role === 'observer' && status !== 'confirmed' ? (
@@ -736,7 +830,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
   }
 
   const renderTransferCard = (tx: TripSettlementTx, role: 'payer' | 'receiver' | 'observer') => {
-    const status = (tx.status || 'pending').toLowerCase();
+    const status = reviewedSettlementStatus(tx.status);
     const fromName = tx.fromName || 'Debtor';
     const toName = tx.toName || 'Recipient';
     const expanded = expandedTxnId === tx._id;
@@ -796,7 +890,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
           </Typography>
         </div>
 
-        {tx.claimedAmountBase !== undefined ? (
+        {status === 'initiated' && tx.claimedAmountBase !== undefined ? (
           <Typography variant="caption" color="textSecondary">
             Awaiting confirmation of {formatCurrency(tx.claimedAmountBase, baseCurrency)}
           </Typography>
@@ -850,8 +944,19 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
     );
   };
 
+  const targetedTransfer=reviewTransferId?transactions.find(tx=>tx._id===reviewTransferId):undefined;
+  const targetedReview=targetedTransfer?currentPayerReview(targetedTransfer,'settle'):null;
+  const upiCurrent=upiReview?transactions.find(tx=>tx._id===upiReview.transactionId):undefined;
+  const upiLinkStillReviewed=Boolean(upiReview&&upiCurrent&&!isError&&samePayerReview(upiReview,reviewPayerTransfer(upiCurrent,currentUids,tripId,settlementRecord,'payment-link')));
   return (
     <div className="w-full space-y-4">
+      {reviewTransferId ? <Card padding="md">
+        <Typography variant="bodySm" weight="semibold">Review the current transfer</Typography>
+        {targetedTransfer&&targetedReview ? <>
+          <Typography variant="caption" color="textSecondary">{targetedTransfer.toName || 'Recipient'} · {formatReviewedPayerAmount(targetedReview)}</Typography>
+          <Button size="sm" variant="outline" onClick={()=>handleMarkSent(targetedTransfer)}>Review payment report</Button>
+        </> : <Typography variant="caption" color="textSecondary">The notice does not establish a current reportable transfer. Review the latest balances before acting.</Typography>}
+      </Card>:null}
       {/* Header Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
@@ -919,7 +1024,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               Settle Selected ({selectedTxnIds.length})
             </Button>
           ) : null}
-          {activeYouPay.some((t) => (t.status || 'pending').toLowerCase() === 'pending') ? (
+          {activeYouPay.some((t) => reviewedSettlementStatus(t.status) === 'pending') ? (
             <Button
               variant="primary"
               size="sm"
@@ -949,7 +1054,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
                 className="mt-0.5 text-lg font-bold sm:text-xl"
                 style={{ color: 'var(--token-semantic-colors-negative)' }}
               >
-                {formatCurrency(totalYouPay, baseCurrency)}
+                {statusCoverageVerified ? formatCurrency(totalYouPay, baseCurrency) : 'Unavailable'}
               </p>
             </div>
             <div>
@@ -960,7 +1065,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
                 className="mt-0.5 text-lg font-bold sm:text-xl"
                 style={{ color: 'var(--token-semantic-colors-positive)' }}
               >
-                {formatCurrency(totalYouReceive, baseCurrency)}
+                {statusCoverageVerified ? formatCurrency(totalYouReceive, baseCurrency) : 'Unavailable'}
               </p>
             </div>
             <div>
@@ -976,8 +1081,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
                       : 'var(--token-semantic-colors-negative)',
                 }}
               >
-                {netBalance >= 0 ? '+' : '−'}
-                {formatCurrency(Math.abs(netBalance), baseCurrency)}
+                {statusCoverageVerified ? `${netBalance >= 0 ? '+' : '−'}${formatCurrency(Math.abs(netBalance), baseCurrency)}` : 'Unavailable'}
               </p>
             </div>
           </div>
@@ -990,12 +1094,13 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               <Badge
                 variant={snapshotCounts.isFullySettled ? 'success' : 'info'}
                 size="sm"
-                label={snapshotCounts.isFullySettled ? 'Fully settled' : 'In progress'}
+                label={!statusCoverageVerified ? 'Status unavailable' : snapshotCounts.total === 0 ? 'No transfers' : snapshotCounts.isFullySettled ? 'Fully settled' : 'In progress'}
               />
               <Typography variant="caption" color="textSecondary">
                 Confirmed {snapshotCounts.confirmed}/{snapshotCounts.total} · Pending{' '}
                 {snapshotCounts.pending} · Awaiting {snapshotCounts.initiated} · Disputed{' '}
-                {snapshotCounts.disputed}
+                {snapshotCounts.disputed} · Rejected {snapshotCounts.rejected} · Outstanding {statusCoverageVerified ? snapshotCounts.outstanding : 'Unavailable'}
+                {!statusCoverageVerified ? ` · Unknown ${snapshotCounts.unknown}` : ''}
               </Typography>
             </div>
             {typeof settlementSummary?.totalSpent === 'number' ? (
@@ -1012,7 +1117,9 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               Group Standings ({transactions.length} transfers)
             </Typography>
           </div>
-          {groupStandings.length > 0 ? (
+          {!statusCoverageVerified ? (
+            <Typography variant="caption" color="textSecondary">Group balances unavailable until all transfer statuses are verified.</Typography>
+          ) : groupStandings.length > 0 ? (
             <div className="flex flex-wrap gap-1.5">
               {groupStandings.map((member) => (
                 <Badge
@@ -1096,7 +1203,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
             <TableBody>
               {filteredTransactions.map((tx) => {
                 const role = getRoleForTxn(tx);
-                const status = (tx.status || 'pending').toLowerCase();
+                const status = reviewedSettlementStatus(tx.status);
                 const fromName = tx.fromName || 'Debtor';
                 const toName = tx.toName || 'Recipient';
                 const breakdown = getBreakdownExpenses(tx);
@@ -1151,7 +1258,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
                         size="sm"
                         label={formatStatusLabel(status, role)}
                       />
-                      {tx.claimedAmountBase !== undefined ? (
+                      {status === 'initiated' && tx.claimedAmountBase !== undefined ? (
                         <Typography variant="caption" color="textSecondary">
                           Awaiting confirmation of {formatCurrency(tx.claimedAmountBase, baseCurrency)}
                         </Typography>
@@ -1266,7 +1373,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
                   Amount
                 </Typography>
                 <Typography variant="bodySm" weight="bold" color="textPrimary" className="tabular-nums">
-                  {formatCurrency(claimModalTxn.amountBase, baseCurrency)}
+                  {payerClaimReview?formatReviewedPayerAmount(payerClaimReview):'Amount unavailable'}
                 </Typography>
               </div>
             </div>
@@ -1308,7 +1415,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
             </div>
 
             <Input
-              label={`Payment amount (${baseCurrency})`}
+              label={`Payment amount (${payerClaimReview?.currency || baseCurrency})`}
               placeholder="Leave blank for the full balance"
               inputMode="decimal"
               value={claimAmount}
@@ -1326,7 +1433,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
               <Button variant="outline" onClick={() => setClaimModalTxn(null)}>
                 Cancel
               </Button>
-              <Button variant="primary" isLoading={isSettlingSingle} onClick={handleConfirmSendClaim}>
+              <Button variant="primary" isLoading={isSettlingSingle||payerPreparing} onClick={()=>void handleConfirmSendClaim()}>
                 Send payment claim
               </Button>
             </div>
@@ -1336,7 +1443,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
 
       {/* UPI Deep Link Modal */}
       <Modal
-        isOpen={Boolean(upiModalLink)}
+        isOpen={Boolean(upiModalLink&&upiLinkStillReviewed)}
         onClose={() => setUpiModalLink(null)}
         title="Open UPI Payment"
         description="Opening or closing this link does not record a payment. After paying outside Wakeru, return and select Mark Paid to report it for confirmation."
@@ -1349,7 +1456,7 @@ export function TripSettlementClient({ tripId }: { tripId: string }) {
             <Button variant="outline" onClick={() => setUpiModalLink(null)}>
               Close
             </Button>
-            {upiModalLink ? (
+            {upiModalLink&&upiLinkStillReviewed&&!isFetching ? (
               <a
                 href={upiModalLink}
                 className="inline-flex items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold"

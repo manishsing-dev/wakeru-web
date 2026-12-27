@@ -307,3 +307,170 @@ test('WAK-14 & WAK-24: Goa Overview first load stays consistent and Trip Report 
   expect(htmlContent).toContain('Owes ₹30,000.00');
   expect(htmlContent).toContain('Net before settlements');
 });
+
+const LOOPBACK = 'http://localhost:3220';
+const RANGE_TRIP = 'fixture-wak14-range';
+const RANGE_PATH = '/trips/' + RANGE_TRIP;
+
+async function setupRangeFixture(context: BrowserContext, solo: boolean) {
+  const today = new Date().toISOString().slice(0, 10);
+  const older = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+  const idr = (amountBase?: number) => ({
+    _id:'range-foreign', id:'range-foreign', tripId:RANGE_TRIP, stopId:'range-stop',
+    title:'Fixture foreign expense', category:'food', date:today+'T12:00:00Z',
+    amountLocal:20000, amount:20000, localCurrency:'IDR', currency:'IDR',
+    ...(amountBase === undefined ? {} : {amountBase,baseCurrency:'INR'}),
+    paidBy:TEST_USER.id,paidByName:TEST_USER.displayName,isSettled:false,
+  });
+  type Row = Record<string,unknown>;
+  const row=(id:string,title:string,amount:number,category:string,date:string,personal:boolean):Row=>({
+    _id:id,id,tripId:RANGE_TRIP,stopId:'range-stop',title,category,date:date+'T12:00:00Z',amountLocal:amount,
+    amountBase:amount,amount,currency:'INR',localCurrency:'INR',baseCurrency:'INR',
+    paidBy:TEST_USER.id,paidByName:TEST_USER.displayName,visibility:personal?'private':'shared',
+    splits:personal?[]:[{userId:TEST_USER.id,amountBase:630,percentage:70},{userId:'usr_friend',amountBase:270,percentage:30}],
+    isSettled:false,
+  });
+  let rows:Row[]=solo
+    ? [row('solo-a','Fixture solo breakfast',250,'food',today,true),row('solo-b','Fixture solo transit',75.5,'transport',today,true)]
+    : [row('range-older','Fixture older lunch',250,'food',older,true),
+       row('range-group','Fixture group transport',900,'transport',today,false),
+       row('range-personal-a','Fixture personal lunch',120,'food',today,true),
+       row('range-personal-b','Fixture personal snack',80,'food',today,true)];
+  let total=solo?325.5:1350;
+  let initialPagination=!solo;
+  const releases: (()=>void)[]=[];
+  const state={hold:false,writes:[] as Row[],unexpectedWrites:[] as string[],analyticsReads:0,
+    release:()=>{state.hold=false;releases.splice(0).forEach(fn=>fn());},
+    addForeign:(amountBase?:number)=>{rows.push(idr(amountBase));if(amountBase!==undefined)total+=amountBase;},
+    replaceForeign:()=>{rows=rows.map(r=>r._id==='range-foreign'?idr(undefined):r);},
+  };
+  const trip=()=>({_id:RANGE_TRIP,id:RANGE_TRIP,tripId:RANGE_TRIP,title:'Fixture WAK14 Journey',baseCurrency:'INR',
+    totalSpentBase:total,totalBudget:5000,startDate:older+'T00:00:00Z',endDate:today+'T23:59:00Z',status:'active',
+    members:solo?GOA_TRIP.members.slice(0,1):GOA_TRIP.members,stops:[{_id:'range-stop',title:'Fixture Stop',name:'Fixture Stop',currency:'INR',currentExchangeRate:1,totalSpentBase:total,order:0}],expenseCount:rows.length});
+  await context.addCookies([{name:'wakeru_access_token',value:'qa_range_fixture_only',url:LOOPBACK}]);
+  await context.addInitScript(()=>localStorage.setItem('wakeru_consent_preferences_v1',JSON.stringify({hasRecordedDecision:true,source:'banner',updatedAt:new Date().toISOString(),location:false,camera:false,contacts:false,marketing:false,analytics:false})));
+  await context.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url()),path=url.pathname,method=req.method();
+    if(url.origin!==LOOPBACK)return route.abort();
+    if(!path.startsWith('/api/'))return route.continue();
+    const ok=(data:unknown)=>route.fulfill({json:{success:true,data}});
+    if(path.includes('/auth/me'))return ok({user:TEST_USER,vendor:null,hasVendorAccount:false,regionCode:'IN'});
+    if(path.includes('/readiness'))return route.fulfill({json:{status:'ready'}});
+    if(path==='/api/v1/expenses'&&method==='POST'){
+      const body=req.postDataJSON(); state.writes.push(body);
+      const amount=Number(body.amountLocal);
+      const saved={...row('range-new',String(body.title),amount,String(body.category||'food'),today,solo),...body,
+        _id:'range-new',id:'range-new',tripId:RANGE_TRIP,amountBase:amount,amountLocal:amount,currency:'INR',baseCurrency:'INR'};
+      rows.push(saved);total+=amount;initialPagination=false;state.hold=true;
+      return route.fulfill({status:201,json:{success:true,data:{expense:saved}}});
+    }
+    if(method!=='GET'){state.unexpectedWrites.push(method+' '+path);return route.fulfill({status:405,json:{success:false,message:'Fixture only'}});}
+    if(path.endsWith('/expenses/trip/'+RANGE_TRIP+'/analytics')){
+      state.analyticsReads++; // old public stale aggregation excludes personal rows and has no base denomination
+      return ok({overall:{totalSpent:900,expenseCount:1},byCategory:[{category:'transport',totalAmount:900}],dailyTrend:[{date:today,totalAmount:900}]});
+    }
+    if(path.endsWith('/expenses/trip/'+RANGE_TRIP)){
+      if(state.hold)await new Promise<void>(resolve=>releases.push(resolve));
+      const n=Number(url.searchParams.get('page')||1);
+      const pageRows=initialPagination?(n===1?rows.slice(0,1):rows.slice(1)):rows;
+      if(initialPagination&&n===2)initialPagination=false;
+      return ok({expenses:pageRows,items:pageRows,pagination:{page:n,limit:30,total:rows.length,totalPages:n===2?2:initialPagination?2:1,hasMore:initialPagination&&n===1}});
+    }
+    if(path==='/api/v1/trips/'+RANGE_TRIP)return ok({trip:trip()});
+    if(path.includes('/trips/'+RANGE_TRIP+'/members'))return ok({members:trip().members});
+    if(path==='/api/v1/trips')return ok({trips:[trip()]});
+    if(path.includes('/settlements/trip/'+RANGE_TRIP))return ok({settlement:{_id:'range-settlement',tripId:RANGE_TRIP,baseCurrency:'INR',transactions:[],isStale:false}});
+    return ok({});
+  });
+  return state;
+}
+
+test('WAK14 group+personal complete range after direct entry, paginated incomplete, actual mock Save and delayed refresh, foreign denomination and reload',async({context,page,baseURL})=>{
+  test.skip(baseURL!==LOOPBACK,'Synthetic loopback only');
+  const state=await setupRangeFixture(context,false);
+  try {
+    await page.goto(RANGE_PATH);
+    const overview=page.getByRole('region',{name:'Trip spending overview'});
+    await expect(overview.getByText('Not all expense rows are verified as loaded.',{exact:false})).toBeVisible();
+    await expect(overview.getByText('All trip visible expenses: Unavailable.',{exact:false})).toBeVisible();
+    await overview.getByRole('tab',{name:'Last 3 days'}).click();
+    await overview.getByRole('tab',{name:'Categories'}).click();
+    await expect(overview.getByText('No expenses in this date range',{exact:true})).toHaveCount(0);
+    await overview.getByRole('button',{name:'Load more expense rows'}).click();
+    await expect(overview.getByText('Last 3 days spent: ₹1,100.00.',{exact:false})).toBeVisible();
+    await expect(overview.getByRole('listitem').filter({hasText:'Food'}).getByText('₹200.00')).toBeVisible();
+    await expect(overview.getByRole('listitem').filter({hasText:'Transport'}).getByText('₹900.00')).toBeVisible();
+    await overview.getByRole('tab',{name:'Budget'}).click();
+    await expect(overview.locator('figure[aria-label="Daily trip expenses"]').locator('[aria-label*="1.1K"]')).toBeVisible();
+    await expect(overview.getByText('Recent Expenses (3)',{exact:true})).toBeVisible();
+    await overview.getByRole('tab',{name:'Activity'}).click();
+    await expect(overview.getByRole('button',{name:/Fixture personal lunch/})).toBeVisible();
+    await expect(overview.getByRole('button',{name:/Fixture personal snack/})).toBeVisible();
+    await expect(overview.getByRole('button',{name:/Fixture older lunch/})).toHaveCount(0);
+    await overview.getByRole('tab',{name:'All trip'}).click();
+    await expect(overview.getByText('All trip visible expenses: ₹1,350.00.',{exact:false})).toBeVisible();
+    await expect(overview.getByRole('button',{name:/Fixture older lunch/})).toBeVisible();
+
+    await overview.getByRole('button',{name:'Add expense',exact:true}).click();
+    await page.locator('input[name="title"]').fill('Fixture saved lunch');
+    await page.locator('input[name="amountLocal"]').fill('100');
+    await page.getByRole('button',{name:'Save Expense'}).click();
+    await expect.poll(()=>state.writes.length).toBe(1);
+    expect(state.writes[0].amountLocal).toBe(100);
+    await page.getByRole('button',{name:'Back to Trip'}).click({timeout:45_000});
+    await expect(overview.getByText('Loading current expense rows…',{exact:false})).toBeVisible();
+    await expect(overview.locator('figure[aria-label="Daily trip expenses"]')).toHaveCount(0);
+    state.release();
+    await expect(overview.getByText('All trip visible expenses: ₹1,450.00.',{exact:false})).toBeVisible();
+    await overview.getByRole('tab',{name:'Last 3 days'}).click();
+    await expect(overview.getByText('Last 3 days spent: ₹1,200.00.',{exact:false})).toBeVisible();
+    await expect(overview.locator('figure[aria-label="Daily trip expenses"]').locator('[aria-label*="1.2K"]')).toBeVisible();
+    await expect(overview.getByText('Recent Expenses (4)',{exact:true})).toBeVisible();
+    await overview.getByRole('tab',{name:'Activity'}).click();
+    await expect(overview.getByRole('button',{name:/Fixture saved lunch/})).toBeVisible();
+
+    state.addForeign(100);
+    await page.reload();
+    await expect(overview.getByText('All trip visible expenses: ₹1,550.00.',{exact:false})).toBeVisible();
+    await overview.getByRole('tab',{name:'Last 3 days'}).click();
+    await expect(overview.getByText('Last 3 days spent: ₹1,300.00.',{exact:false})).toBeVisible();
+    await overview.getByRole('tab',{name:'Activity'}).click();
+    await expect(overview.getByRole('button',{name:/Fixture foreign expense.*Base: ₹100.00/})).toBeVisible();
+    state.replaceForeign();
+    await page.reload();
+    await expect(overview.getByText('Expense totals unavailable.',{exact:false})).toBeVisible();
+    await expect(overview.getByText('All trip visible expenses: Unavailable.',{exact:false})).toBeVisible();
+    await expect(overview.locator('figure[aria-label="Daily trip expenses"]')).toHaveCount(0);
+    await overview.getByRole('tab',{name:'Activity'}).click();
+    await expect(overview.getByRole('button',{name:/Fixture foreign expense.*Base amount unavailable/})).toBeVisible();
+    expect(state.unexpectedWrites).toEqual([]);
+    expect(state.analyticsReads).toBe(0);
+  } finally {state.release();}
+});
+
+test('WAK14 solo post-save visible overview agrees with current ledger after delayed refresh and hard reload',async({context,page,baseURL})=>{
+  test.skip(baseURL!==LOOPBACK,'Synthetic loopback only');
+  const state=await setupRangeFixture(context,true);
+  try {
+    await page.goto(RANGE_PATH);
+    const overview=page.getByRole('region',{name:'Trip spending overview'});
+    await expect(overview.getByText('All trip visible expenses: ₹325.50.',{exact:false})).toBeVisible();
+    await overview.getByRole('button',{name:'Add expense',exact:true}).click();
+    await page.locator('input[name="title"]').fill('Fixture solo saved expense');
+    await page.locator('input[name="amountLocal"]').fill('100');
+    await page.getByRole('button',{name:'Save Expense'}).click();
+    await expect.poll(()=>state.writes.length).toBe(1);
+    await page.getByRole('button',{name:'Back to Trip'}).click({timeout:45_000});
+    await expect(overview.getByText('Loading current expense rows…',{exact:false})).toBeVisible();
+    state.release();
+    await expect(overview.getByText('All trip visible expenses: ₹425.50.',{exact:false})).toBeVisible();
+    await expect(overview.getByText('Recent Expenses (3)',{exact:true})).toBeVisible();
+    await overview.getByRole('tab',{name:'Last 3 days'}).click();
+    await expect(overview.getByText('Last 3 days spent: ₹425.50.',{exact:false})).toBeVisible();
+    await overview.getByRole('tab',{name:'Activity'}).click();
+    await expect(overview.getByRole('button',{name:/Fixture solo saved expense/})).toBeVisible();
+    await page.reload();
+    await expect(overview.getByText('All trip visible expenses: ₹425.50.',{exact:false})).toBeVisible();
+    expect(state.unexpectedWrites).toEqual([]);
+  } finally {state.release();}
+});

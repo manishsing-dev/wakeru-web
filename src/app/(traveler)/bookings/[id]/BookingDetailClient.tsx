@@ -1,14 +1,22 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   useBusinessDetail,
   useCancelBookingRequest,
   useCheckoutBooking,
+  useOwnedBookingPaymentStatus,
   useTravelerBookingDetail,
 } from '@/hooks/useLocal';
-import { formatCurrency, formatDate } from '@/lib/formatters';
+import { formatDate } from '@/lib/formatters';
+import { localDiscoverApi } from '@/api/discover';
+import { useAuth } from '@/features/auth/AuthContext';
+import { useRegionStore } from '@/stores/region.store';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { formatBookingQuote, sameHostCheckout, hasKnownCheckoutHistory, verifiedHostCheckoutAck, verifiesOwnedHostReservation, hostCheckoutReceipt, type HostCheckoutReview } from '@/lib/bookingCheckoutReview';
+import { matchesOwnedBookingStatus,reviewHostWithPaymentStatus,verifiedHostReservationWithStatus } from '@/lib/ownedBookingStatus';
+import { cancellationEvidence,cancellationMessage,isCancelledBooking,isCurrentPendingBooking,type CancellationEvidence } from '@/lib/bookingCancellation';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -36,17 +44,35 @@ function formatStatusLabel(value: string): string {
 }
 
 export function BookingDetailClient({ bookingId }: { bookingId: string }) {
+  const {user}=useAuth();
+  const region=useRegionStore(state=>state.regionCode);
+  const scope=getActiveQueryScope();
+  if(!user?._id||scope.userId!==user._id||scope.region!==region)return <Skeleton height={240}/>;
+  return <ScopedBookingDetail key={JSON.stringify([scope.userId,scope.region,bookingId])} bookingId={bookingId} scope={scope}/>;
+}
+function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScope}){
   const router = useRouter();
-  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const mounted=useRef(false),checkoutLock=useRef(false),cancelLock=useRef(false);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
+  const scopeCurrent=()=>{const active=getActiveQueryScope();return mounted.current&&active.userId===scope.userId&&active.region===scope.region;};
+  const [checkoutOpen,setCheckoutOpen]=useState(false);
+  const [checkoutReview,setCheckoutReview]=useState<HostCheckoutReview|null>(null);
+  const [checkoutPreparing,setCheckoutPreparing]=useState(false);
+  const [checkoutUnconfirmed,setCheckoutUnconfirmed]=useState(false);
+  const [cancelWorking,setCancelWorking]=useState(false);
+  const [cancelUncertain,setCancelUncertain]=useState(false);
+  const [refundEvidence,setRefundEvidence]=useState<CancellationEvidence|null>(null);
 
   const {
     data: booking,
     isLoading,
+    isFetching,
     isError,
     refetch,
   } = useTravelerBookingDetail(bookingId);
 
-  const { data: business } = useBusinessDetail(booking?.businessId);
+  const paymentStatusQuery=useOwnedBookingPaymentStatus(bookingId);
+  const { data: business } = useBusinessDetail(isError?undefined:booking?.businessId);
   const cancelMutation = useCancelBookingRequest();
   const checkoutMutation = useCheckoutBooking();
 
@@ -62,7 +88,7 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
     );
   }
 
-  if (isError && !booking) {
+  if (isError) {
     return (
       <RetryErrorState
         title="Unable to Load Booking"
@@ -86,20 +112,25 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
     );
   }
 
-  const status = String(booking.status || 'REQUESTED').toUpperCase();
+  const status = String(booking.status || 'UNKNOWN').toUpperCase();
   const isNegativeTerminal = TERMINAL_NEGATIVE_STATUSES.has(status);
   const normalizedStepStatus = status === 'PENDING' ? 'REQUESTED' : status;
   const activeStepIndex = TIMELINE_STEPS.indexOf(
     normalizedStepStatus as (typeof TIMELINE_STEPS)[number],
   );
 
-  const amountMajor = (booking.priceSnapshotMinor ?? 0) / 100;
-  const currency = booking.currency || 'INR';
-  const canCancel = status === 'REQUESTED' || status === 'PENDING';
-  const canCheckout = status === 'ACCEPTED';
-  const reservationId =
-    (booking as { reservation?: { id?: string }; reservationId?: string }).reservation?.id ||
-    (booking as { reservationId?: string }).reservationId;
+  const quoteDisplay=formatBookingQuote(booking);
+  const checkingStatus=isFetching||paymentStatusQuery.isFetching;
+  const rawStatus=!checkingStatus&&!paymentStatusQuery.isError?paymentStatusQuery.data??null:null;
+  const currentStatus=matchesOwnedBookingStatus(rawStatus,booking)?rawStatus:null;
+  const currentReview=reviewHostWithPaymentStatus(booking,bookingId,scope.userId,currentStatus);
+  const canCancel = !isFetching&&!cancelUncertain&&(status === 'REQUESTED' || status === 'PENDING');
+  const canCheckout=Boolean(currentReview&&!checkoutUnconfirmed);
+  const reservationId=verifiedHostReservationWithStatus(booking,bookingId,scope.userId,currentStatus);
+  const needsCheckoutReview=checkoutUnconfirmed&&!reservationId||!checkingStatus&&!reservationId&&(
+    hasKnownCheckoutHistory(booking)||currentStatus?.captureStatus==='pending'||currentStatus?.captureStatus==='review_required'
+  );
+  const refreshBookingStatus=()=>Promise.all([refetch(),paymentStatusQuery.refetch()]);
   const cancellationReason =
     (
       booking as {
@@ -114,84 +145,116 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
   const guestCount = booking.guestCount ?? 1;
 
   const handleCancel = () => {
+    if(!canCancel||cancelLock.current||!scopeCurrent())return;
     showConfirmDialog({
       title: 'Cancel Booking Request?',
-      message: 'This action withdraws your request from the vendor.',
+      message: 'This withdraws your request from the vendor. It does not confirm a refund.',
       confirmLabel: 'Cancel Request',
       destructive: true,
-      onConfirm: () => {
-        cancelMutation.mutate(booking.id, {
-          onSuccess: () => {
-            showToast.info('Cancelled', 'Booking request cancelled.');
-            void refetch();
-          },
-          onError: (err: unknown) => {
-            showToast.fromError(err, 'Could not cancel booking request');
-          },
-        });
+      onConfirm: async () => {
+        if(!scopeCurrent()||cancelLock.current)return;
+        cancelLock.current=true;setCancelWorking(true);
+        let submitted=false;
+        try {
+          const fresh=await refetch();
+          if(!scopeCurrent())return;
+          if(fresh.isError||!isCurrentPendingBooking(fresh.data,bookingId)){
+            showToast.warning('Review current booking','The current booking could not be verified as pending. No cancellation was submitted.');
+            return;
+          }
+          submitted=true;
+          const response=await cancelMutation.mutateAsync(bookingId);
+          if(!scopeCurrent())return;
+          const evidence=cancellationEvidence(response,bookingId);
+          const [readback]=await refreshBookingStatus();
+          if(!scopeCurrent())return;
+          if(!evidence||readback.isError||!isCancelledBooking(readback.data,bookingId)){
+            setCancelUncertain(true);
+            showToast.warning('Cancellation needs review','Cancellation could not be verified. Refresh the current booking; do not submit another request until reviewed.');
+            return;
+          }
+          setRefundEvidence(evidence);
+          showToast.info('Booking request cancelled',cancellationMessage(evidence));
+        }catch{
+          if(!scopeCurrent())return;
+          if(submitted){
+            setCancelUncertain(true);
+            void refreshBookingStatus();
+            showToast.warning('Cancellation needs review','The cancellation result is unavailable. Refresh to review the current booking before any further action.');
+          }else showToast.warning('Review current booking','Could not verify the current booking. No cancellation was submitted.');
+        }finally{
+          cancelLock.current=false;
+          if(scopeCurrent())setCancelWorking(false);
+        }
       },
     });
   };
 
-  const handleCheckout = (paymentMode: 'ONLINE_ESCROW' | 'PAY_AT_HOST') => {
-    checkoutMutation.mutate(
-      { bookingRequestId: booking.id, paymentMode },
-      {
-        onSuccess: (res) => {
-          const payload = res as
-            | {
-                data?: {
-                  requiresGatewayCheckout?: boolean;
-                  checkoutUrl?: string;
-                  gatewayUrl?: string;
-                  reservation?: { id?: string };
-                };
-                requiresGatewayCheckout?: boolean;
-                checkoutUrl?: string;
-                gatewayUrl?: string;
-                reservation?: { id?: string };
-              }
-            | undefined;
+  const handleCheckout = async () => {
+    if(!checkoutReview||checkoutUnconfirmed||checkoutLock.current||!scopeCurrent())return;
+    const review=checkoutReview;
+    checkoutLock.current=true;setCheckoutPreparing(true);
+    let submitted=false;
+    try{
+      const [fresh,freshStatus]=await refreshBookingStatus();
+      if(!scopeCurrent())return;
+      if(fresh.isError||freshStatus.isError||!sameHostCheckout(review,reviewHostWithPaymentStatus(fresh.data,bookingId,scope.userId,freshStatus.data??null))){
+        setCheckoutOpen(false);
+        showToast.warning('Review current booking','The quoted booking or checkout status changed. No checkout was submitted.');
+        return;
+      }
+      const key=await hostCheckoutReceipt(scope,review,{getItem:k=>window.sessionStorage.getItem(k),setItem:(k,v)=>window.sessionStorage.setItem(k,v)});
+      if(!scopeCurrent())return;
+      if(!key){showToast.warning('Checkout unavailable','Secure checkout receipt unavailable. No checkout was submitted.');return;}
+      submitted=true;setCheckoutOpen(false);
+      const res=await checkoutMutation.mutateAsync({bookingRequestId:review.bookingId,paymentMode:'PAY_AT_HOST',idempotencyKey:key,scope});
+      if(!scopeCurrent())return;
+      const resvId=verifiedHostCheckoutAck(res?.data,review);
+      const [owned,ownedStatus]=await refreshBookingStatus();
+      if(!scopeCurrent())return;
+      if(!resvId||owned.isError||ownedStatus.isError||verifiedHostReservationWithStatus(owned.data,bookingId,scope.userId,ownedStatus.data??null)!==resvId){
+        setCheckoutUnconfirmed(true);
+        showToast.warning('Reservation not confirmed','Review the latest booking status before attempting another checkout. No online payment was launched.');
+        return;
+      }
+      const liveReservation=await localDiscoverApi.getTravelerReservationDetail(resvId);
+      if(!scopeCurrent())return;
+      if(!verifiesOwnedHostReservation(liveReservation?.data,owned.data,bookingId,scope.userId)){
+        setCheckoutUnconfirmed(true);
+        showToast.warning('Reservation pass unavailable','The current owned reservation could not be verified. Refresh your booking before opening a pass.');
+        return;
+      }
+      showToast.success('Reservation confirmed · pay at venue','The verified reservation is active. No online funds were captured.');
+      router.push(`/reservations/${encodeURIComponent(resvId)}`);
+    }catch{
+      if(!scopeCurrent())return;
+      if(submitted){
+        setCheckoutUnconfirmed(true);setCheckoutOpen(false);
+        showToast.warning('Reservation not confirmed','Review the current booking before attempting another checkout. No online payment was launched.');
+        void refreshBookingStatus();
+      }else showToast.warning('Checkout unavailable','Could not review the current booking. No checkout was submitted.');
+    }finally{checkoutLock.current=false;if(scopeCurrent())setCheckoutPreparing(false);}
+  };
 
-          const gatewayFlag =
-            payload?.data?.requiresGatewayCheckout ?? payload?.requiresGatewayCheckout;
-          const gatewayRedirect =
-            payload?.data?.checkoutUrl ??
-            payload?.data?.gatewayUrl ??
-            payload?.checkoutUrl ??
-            payload?.gatewayUrl;
-
-          setCheckoutOpen(false);
-
-          if (gatewayFlag && gatewayRedirect && typeof window !== 'undefined') {
-            showToast.info(
-              'Redirecting to Gateway',
-              'Complete online payment in the gateway window.',
-            );
-            window.open(gatewayRedirect, '_blank', 'noopener,noreferrer');
-            void refetch();
-            return;
-          }
-
-          showToast.success('Booking Confirmed', 'Your reservation pass is active.');
-          void refetch();
-          const resvId = payload?.reservation?.id || payload?.data?.reservation?.id;
-          if (resvId) {
-            router.push(`/reservations/${resvId}`);
-          }
-        },
-        onError: (err: unknown) => {
-          showToast.error(
-            'Checkout Failed',
-            err instanceof Error ? err.message : 'Unable to complete booking checkout.',
-          );
-        },
-      },
-    );
+  const openVerifiedVoucher=async()=>{
+    if(!reservationId||checkoutLock.current||!scopeCurrent())return;
+    checkoutLock.current=true;setCheckoutPreparing(true);
+    try{
+      const [owned,ownedStatus]=await refreshBookingStatus();
+      if(!scopeCurrent()||owned.isError||ownedStatus.isError||verifiedHostReservationWithStatus(owned.data,bookingId,scope.userId,ownedStatus.data??null)!==reservationId)throw Error('Reservation not current');
+      const live=await localDiscoverApi.getTravelerReservationDetail(reservationId);
+      if(!scopeCurrent())return;
+      const legacy=ownedStatus.data?.captureStatus==='pay_at_host_reservation'&&ownedStatus.data.bookingStatus==='accepted';
+      if(!verifiesOwnedHostReservation(live?.data,owned.data,bookingId,scope.userId,legacy))throw Error('Reservation not current');
+      router.push(`/reservations/${encodeURIComponent(reservationId)}`);
+    }catch{if(scopeCurrent())showToast.warning('Reservation pass unavailable','Refresh the current owned booking before opening the pass.');}
+    finally{checkoutLock.current=false;if(scopeCurrent())setCheckoutPreparing(false);}
   };
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
+      {cancelUncertain ? <Card variant="outlined" padding="md"><p role="status">Cancellation needs review. Refresh the current booking before any further action; no refund is confirmed.</p><Button variant="outline" size="sm" onClick={()=>void refreshBookingStatus()}>Refresh booking</Button></Card> : null}
+      {status==='CANCELLED'||status==='CANCELED'?<Card variant="outlined" padding="md"><p role="status">{cancellationMessage(refundEvidence??'unknown')}</p></Card>:null}
       {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button
@@ -208,7 +271,7 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
             <Button
               variant="danger"
               size="sm"
-              isLoading={cancelMutation.isPending}
+              isLoading={cancelWorking||cancelMutation.isPending}
               onClick={handleCancel}
             >
               Cancel Request
@@ -218,7 +281,8 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
             <Button
               variant="primary"
               size="sm"
-              onClick={() => setCheckoutOpen(true)}
+              isLoading={checkoutPreparing||checkoutMutation.isPending}
+              onClick={() => {if(currentReview){setCheckoutReview(currentReview);setCheckoutOpen(true);}}}
               leftIcon={<AppIcon name="credit-card" size={14} />}
             >
               Complete Checkout
@@ -228,7 +292,8 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
             <Button
               variant="primary"
               size="sm"
-              onClick={() => router.push(`/reservations/${reservationId}`)}
+              isLoading={checkoutPreparing}
+              onClick={()=>void openVerifiedVoucher()}
               rightIcon={<AppIcon name="arrow-right" size={14} />}
             >
               Open Voucher Pass
@@ -236,6 +301,43 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
           ) : null}
         </div>
       </div>
+
+      <Card variant="outlined" padding="md" className="space-y-2" aria-label="Current payment status">
+        {checkingStatus ? (
+          <Typography variant="bodySm" color="textSecondary">Checking current payment status…</Typography>
+        ) : reservationId ? (
+          <>
+            <Typography variant="bodySm" weight="semibold">Verified reservation · Pay at venue</Typography>
+            <Typography variant="caption" color="textSecondary">No online funds captured by Wakeru.</Typography>
+          </>
+        ) : currentStatus&&['pay_at_host_confirmed','pay_at_host_reservation'].includes(currentStatus.captureStatus)&&currentStatus.fundsCaptured===false ? (
+          <>
+            <Typography variant="bodySm" weight="semibold">Pay-at-venue record</Typography>
+            <Typography variant="caption" color="textSecondary">No online funds captured by Wakeru. The current reservation is not verified as an active pass; no new checkout.</Typography>
+          </>
+        ) : needsCheckoutReview ? (
+          <>
+            <Typography variant="bodySm" weight="semibold">Checkout status needs review</Typography>
+            <Typography variant="caption" color="textSecondary">An existing payment or reservation cannot be verified as a new checkout. Do not start a replacement checkout or pay again. Online capture is not verified.</Typography>
+          </>
+        ) : !currentStatus ? (
+          <>
+            <Typography variant="bodySm" weight="semibold">Payment status unavailable</Typography>
+            <Typography variant="caption" color="textSecondary">The current owned payment status or quote could not be verified. Checkout is disabled.</Typography>
+          </>
+        ) : currentStatus.captureStatus==='not_started' ? (
+          <>
+            <Typography variant="bodySm" weight="semibold">No local payment recorded</Typography>
+            <Typography variant="caption" color="textSecondary">This does not prove there is no external pending payment intent. Online payment is unavailable. Only explicitly reviewed pay-at-venue checkout may continue if eligible.</Typography>
+          </>
+        ) : (
+          <>
+            <Typography variant="bodySm" weight="semibold">Payment record requires review</Typography>
+            <Typography variant="caption" color="textSecondary">No online capture or new checkout is verified here.</Typography>
+          </>
+        )}
+        <Button size="sm" variant="outline" disabled={checkingStatus||checkoutPreparing} onClick={()=>void refreshBookingStatus()}>Refresh booking status</Button>
+      </Card>
 
       {/* Primary Booking Summary Card */}
       <Card
@@ -293,7 +395,7 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
             </div>
           </div>
 
-          {amountMajor > 0 ? (
+          {(
             <div
               className="shrink-0 border px-4 py-2.5 text-right tabular-nums"
               style={{
@@ -307,10 +409,10 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
                 QUOTED TOTAL
               </Typography>
               <Typography variant="h2" weight="bold" color="textPrimary">
-                {formatCurrency(amountMajor, currency)}
+                {quoteDisplay||'Amount unavailable'}
               </Typography>
             </div>
-          ) : null}
+          )}
         </div>
       </Card>
 
@@ -447,53 +549,21 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
         isOpen={checkoutOpen}
         onClose={() => setCheckoutOpen(false)}
         title="Confirm Reservation Checkout"
-        description="Choose how you would like to settle this accepted booking."
+        description="Reserve without online payment only after reviewing the current booking and quoted total."
         size="md"
       >
         <div className="space-y-2.5">
-          <button
-            type="button"
-            disabled={checkoutMutation.isPending}
-            onClick={() => handleCheckout('ONLINE_ESCROW')}
-            className="flex w-full cursor-pointer items-center justify-between gap-3 border p-3.5 text-left transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-60"
-            style={{
-              borderRadius: 'var(--token-semantic-radii-control)',
-              borderColor: 'var(--token-semantic-colors-interaction-primary-default)',
-              backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)',
-            }}
-          >
-            <div className="flex min-w-0 items-start gap-3">
-              <span
-                className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center"
-                style={{
-                  borderRadius: 'var(--token-semantic-radii-control)',
-                  backgroundColor: 'var(--token-semantic-colors-interaction-primary-default)',
-                  color: 'var(--token-semantic-colors-interaction-on-primary)',
-                }}
-              >
-                <AppIcon name="shield-check" size={16} />
-              </span>
-              <div className="min-w-0">
-                <Typography variant="bodySm" weight="bold" color="textPrimary">
-                  Pay Online (Protected Escrow)
-                </Typography>
-                <Typography variant="caption" color="textSecondary" className="block">
-                  Instant voucher confirmation with protected payment holding.
-                </Typography>
-              </div>
-            </div>
-            <AppIcon
-              name="arrow-right"
-              size={16}
-              className="shrink-0"
-              color="var(--token-semantic-colors-interaction-primary-default)"
-            />
-          </button>
+          <div className="rounded-xl border p-3 text-sm" role="status">
+            <strong>Online payment unavailable</strong>
+            <p>Wakeru cannot verify online capture or provider readiness here. Do not start another payment attempt.</p>
+          </div>
+          <Typography variant="bodySm" weight="semibold">Quoted total: {checkoutReview?formatBookingQuote({priceSnapshotMinor:checkoutReview.amountMinor,currency:checkoutReview.currency}):'Unavailable'}</Typography>
+          {checkoutReview&&!isFetching&&!sameHostCheckout(checkoutReview,currentReview)?<p role="alert" className="text-sm">The current booking changed. Close and review the latest quote before continuing.</p>:null}
 
           <button
             type="button"
-            disabled={checkoutMutation.isPending}
-            onClick={() => handleCheckout('PAY_AT_HOST')}
+            disabled={checkoutMutation.isPending||checkoutPreparing||checkoutUnconfirmed||!checkoutReview||!currentReview||!sameHostCheckout(checkoutReview,currentReview)}
+            onClick={()=>void handleCheckout()}
             className="flex w-full cursor-pointer items-center justify-between gap-3 border p-3.5 text-left transition-colors hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-60"
             style={{
               borderRadius: 'var(--token-semantic-radii-control)',
@@ -518,7 +588,7 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
                   Reserve Now · Pay at Venue
                 </Typography>
                 <Typography variant="caption" color="textSecondary" className="block">
-                  Lock in your reservation and pay directly at check-in or arrival.
+                  Confirm your reviewed reservation and pay directly at the venue. No online payment is taken.
                 </Typography>
               </div>
             </div>
@@ -539,7 +609,7 @@ export function BookingDetailClient({ bookingId }: { bookingId: string }) {
 
 // 'use client';
 
-// import React, { useState } from 'react';
+// import React, { useEffect, useRef, useState } from 'react';
 // import { useRouter } from 'next/navigation';
 // import {
 //   useBusinessDetail,
