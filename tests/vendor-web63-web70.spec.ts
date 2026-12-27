@@ -770,3 +770,78 @@ test('vendor directory separates verified empty and unavailable, and retries the
   await page.goto('/vendor/businesses');
   await expect(page.getByText('No Listings Yet',{exact:true})).toBeVisible();
 });
+
+test('availability verifies current scope before writes and rejects invalid slot drafts on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let scheduleBroken = true;
+  let slotsBroken = true;
+  const writes: unknown[] = [];
+  const slots: Record<string, unknown>[] = [];
+  const services = [
+    { id: 'svc1', businessId: 'biz_qa', name: 'Guided walk', currency: 'INR' },
+    { id: 'svc2', businessId: 'biz_qa', name: 'Dinner', currency: 'INR' },
+  ];
+  await page.route('**/api/v1/vendor/businesses/biz_qa/services', route => ok(route, services));
+  await page.route('**/api/v1/vendor/businesses/biz_qa/availability-overrides', route => {
+    if (route.request().method() !== 'GET') {
+      writes.push(route.request().postDataJSON());
+      return ok(route, null);
+    }
+    return scheduleBroken
+      ? route.fulfill({ json: { success: false, data: [] } })
+      : ok(route, [{ id: 'rate1', businessId: 'biz_qa', serviceId: 'svc2', startDate: '2027-01-20', endDate: '2027-01-21', isBlocked: true }]);
+  });
+  await page.route('**/api/v1/vendor/services/svc1/time-slots**', route => {
+    if (route.request().method() === 'POST') {
+      const payload = route.request().postDataJSON();
+      writes.push(payload);
+      slots.push({ ...payload.slots[0], id: 'slot1', serviceId: 'svc1', availableSeats: payload.slots[0].totalSeats, heldSeats: 0, bookedSeats: 0 });
+      return ok(route, slots);
+    }
+    return slotsBroken ? route.fulfill({ json: { success: false, data: [] } }) : ok(route, slots);
+  });
+  await page.goto(base + '/availability');
+  await expect(page.getByText(/Availability schedule unavailable/)).toBeVisible();
+  await expect(page.getByText('No availability rules saved.')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save Availability Rule' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Publish Time Slot' })).toBeDisabled();
+  expect(writes).toEqual([]);
+  scheduleBroken = false;
+  await page.getByRole('button', { name: 'Retry availability' }).click();
+  await expect(page.getByRole('row', { name: /Dinner.*Blocked/ })).toBeVisible();
+  await expect(page.getByText('Selected service: Guided walk')).toBeVisible();
+  await expect(page.getByText('No time slots scheduled.')).toHaveCount(0);
+  const retry = page.getByRole('button', { name: 'Retry time slots' });
+  await expect(retry).toBeVisible();
+  slotsBroken = false;
+  await retry.click();
+  await expect(page.getByText('No time slots scheduled.')).toBeVisible();
+  const publish = page.getByRole('button', { name: 'Publish Time Slot' });
+  await page.getByLabel(/Slot Date/).fill('2027-01-20');
+  await page.getByLabel('End Time', { exact: true }).fill('08:00');
+  await publish.click();
+  await expect(page.getByText('End time must be later than start time on the same date.')).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await page.getByLabel('End Time', { exact: true }).fill('11:00');
+  await page.getByLabel(/Total Seats/).fill('1001');
+  await publish.click();
+  await expect(page.getByText('Total seats must be a whole number from 1 to 1000.')).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await page.getByLabel(/Total Seats/).fill('8');
+  await publish.click();
+  await expect(page.getByText('8 / 8 open')).toBeVisible();
+  expect(writes).toEqual([{ slots: [{ slotDate: '2027-01-20', startTime: '09:00', endTime: '11:00', totalSeats: 8, isBlocked: false }] }]);
+  await page.getByLabel(/Block Dates/).uncheck();
+  await page.locator('#ov-start').fill('2027-01-21');
+  await page.locator('#ov-price').fill('125');
+  scheduleBroken = true;
+  await page.getByRole('button', { name: 'Save Availability Rule' }).click();
+  await expect(page.getByText(/Availability schedule unavailable/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save Availability Rule' })).toBeDisabled();
+  expect(writes).toHaveLength(1);
+  scheduleBroken = false;
+  await page.getByRole('button', { name: 'Retry availability' }).click();
+  await page.locator('#ov-svc').selectOption('');
+  await expect(publish).toBeDisabled();
+  await expect(page.getByText('Select a specific service above to manage time slots.')).toBeVisible();
+});

@@ -1,8 +1,12 @@
 'use client';
 
-import React, { use, useCallback, useEffect, useState } from 'react';
+import React, { use, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
+import { useAuth } from '@/features/auth/AuthContext';
+import { useRegionStore } from '@/stores/region.store';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { sameClaimScope } from '@/lib/settlementClaimNotifications';
 import { vendorApi } from '@/api/vendor';
 import type {
   BusinessService,
@@ -17,6 +21,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
 import { parseServicePrice, serviceCurrencyCode, servicePriceError } from '@/features/vendor/servicePrice';
 import { formatMinorCurrency } from '@/lib/formatters';
+import { dateOnly, isScopedOverride, isScopedService, isScopedSlot, validateSlotDraft, verifiedRows } from '@/features/vendor/vendorAvailabilityRead';
 
 function lastIncludedDate(exclusiveEnd: string): string {
   const end = new Date(`${exclusiveEnd.slice(0, 10)}T00:00:00.000Z`);
@@ -29,11 +34,23 @@ export default function BusinessAvailabilityPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const router = useRouter();
   const { id } = use(params);
-  const [services, setServices] = useState<BusinessService[]>([]);
-  const [overrides, setOverrides] = useState<ServiceAvailabilityOverride[]>([]);
-  const [selectedServiceId, setSelectedServiceId] = useState<string>('');
+  const { user, isAuthenticated } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  if (!isAuthenticated || user?._id !== scope.userId || region !== scope.region) {
+    return <Card className="p-8 text-sm" role="status">Checking vendor account and region…</Card>;
+  }
+  return <AvailabilityWorkspace key={JSON.stringify([id, scope.userId, scope.region])} id={id} scope={scope} />;
+}
+
+function AvailabilityWorkspace({ id, scope }: { id: string; scope: QueryScope }) {
+  const router = useRouter();
+  const assertScope = () => {
+    if (!sameClaimScope(scope, getActiveQueryScope())) throw new Error('The vendor account or region changed. Reopen availability.');
+  };
+  // null picks the first confirmed service; '' explicitly means all services.
+  const [selectedScope, setSelectedScope] = useState<string | null>(null);
 
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -48,64 +65,53 @@ export default function BusinessAvailabilityPage({
   const [endTime, setEndTime] = useState('11:00');
   const [totalSeats, setTotalSeats] = useState('8');
 
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const refreshSchedule = useCallback(async (preferredServiceId?: string) => {
-    try {
-      const [svcRes, ovRes] = await Promise.all([
+  const scheduleQuery = useQuery({
+    queryKey: ['vendor', id, 'availability-schedule', scope],
+    retry: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
+    queryFn: async () => {
+      assertScope();
+      const [serviceResponse, overrideResponse] = await Promise.all([
         vendorApi.getServices(id),
         vendorApi.getAvailabilityOverrides(id),
       ]);
-      const svcList = svcRes.data || [];
-      setServices(svcList);
-      setOverrides(ovRes.data || []);
-
-      const targetSvcId = preferredServiceId ?? svcList[0]?.id ?? '';
-      setSelectedServiceId(targetSvcId);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to load availability.');
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      vendorApi.getServices(id),
-      vendorApi.getAvailabilityOverrides(id),
-    ])
-      .then(([svcRes, ovRes]) => {
-        if (!active) return;
-        const svcList = svcRes.data || [];
-        setServices(svcList);
-        setOverrides(ovRes.data || []);
-
-        const targetSvcId = svcList[0]?.id || '';
-        setSelectedServiceId(targetSvcId);
-      })
-      .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : 'Failed to load availability.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [id]);
+      assertScope();
+      return {
+        services: verifiedRows<BusinessService>(serviceResponse, row => isScopedService(row, id)),
+        overrides: verifiedRows<ServiceAvailabilityOverride>(overrideResponse, row => isScopedOverride(row, id)),
+      };
+    },
+  });
+  const services = scheduleQuery.data?.services ?? [];
+  const overrides = scheduleQuery.data?.overrides ?? [];
+  const selectedServiceId = selectedScope ?? services[0]?.id ?? '';
+  const selectedService = services.find(service => service.id === selectedServiceId);
+  const validScope = selectedServiceId === '' || Boolean(selectedService);
+  const scheduleConfirmed = scheduleQuery.isSuccess && !scheduleQuery.isFetching;
+  const canEditSchedule = scheduleConfirmed && validScope && !submitting;
+  const pinDraftScope = () => { if (selectedScope === null) setSelectedScope(selectedServiceId); };
+  const serviceName = (serviceId?: string | null) => {
+    if (!serviceId) return 'All services';
+    const service = services.find(item => item.id === serviceId);
+    return service?.serviceName || service?.name || 'Service unavailable';
+  };
 
   const slotQuery = useQuery({
-    queryKey: ['vendor', id, 'time-slots', selectedServiceId],
-    enabled: Boolean(selectedServiceId),
+    queryKey: ['vendor', id, 'time-slots', selectedServiceId, scope],
+    enabled: Boolean(selectedService),
     retry: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
     queryFn: async (): Promise<ServiceTimeSlot[]> => {
+      assertScope();
       const result = await vendorApi.getTimeSlots(selectedServiceId);
-      if (!Array.isArray(result.data)) throw new Error('Invalid time-slot response');
-      return result.data;
+      assertScope();
+      return verifiedRows<ServiceTimeSlot>(result, row => isScopedSlot(row, selectedServiceId));
     },
   });
   const slots = slotQuery.data ?? [];
@@ -116,14 +122,20 @@ export default function BusinessAvailabilityPage({
     const code=serviceId ? serviceCurrencyCode(services.find(service=>service.id===serviceId)?.currency) : null;
     return code ? formatMinorCurrency(minor,code) : minor.toLocaleString() + ' minor units (currency unavailable)';
   };
-  const canPublish = Boolean(selectedServiceId) && slotQuery.isSuccess && !slotQuery.isFetching && !submitting;
+  const canPublish = canEditSchedule && Boolean(selectedService) && slotQuery.isSuccess && !slotQuery.isFetching;
 
   const handleSaveOverride = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canEditSchedule) return;
+    pinDraftScope();
     const lastDate = endDate || startDate;
     const hasPrice = !isBlocked && Boolean(priceOverrideMajor.trim());
     const priceMinor = hasPrice && sellingCurrency ? parseServicePrice(priceOverrideMajor, sellingCurrency) : null;
     setFeedback(null);
+    if (!dateOnly(startDate) || !dateOnly(lastDate) || startDate.length !== 10 || lastDate.length !== 10) {
+      setError('Choose valid dates for the availability rule.');
+      return;
+    }
     if (lastDate < startDate) {
       setError('End date must be on or after start date.');
       return;
@@ -149,9 +161,11 @@ export default function BusinessAvailabilityPage({
     setError(null);
     setFeedback(null);
     try {
+      assertScope();
       if (priceMinor !== null) {
         const current = await vendorApi.getAvailabilityOverrides(id);
-        const conflict = (current.data || []).find(rule => {
+        assertScope();
+        const conflict = verifiedRows<ServiceAvailabilityOverride>(current, row => isScopedOverride(row, id)).find(rule => {
           if (rule.priceOverrideMinor == null) return false;
           const sameScope = (rule.serviceId || '') === selectedServiceId;
           if (!sameScope && rule.serviceId && selectedServiceId) return false;
@@ -166,7 +180,8 @@ export default function BusinessAvailabilityPage({
           return;
         }
       }
-      await vendorApi.upsertAvailabilityOverride(id, {
+      assertScope();
+      const result = await vendorApi.upsertAvailabilityOverride(id, {
         serviceId: selectedServiceId || null,
         startDate,
         endDate: lastDate,
@@ -177,45 +192,58 @@ export default function BusinessAvailabilityPage({
           !isBlocked && unitsOverride ? Number(unitsOverride) : null,
         note: note.trim() || null,
       });
+      if (result.success !== true) throw new Error('Availability save could not be confirmed. Retry the schedule read before saving again.');
       setFeedback('Availability rule saved.');
       setNote('');
-      await refreshSchedule(selectedServiceId);
+      await scheduleQuery.refetch();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to save override.');
+      await scheduleQuery.refetch();
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleDeleteOverride = async (overrideId: string) => {
+    if (!canEditSchedule) return;
+    setSubmitting(true);
+    setError(null);
+    setFeedback(null);
     try {
-      await vendorApi.deleteAvailabilityOverride(overrideId);
-      setOverrides(prev => prev.filter(o => o.id !== overrideId));
+      assertScope();
+      const result = await vendorApi.deleteAvailabilityOverride(overrideId);
+      if (result.success !== true) throw new Error('Rule removal could not be confirmed.');
+      setFeedback('Availability rule removed.');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not remove override.');
+    } finally {
+      await scheduleQuery.refetch();
+      setSubmitting(false);
     }
   };
 
   const handleAddTimeSlot = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canPublish) return;
+    pinDraftScope();
+    const draft = validateSlotDraft(slotDate, startTime, endTime, totalSeats);
+    if (!draft.ok) {
+      setFeedback(null);
+      setError(draft.error);
+      return;
+    }
     setSubmitting(true);
     setError(null);
     setFeedback(null);
     try {
-      await vendorApi.upsertTimeSlots(selectedServiceId, [
-        {
-          slotDate,
-          startTime,
-          endTime: endTime || undefined,
-          totalSeats: Number(totalSeats) || 1,
-          isBlocked: false,
-        },
-      ]);
+      assertScope();
+      const result = await vendorApi.upsertTimeSlots(selectedServiceId, [draft.slot]);
+      if (result.success !== true) throw new Error('Time slot publication could not be confirmed. Retry the schedule read before publishing again.');
       setFeedback('Time slot published.');
       await slotQuery.refetch();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to upsert time slot.');
+      await slotQuery.refetch();
     } finally {
       setSubmitting(false);
     }
@@ -229,7 +257,7 @@ export default function BusinessAvailabilityPage({
         pattern
         eyebrow="Schedule & Inventory"
         title="Availability & Time Slots"
-        subtitle="Configure bulk date-range blocks, rate overrides, and recurring scheduled slots."
+        subtitle="Configure bulk date-range blocks, rate overrides, and individual scheduled slots."
         backLabel="Businesses"
         onBack={() => router.push('/vendor')}
       />
@@ -237,13 +265,25 @@ export default function BusinessAvailabilityPage({
       <BusinessNavTabs businessId={id} activeTab="availability" />
 
       {error ? (
-        <p role="status" className="text-xs font-semibold text-error">{error}</p>
+        <p role="alert" className="text-xs font-semibold text-error">{error}</p>
       ) : null}
       {feedback ? (
         <p role="status" className="text-xs font-semibold text-success">{feedback}</p>
       ) : null}
 
-      {loading ? (
+      {scheduleQuery.isError ? (
+        <Card className="p-4 space-y-2">
+          <p role="alert" className="text-sm font-semibold text-error">
+            Availability schedule unavailable.{scheduleQuery.data ? ' Saved results may be outdated. Changes are disabled.' : ' No schedule has been verified.'}
+          </p>
+          <Button type="button" variant="outline" size="sm" disabled={scheduleQuery.isFetching} onClick={() => void scheduleQuery.refetch()}>
+            Retry availability
+          </Button>
+        </Card>
+      ) : null}
+      {scheduleQuery.isFetching ? <p role="status" className="text-sm text-secondary">Checking availability…</p> : null}
+
+      {scheduleQuery.isPending ? (
         <Card className="p-8 text-sm">Loading schedules...</Card>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -252,7 +292,7 @@ export default function BusinessAvailabilityPage({
               <CardTitle>Date-Range Block &amp; Rate Override</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <form onSubmit={handleSaveOverride} className="space-y-3">
+              <form onSubmit={handleSaveOverride} onChangeCapture={pinDraftScope} className="space-y-3">
                 <div className="flex flex-col gap-1">
                   <label htmlFor="ov-svc" className="text-xs font-semibold">
                     Service (optional — blank applies to whole business)
@@ -261,10 +301,11 @@ export default function BusinessAvailabilityPage({
                     id="ov-svc"
                     value={selectedServiceId}
                     disabled={submitting}
-                    onChange={e => setSelectedServiceId(e.target.value)}
+                    onChange={e => { setSelectedScope(e.target.value); setError(null); setFeedback(null); }}
                     className={fieldCls}
                   >
                     <option value="">All Services</option>
+                    {!validScope ? <option value={selectedServiceId} disabled>Previous service unavailable</option> : null}
                     {services.map(s => (
                       <option key={s.id} value={s.id}>
                         {s.serviceName || s.name}
@@ -273,7 +314,8 @@ export default function BusinessAvailabilityPage({
                   </select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <p className="text-xs text-secondary">Rules include both the first and last date. Time slots below use the same selected service.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="flex flex-col gap-1">
                     <label htmlFor="ov-start" className="text-xs font-semibold">Start Date *</label>
                     <input
@@ -307,7 +349,7 @@ export default function BusinessAvailabilityPage({
                 </label>
 
                 {!isBlocked ? (
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="flex flex-col gap-1">
                       <label htmlFor="ov-price" className="text-xs font-semibold">{sellingCurrency ? 'Override Rate ('+sellingCurrency+')' : 'Override Rate (select a service)'}</label>
                       <input
@@ -329,6 +371,9 @@ export default function BusinessAvailabilityPage({
                       <input
                         id="ov-units"
                         type="number"
+                        min={0}
+                        max={1000}
+                        step={1}
                         value={unitsOverride}
                         onChange={e => setUnitsOverride(e.target.value)}
                         className={fieldCls}
@@ -337,7 +382,9 @@ export default function BusinessAvailabilityPage({
                   </div>
                 ) : null}
 
+                <label htmlFor="ov-note" className="block text-xs font-semibold">Internal note (optional)</label>
                 <input
+                  id="ov-note"
                   type="text"
                   placeholder="Optional internal note"
                   value={note}
@@ -345,7 +392,7 @@ export default function BusinessAvailabilityPage({
                   className={`w-full ${fieldCls}`}
                 />
 
-                <Button type="submit" variant="primary" isLoading={submitting}>
+                <Button type="submit" variant="primary" disabled={!canEditSchedule} isLoading={submitting}>
                   Save Availability Rule
                 </Button>
               </form>
@@ -354,16 +401,21 @@ export default function BusinessAvailabilityPage({
                 <TableHeader>
                   <TableRow>
                     <TableHead>Dates</TableHead>
+                    <TableHead>Applies to</TableHead>
                     <TableHead>Rule</TableHead>
                     <TableHead className="text-right">Action</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
+                  {scheduleConfirmed && overrides.length === 0 ? (
+                    <TableRow><TableCell colSpan={4} className="text-xs text-secondary">No availability rules saved.</TableCell></TableRow>
+                  ) : null}
                   {overrides.map(ov => (
                     <TableRow key={ov.id}>
                       <TableCell className="text-xs">
                         {ov.startDate.slice(0, 10)} → {lastIncludedDate(ov.endDate)}
                       </TableCell>
+                      <TableCell className="text-xs">{serviceName(ov.serviceId)}</TableCell>
                       <TableCell className="text-xs">
                         {ov.isBlocked ? (
                           <Badge variant="danger">Blocked</Badge>
@@ -379,7 +431,7 @@ export default function BusinessAvailabilityPage({
                         )}
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button size="sm" variant="ghost" onClick={() => handleDeleteOverride(ov.id)}>
+                        <Button size="sm" variant="ghost" disabled={!canEditSchedule} aria-label={`Remove rule for ${serviceName(ov.serviceId)} starting ${ov.startDate.slice(0, 10)}`} onClick={() => void handleDeleteOverride(ov.id)}>
                           Remove
                         </Button>
                       </TableCell>
@@ -395,8 +447,11 @@ export default function BusinessAvailabilityPage({
               <CardTitle>Scheduled Time Slots (Guides / Dining / Activities)</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <form onSubmit={handleAddTimeSlot} className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
+              <p className="text-xs text-secondary">
+                {selectedService ? `Selected service: ${serviceName(selectedServiceId)}` : 'Select a specific service above to manage time slots.'}
+              </p>
+              <form onSubmit={handleAddTimeSlot} onChangeCapture={pinDraftScope} noValidate className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="flex flex-col gap-1">
                     <label htmlFor="slot-date" className="text-xs font-semibold">Slot Date *</label>
                     <input
@@ -414,6 +469,8 @@ export default function BusinessAvailabilityPage({
                       id="slot-seats"
                       type="number"
                       min={1}
+                      max={1000}
+                      step={1}
                       required
                       value={totalSeats}
                       onChange={e => setTotalSeats(e.target.value)}
@@ -422,12 +479,12 @@ export default function BusinessAvailabilityPage({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="flex flex-col gap-1">
                     <label htmlFor="slot-start" className="text-xs font-semibold">Start Time *</label>
                     <input
                       id="slot-start"
-                      type="text"
+                      type="time"
                       required
                       value={startTime}
                       onChange={e => setStartTime(e.target.value)}
@@ -439,7 +496,7 @@ export default function BusinessAvailabilityPage({
                     <label htmlFor="slot-end" className="text-xs font-semibold">End Time</label>
                     <input
                       id="slot-end"
-                      type="text"
+                      type="time"
                       value={endTime}
                       onChange={e => setEndTime(e.target.value)}
                       placeholder="11:00"
@@ -453,7 +510,7 @@ export default function BusinessAvailabilityPage({
                 </Button>
               </form>
 
-              {selectedServiceId && (
+              {selectedService && (
                 <div role="status" className="text-sm text-secondary">
                   {slotQuery.isError ? (
                     <>
@@ -462,7 +519,7 @@ export default function BusinessAvailabilityPage({
                         Retry time slots
                       </Button>
                     </>
-                  ) : slotQuery.isFetching ? 'Loading time slots…' : slots.length === 0 ? 'No time slots scheduled.' : null}
+                  ) : slotQuery.isFetching ? 'Loading time slots…' : slotQuery.isSuccess && slots.length === 0 ? 'No time slots scheduled.' : null}
                 </div>
               )}
               <Table>
@@ -483,7 +540,7 @@ export default function BusinessAvailabilityPage({
                         {sl.availableSeats} / {sl.totalSeats} open
                       </TableCell>
                       <TableCell className="text-xs">
-                        {sl.heldSeats} held · {sl.bookedSeats} booked
+                        {sl.heldSeats ?? '—'} held · {sl.bookedSeats ?? '—'} booked
                       </TableCell>
                     </TableRow>
                   ))}
