@@ -195,7 +195,7 @@ export default function ServicesPage() {
   const [editFieldErrors, setEditFieldErrors] = useState<Record<string, string>>({});
   const [editSchemaErrors, setEditSchemaErrors] = useState<Record<string, string>>({});
 
-  const { data: business } = useVendorBusinessDetail(id);
+  const { data: business, isLoading: businessLoading, refetch: refetchBusiness } = useVendorBusinessDetail(id);
   const businessCategory = business?.category;
   const regionCode = (business?.regionCode || storeRegion || 'IN').toUpperCase();
 
@@ -713,6 +713,13 @@ export default function ServicesPage() {
     ? ['published', 'paused'].includes(String(selectedService.status || '').toLowerCase())
     : false;
 
+  if(businessLoading)return <div role="status" className="p-4 text-secondary">Verifying listing…</div>;
+  if(!business)return <div role="alert" className="space-y-3 rounded-lg border border-default p-4">
+    <Typography variant="h3" weight="bold" color="textPrimary">Listing unavailable</Typography>
+    <p className="text-sm text-secondary">Verify the listing before viewing or changing its services.</p>
+    <Button size="sm" variant="outline" onClick={()=>void refetchBusiness()}>Retry listing</Button>
+    <Button size="sm" variant="ghost" onClick={()=>router.push('/vendor/businesses')}>My Listings</Button>
+  </div>;
   return (
     <div className="mx-auto max-w-7xl space-y-4">
       <PageHeader

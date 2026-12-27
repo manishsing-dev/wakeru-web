@@ -24,6 +24,7 @@ import {
   useStartTravelerConversation,
 } from '@/hooks/useLocal';
 import { useMyTrips } from '@/hooks/useTrips';
+import { bookingQuoteExponent } from '@/lib/bookingCheckoutReview';
 import { formatCurrency, formatDate } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 import type { BusinessService, InventoryHold } from '@/types/local.types';
@@ -61,6 +62,15 @@ const NUMERIC_STYLE: React.CSSProperties = {
   fontVariantNumeric: 'var(--token-semantic-typography-currency-variant)',
 };
 
+function verifiedServiceRate(service:BusinessService,businessId:string) {
+  if(service.businessId!==businessId||!service.id||service.status!=='published'||service.isAvailable!==true)return null;
+  const minor=service.basePriceMinor??service.priceMinor;
+  if(typeof minor!=='number'||!Number.isSafeInteger(minor)||minor<0)return null;
+  if(minor===0)return {quote:true as const};
+  const exponent=bookingQuoteExponent(service.currency);
+  if(exponent===null||typeof service.currency!=='string')return null;
+  return {quote:false as const,amountMajor:minor/(10**exponent),currency:service.currency};
+}
 function formatEnumLabel(value?: unknown): string {
   const raw = String(value || '').trim();
   if (!raw) return '';
@@ -185,7 +195,6 @@ export default function BusinessDetailClientPage() {
   const [pickupLocation, setPickupLocation] = useState('');
   const [dropoffLocation, setDropoffLocation] = useState('');
   const [bookingNotes, setBookingNotes] = useState('');
-  const [priceDetailsOpen, setPriceDetailsOpen] = useState(false);
   const [activeHold, setActiveHold] = useState<InventoryHold | null>(null);
   const [holdSecondsLeft, setHoldSecondsLeft] = useState<number>(0);
 
@@ -236,16 +245,12 @@ export default function BusinessDetailClientPage() {
     return () => window.clearInterval(id);
   }, [activeHold]);
 
-  const startingPrice = useMemo(() => {
-    const base = catalogServices.length > 0 ? catalogServices : services;
-    const prices = base
-      .map((s) => s.basePriceMinor ?? s.priceMinor ?? 0)
-      .filter((p) => p > 0);
-    if (prices.length === 0) return null;
-    const minMinor = Math.min(...prices);
-    const cur = base[0]?.currency || business?.currency || 'INR';
-    return { amountMajor: minMinor / 100, currency: cur };
-  }, [catalogServices, services, business?.currency]);
+  const startingPrice = useMemo(()=>{
+    const base=catalogServices.length>0?catalogServices:services;
+    const prices=base.map(s=>verifiedServiceRate(s,businessId)).filter((r):r is {quote:false;amountMajor:number;currency:string}=>r!==null&&!r.quote);
+    if(!prices.length||new Set(prices.map(p=>p.currency)).size!==1)return null;
+    return prices.reduce((best,p)=>p.amountMajor<best.amountMajor?p:best);
+  },[catalogServices,services,businessId]);
 
   const hasCached = Boolean(business);
 
@@ -299,19 +304,9 @@ export default function BusinessDetailClientPage() {
   );
 
   const schedulingMode = serviceBlueprint?.schedulingMode || 'DATE_RANGE';
-  const unitPriceMinor =
-    selectedService?.basePriceMinor ?? selectedService?.priceMinor ?? 0;
-  const serviceCurrency =
-    selectedService?.currency || business.currency || 'INR';
-  const durationDays = (() => {
-    if (!checkIn || !checkOut) return 1;
-    const diffMs = new Date(checkOut).getTime() - new Date(checkIn).getTime();
-    return Math.max(1, Math.round(diffMs / 86_400_000));
-  })();
-  const subtotalMajor = (unitPriceMinor / 100) * durationDays;
-  const estimatedTaxMajor = Math.round(subtotalMajor * 0.12 * 100) / 100;
-  const estimatedTotalMajor = subtotalMajor + estimatedTaxMajor;
-
+  const latestSelectedService=selectedService?resolvedServices.find(s=>s.id===selectedService.id):undefined;
+  const selectedRate=latestSelectedService?verifiedServiceRate(latestSelectedService,business.id):null;
+  const directRate=selectedRate&&!selectedRate.quote?selectedRate:null;
   const photoUrls = (() => {
     const urls: string[] = [];
     if (business.coverImageUrl) urls.push(business.coverImageUrl);
@@ -334,14 +329,18 @@ export default function BusinessDetailClientPage() {
       );
       return;
     }
-    setSelectedService(service);
+    if(!service){showToast.warning('Choose a service','Select one of the listed service packages before requesting a booking.');return;}
+    const exact=resolvedServices.find(s=>s.id===service.id);
+    const rate=exact?verifiedServiceRate(exact,business.id):null;
+    if(!exact||!rate||rate.quote){showToast.warning('Service request unavailable','Contact the host for a confirmed price or quote.');return;}
+    setSelectedService(exact);
     setSelectedSlotId('');
     setActiveHold(null);
     setBookingModalOpen(true);
   };
 
   const handleLockHold = () => {
-    if (!selectedService?.id) return;
+    if (!selectedService?.id||!directRate||!checkIn||!serviceBlueprint?.schedulingMode||createHold.isPending) return;
     createHold.mutate(
       {
         serviceId: selectedService.id,
@@ -358,10 +357,9 @@ export default function BusinessDetailClientPage() {
       {
         onSuccess: (res) => {
           const hold = (res as { data?: InventoryHold } | undefined)?.data;
-          if (hold?.id) {
-            setActiveHold(hold);
-            showToast.success('Inventory Reserved', 'Price & capacity locked for 10 minutes.');
-          }
+          if(hold?.id&&hold.businessId===business.id&&hold.serviceId===selectedService.id&&hold.status==='ACTIVE'&&Date.parse(hold.expiresAt)>Date.now()){
+            setActiveHold(hold);showToast.success('Temporary inventory hold recorded','Final price and reservation confirmation are subject to server validation.');
+          }else showToast.warning('Hold not confirmed','Check the availability before trying again.');
         },
         onError: (err: unknown) => {
           showToast.error(
@@ -385,6 +383,9 @@ export default function BusinessDetailClientPage() {
 
   const handleCreateBooking = (e: React.FormEvent) => {
     e.preventDefault();
+    if(!latestSelectedService||!directRate||!checkIn||createBooking.isPending){showToast.warning('Choose an available service','A confirmed service, price, currency and start date are required.');return;}
+    if(schedulingMode==='TIME_SLOT'&&!selectedSlotId){showToast.warning('Choose a time slot','Select an available window.');return;}
+    if(activeHold&&(activeHold.serviceId!==latestSelectedService.id||activeHold.businessId!==business.id||activeHold.status!=='ACTIVE'||Date.parse(activeHold.expiresAt)<=Date.now())){showToast.warning('Hold expired or changed','Release or refresh your hold before sending the request.');return;}
     if (checkIn && checkOut && checkOut < checkIn) {
       showToast.warning(
         'Invalid Dates',
@@ -403,14 +404,14 @@ export default function BusinessDetailClientPage() {
       {
         businessId: business.id,
         payload: {
-          serviceId: selectedService?.id,
+          serviceId: latestSelectedService.id,
           bookingDate: checkIn,
           checkInDate: checkIn,
           checkOutDate: checkOut || undefined,
           guestCount,
           tripId: selectedTripId || undefined,
           holdId: activeHold?.id,
-          blueprintId: selectedService?.blueprintId || undefined,
+          blueprintId: latestSelectedService.blueprintId || undefined,
           notes: bookingNotes.trim() || undefined,
           ...(Object.keys(customInputs).length > 0 ? { customInputs } : {}),
         },
@@ -422,12 +423,8 @@ export default function BusinessDetailClientPage() {
             (res as { data?: { id?: string; _id?: string } } | undefined)?.data?._id;
           setBookingModalOpen(false);
           setActiveHold(null);
-          showToast.success('Request Sent', 'Your booking request has been submitted.');
-          if (newId) {
-            router.push(`/bookings/${newId}`);
-          } else {
-            router.push('/bookings');
-          }
+          if(newId){showToast.success('Request received','This is a request, not a confirmed reservation.');router.push(`/bookings/${newId}`);}
+          else{showToast.warning('Request not confirmed','Check your bookings before trying again.');router.push('/bookings');}
         },
         onError: (err: unknown) => {
           showToast.error(
@@ -724,10 +721,10 @@ export default function BusinessDetailClientPage() {
 
           {/* Bookable Services / Packages */}
           <Card variant="outlined" padding="md" className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div id="available-service-packages" className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <Typography variant="h3" weight="bold" color="textPrimary">
-                  Bookable Services ({resolvedServices.length})
+                  Available service packages ({resolvedServices.length})
                 </Typography>
                 <Typography variant="caption" color="textSecondary">
                   Direct host pricing with zero OTA markups
@@ -775,26 +772,25 @@ export default function BusinessDetailClientPage() {
                 }}
               >
                 <Typography variant="bodySm" weight="semibold" color="textPrimary">
-                  Custom packages available on request
+                  No bookable service packages are currently listed
                 </Typography>
                 <Typography variant="caption" color="textSecondary">
-                  Send your preferred dates and group size to receive a direct host quote.
+                  Contact the host to ask about available packages or a quote.
                 </Typography>
                 {!isOwnerPreview ? (
                   <Button
                     variant="primary"
                     size="sm"
-                    onClick={() => handleOpenBooking(null)}
+                    onClick={handleMessageVendor}
                   >
-                    Request Custom Booking
+                    Message host
                   </Button>
                 ) : null}
               </div>
             ) : (
               <div className="space-y-2.5">
                 {resolvedServices.map((svc) => {
-                  const priceMajor =
-                    (svc.basePriceMinor ?? svc.priceMinor ?? 0) / 100;
+                  const rate=verifiedServiceRate(svc,business.id);
                   return (
                     <div
                       key={svc.id}
@@ -827,10 +823,10 @@ export default function BusinessDetailClientPage() {
                         style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
                       >
                         <div className="text-left sm:text-right tabular-nums" style={NUMERIC_STYLE}>
-                          {priceMajor > 0 ? (
+                          {rate&&!rate.quote ? (
                             <>
                               <Typography variant="body" weight="bold" color="textPrimary">
-                                {formatCurrency(priceMajor, svc.currency || 'INR')}
+                                {formatCurrency(rate.amountMajor,rate.currency)}
                               </Typography>
                               {svc.priceUnit ? (
                                 <Typography variant="caption" color="textTertiary" className="block">
@@ -840,7 +836,7 @@ export default function BusinessDetailClientPage() {
                             </>
                           ) : (
                             <Typography variant="caption" weight="semibold" color="textSecondary">
-                              Quote on request
+                              {rate?.quote?'Quote on request':'Price unavailable'}
                             </Typography>
                           )}
                         </div>
@@ -849,9 +845,9 @@ export default function BusinessDetailClientPage() {
                           <Button
                             variant="primary"
                             size="sm"
-                            onClick={() => handleOpenBooking(svc)}
+                            onClick={rate&&!rate.quote?()=>handleOpenBooking(svc):handleMessageVendor}
                           >
-                            Book
+                            {rate&&!rate.quote?'Request booking':rate?.quote?'Request quote':'Ask host'}
                           </Button>
                         ) : null}
                       </div>
@@ -987,11 +983,11 @@ export default function BusinessDetailClientPage() {
                 </div>
               ) : (
                 <Typography variant="h3" weight="bold" color="textPrimary">
-                  Custom Quote Available
+                  See service prices or request a quote
                 </Typography>
               )}
               <Typography variant="caption" color="textSecondary">
-                Book directly with {business.businessName} · Zero OTA commissions
+                Request directly with {business.businessName}
               </Typography>
             </div>
 
@@ -1029,10 +1025,10 @@ export default function BusinessDetailClientPage() {
                   variant="primary"
                   size="md"
                   fullWidth
-                  onClick={() => handleOpenBooking(resolvedServices[0] ?? null)}
+                  onClick={()=>document.getElementById('available-service-packages')?.scrollIntoView({block:'start',behavior:'instant'})}
                   leftIcon={<AppIcon name="calendar" size={15} />}
                 >
-                  Request Booking
+                  Choose a service
                 </Button>
               ) : (
                 <Button
@@ -1130,6 +1126,7 @@ export default function BusinessDetailClientPage() {
               variant="primary"
               size="sm"
               isLoading={createBooking.isPending}
+              disabled={!directRate||!checkIn||createHold.isPending}
             >
               Send Booking Request
             </Button>
@@ -1142,13 +1139,15 @@ export default function BusinessDetailClientPage() {
               label="Check-in / Start Date"
               type="date"
               value={checkIn}
-              onChangeText={setCheckIn}
+              disabled={Boolean(activeHold)}
+              onChangeText={(value)=>{setCheckIn(value);setSelectedSlotId('');}}
             />
             <Input
               label="Check-out / End Date"
               type="date"
               min={checkIn || undefined}
               value={checkOut}
+              disabled={Boolean(activeHold)}
               onChangeText={setCheckOut}
             />
           </div>
@@ -1165,6 +1164,7 @@ export default function BusinessDetailClientPage() {
               <select
                 id={slotSelectId}
                 value={selectedSlotId}
+                disabled={Boolean(activeHold)}
                 onChange={(e) => setSelectedSlotId(e.target.value)}
                 className="w-full border px-3 py-2 font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
                 style={TOKEN_SELECT_STYLE}
@@ -1273,6 +1273,7 @@ export default function BusinessDetailClientPage() {
                   size="sm"
                   variant="secondary"
                   isLoading={createHold.isPending}
+                  disabled={!directRate||!serviceBlueprint?.schedulingMode||!checkIn}
                   onClick={handleLockHold}
                 >
                   Lock Slot
@@ -1281,54 +1282,10 @@ export default function BusinessDetailClientPage() {
             </div>
           ) : null}
 
-          {/* Price Details Accordion */}
-          {unitPriceMinor > 0 ? (
-            <div
-              className="space-y-2 border p-3"
-              style={{
-                borderRadius: 'var(--token-semantic-radii-control)',
-                borderColor: 'var(--token-semantic-colors-border-subtle)',
-                backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setPriceDetailsOpen((v) => !v)}
-                className="flex w-full cursor-pointer items-center justify-between text-xs font-bold tabular-nums"
-                style={{
-                  ...NUMERIC_STYLE,
-                  color: 'var(--token-semantic-colors-text-primary)',
-                }}
-              >
-                <span>
-                  Estimated Total: {formatCurrency(estimatedTotalMajor, serviceCurrency)}
-                </span>
-                <span style={{ color: 'var(--token-semantic-colors-text-link)' }}>
-                  {priceDetailsOpen ? 'Hide breakdown' : 'Price details'}
-                </span>
-              </button>
-              {priceDetailsOpen ? (
-                <div
-                  className="space-y-1 border-t pt-2 text-xs tabular-nums"
-                  style={{
-                    ...NUMERIC_STYLE,
-                    borderColor: 'var(--token-semantic-colors-border-subtle)',
-                    color: 'var(--token-semantic-colors-text-secondary)',
-                  }}
-                >
-                  <div className="flex justify-between">
-                    <span>Base ({durationDays} unit(s))</span>
-                    <span>{formatCurrency(subtotalMajor, serviceCurrency)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Estimated Taxes &amp; Fees (12%)</span>
-                    <span>{formatCurrency(estimatedTaxMajor, serviceCurrency)}</span>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
+          {directRate?<div className="rounded-lg border border-default p-3 text-sm">
+            <p className="font-semibold">Listed base rate: {formatCurrency(directRate.amountMajor,directRate.currency)} {formatEnumLabel(latestSelectedService?.priceUnit)}</p>
+            <p className="mt-1 text-xs text-secondary">The total depends on server-confirmed dates, inventory and applicable fees. No payment is collected here.</p>
+          </div>:<p role="alert" className="text-sm text-secondary">Current rate unavailable. Contact the host before requesting a reservation.</p>}
           {trips.length > 0 ? (
             <div className="space-y-1.5">
               <label

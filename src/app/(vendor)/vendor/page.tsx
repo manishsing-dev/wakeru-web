@@ -2,11 +2,9 @@
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/AuthContext';
 import { usePlatformFlags } from '@/hooks/usePlatformFlags';
 import { localVendorApi } from '@/api/vendor';
-import { queryKeys } from '@/hooks/queryKeys';
 import { useDebouncedValue } from '@/hooks/useDebounce';
 import {
   useVendorBookingRequestsPaged,
@@ -65,7 +63,6 @@ export default function VendorDashboardPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const searchFromUrl = searchParams.get('search') ?? '';
-  const queryClient = useQueryClient();
   const { hasVendorAccount: authHasVendor, user, refreshUser } = useAuth();
   const { vendorRegistrationEnabled: globalVendorRegEnabled } = usePlatformFlags();
   const [filter, setFilter] = useState<BizFilter>('ALL');
@@ -160,13 +157,6 @@ export default function VendorDashboardPage() {
   const walletValue=verifiedWallet?.wallet?formatMinorCurrency(verifiedWallet.wallet.minor,verifiedWallet.wallet.currency):'Unavailable';
   const escrowValue=verifiedWallet?.escrow?formatMinorCurrency(verifiedWallet.escrow.minor,verifiedWallet.escrow.currency):'Unavailable';
 
-  const prefetchBusiness = (businessId: string) => {
-    void queryClient.prefetchQuery({
-      queryKey: [...queryKeys.local.vendorBusiness(businessId), 'summary'],
-      queryFn: () => localVendorApi.getBusinessById(businessId, { view: 'summary' }).then((r) => r.data ?? null),
-      staleTime: 30 * 1000,
-    });
-  };
 
   if (sessionLoading || (hasVendor && bizLoading && businesses.length === 0)) {
     return (
@@ -566,8 +556,6 @@ export default function VendorDashboardPage() {
         <Button
           variant="outline"
           size="sm"
-          onMouseEnter={() => prefetchBusiness(business.id)}
-          onFocus={() => prefetchBusiness(business.id)}
           onClick={() => router.push(`/vendor/businesses/${business.id}`)}
         >
           Manage

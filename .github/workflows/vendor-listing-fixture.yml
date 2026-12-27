@@ -1,0 +1,29 @@
+name: Vendor listing synthetic browser QA
+on:
+  push:
+    branches: ['qa/vendor-admin-upgrade-20261227']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  listing-fixture:
+    if: github.ref == 'refs/heads/qa/vendor-admin-upgrade-20261227'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      NEXT_PUBLIC_API_BASE_URL: /api/v1
+      NEXT_PUBLIC_APP_ENV: test
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      WAKERU_API_BASE_URL: http://127.0.0.1:8080/api/v1
+      WAKERU_BFF_SECRET: ci-test-bff-secret-placeholder-32ch
+      AUTH_SECRET: ci-test-auth-secret-placeholder-32ch
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run directory failure, recovery, detail retry and verified empty fixture
+        run: npx playwright test tests/vendor-web63-web70.spec.ts --grep "vendor directory separates verified empty" --project chromium --reporter=line --retries=0

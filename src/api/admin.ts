@@ -226,6 +226,7 @@ export const localAdminApi = {
     id: string,
     moderationStatus: 'APPROVED' | 'REJECTED' | 'HIDDEN' | string,
     reason?: string,
+    expectedStatus?: 'PENDING'|'APPROVED'|'REJECTED'|'HIDDEN',
   ) => {
     const upper = String(moderationStatus).toUpperCase();
     const action =
@@ -234,23 +235,13 @@ export const localAdminApi = {
         : upper === 'HIDDEN'
           ? 'hide'
           : 'reject';
-    const normalized =
-      upper === 'APPROVE'
-        ? 'APPROVED'
-        : upper === 'REJECT'
-          ? 'REJECTED'
-          : upper;
-
+    if(!['APPROVED','APPROVE','REJECTED','REJECT','HIDDEN'].includes(upper))throw new Error('Invalid moderation decision');
     return apiClient.post<{ success: boolean }>(`/admin/media/${id}/review`, {
       action,
-      moderationStatus: normalized,
-      status: normalized,
-      reason:
-        reason ||
-        (action !== 'approve'
-          ? 'Media violates content guidelines.'
-          : undefined),
-    });
+      ...(expectedStatus?{expectedStatus}:{}),
+      ...(reason?.trim()?{reason:reason.trim()}:action!=='approve'?{reason:'Media violates content guidelines.'}:{}),
+    },{skipRetry:true});
+
   },
 
   getReviewReports: (

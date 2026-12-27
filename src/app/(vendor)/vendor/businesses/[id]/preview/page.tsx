@@ -53,7 +53,8 @@ export default function BusinessListingPreviewPage() {
   const { data: services = [], isLoading: loadingServices, isError: serviceError, refetch: refetchServices } = useVendorManageServices(businessId);
   const { data: mediaList = [] } = useVendorMedia(businessId);
   const { data: amenities = [] } = useBusinessMasterItems(businessId);
-  const { data: checklist } = useVendorSetupChecklist(businessId);
+  const { data: rawChecklist } = useVendorSetupChecklist(businessId);
+  const checklist=rawChecklist?.businessId===businessId?rawChecklist:null;
 
   const coverImage = useMemo(() => {
     const coverMedia = mediaList.find((m) => m.mediaType === 'cover') || mediaList[0];
@@ -144,7 +145,7 @@ export default function BusinessListingPreviewPage() {
       ) : null}
       {!publiclyVisible && (
         <p role="status" className="rounded-control border border-default bg-surface p-3 text-sm font-semibold text-primary">
-          Private preview · Public visibility not confirmed
+          {lifecycle.stage==='draft'?'Draft · Not visible to travelers':'Private preview · Public visibility not confirmed'}
         </p>
       )}
 

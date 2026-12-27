@@ -280,20 +280,17 @@ export default function AdminBusinessesPage() {
     );
   };
 
-  const handleMediaAction = (
-    mediaId: string,
-    status: 'APPROVED' | 'REJECTED' | 'HIDDEN',
-  ) => {
-    reviewMedia.mutate(
-      { id: mediaId, status },
-      {
-        onSuccess: () => {
-          showToast.success('Moderated', `Media status set to ${status}.`);
-          void mediaQuery.refetch();
-          void overviewQuery.refetch();
-        },
-      },
-    );
+  const handleMediaAction=(item:BusinessMedia,status:'APPROVED'|'REJECTED'|'HIDDEN')=>{
+    const expectedStatus=item.moderationStatus;
+    if(!['PENDING','APPROVED','REJECTED','HIDDEN'].includes(expectedStatus)||mediaQuery.isFetching||reviewMedia.isPending){
+      showToast.warning('Refresh required','The current moderation state must be verified.');return;
+    }
+    showConfirmDialog({title:status==='APPROVED'?'Approve this media?':'Reject this media?',
+      message:`Apply this decision to the selected ${item.mediaType} (currently ${expectedStatus}).`,
+      confirmLabel:status==='APPROVED'?'Approve':'Reject',cancelLabel:'Keep reviewing',destructive:status!=='APPROVED',
+      onConfirm:()=>reviewMedia.mutate({id:item.id,status,expectedStatus:expectedStatus as 'PENDING'|'APPROVED'|'REJECTED'|'HIDDEN'},
+        {onSuccess:res=>{if(res.success===true)showToast.success('Decision recorded','Review refreshed media status.');else showToast.warning('Decision not confirmed','Refresh before further changes.');void mediaQuery.refetch();void overviewQuery.refetch();},
+          onError:err=>{showToast.fromError(err,'Decision not confirmed');void mediaQuery.refetch();}})});
   };
 
   const handleToggleVendor = useCallback(
@@ -761,14 +758,16 @@ export default function AdminBusinessesPage() {
                       <Button
                         size="sm"
                         variant="danger"
-                        onClick={() => handleMediaAction(item.id, 'REJECTED')}
+                        disabled={mediaQuery.isFetching||reviewMedia.isPending}
+                        onClick={() => handleMediaAction(item, 'REJECTED')}
                       >
                         Reject
                       </Button>
                       <Button
                         size="sm"
                         variant="primary"
-                        onClick={() => handleMediaAction(item.id, 'APPROVED')}
+                        disabled={mediaQuery.isFetching||reviewMedia.isPending}
+                        onClick={() => handleMediaAction(item, 'APPROVED')}
                       >
                         Approve
                       </Button>

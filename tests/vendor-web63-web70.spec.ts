@@ -744,3 +744,29 @@ test('WEB-70 failed slot reads retry without publishing twice', async ({ page })
   expect(posts).toBe(1);
 });
 
+
+test('vendor directory separates verified empty and unavailable, and retries the same listing', async ({page})=>{
+  let mode:'unavailable'|'drafts'|'empty'='unavailable';
+  const draft={id:'biz_qa',businessName:'Synthetic private hotel',vendorId:'ven_qa',regionCode:'IN',status:'draft',verificationStatus:'pending',category:'hotel',city:'Panaji'};
+  await page.route(/\/api\/v1\/vendor\/businesses(?:\?.*)?$/,route=>{
+    if(mode==='unavailable')return fail(route);
+    const data=mode==='drafts'?[draft]:[];
+    return route.fulfill({json:{success:true,data,pagination:{page:1,limit:20,total:data.length,totalPages:data.length?1:0}}});
+  });
+  let detailUnavailable=true;
+  await page.route(/\/api\/v1\/vendor\/businesses\/biz_qa(?:\?.*)?$/,route=>detailUnavailable?fail(route):ok(route,draft));
+  await page.goto('/vendor/businesses');
+  await expect(page.getByText('Listings unavailable',{exact:true})).toBeVisible({timeout:30000});
+  await expect(page.getByText('No Listings Yet',{exact:true})).toHaveCount(0);
+  mode='drafts';
+  await page.getByRole('button',{name:'Retry listings'}).click();
+  await expect(page.getByText('Synthetic private hotel')).toBeVisible();
+  await page.getByRole('button',{name:'Continue setup'}).click();
+  await expect(page.getByText('Listing unavailable',{exact:true})).toBeVisible({timeout:30000});
+  detailUnavailable=false;
+  await page.getByRole('button',{name:'Retry listing'}).click();
+  await expect(page.getByText('Synthetic private hotel').first()).toBeVisible();
+  mode='empty';
+  await page.goto('/vendor/businesses');
+  await expect(page.getByText('No Listings Yet',{exact:true})).toBeVisible();
+});

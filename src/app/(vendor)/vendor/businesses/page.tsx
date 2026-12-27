@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useDebouncedValue } from '@/hooks/useDebounce';
 import { useVendorBusinessesSummary } from '@/hooks/useLocal';
 import {
   lifecycleToneToBadgeVariant,
@@ -26,7 +27,8 @@ export default function VendorBusinessesDirectoryPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<BusinessFilter>('ALL');
   const [page, setPage] = useState(1);
-  const query=useVendorBusinessesSummary({page,limit:20,search:searchQuery.trim()||undefined,
+  const search=useDebouncedValue(searchQuery.trim(),300);
+  const query=useVendorBusinessesSummary({page,limit:20,search:search||undefined,
     verified:statusFilter==='ALL'?undefined:statusFilter==='VERIFIED'});
   const businesses=query.data?.items??[];
   const pagination=query.data?.pagination;
@@ -51,7 +53,7 @@ export default function VendorBusinessesDirectoryPage() {
         }
       />
 
-      {(!query.isError && (pagination || filtered)) ? (
+      {(
         <FilterBar
           searchValue={searchQuery}
           onSearchChange={(value)=>{setSearchQuery(value);setPage(1);}}
@@ -74,14 +76,14 @@ export default function VendorBusinessesDirectoryPage() {
             onChange={(value)=>{setStatusFilter(value);setPage(1);}}
           />
         </FilterBar>
-      ) : null}
+      )}
 
       {query.isLoading || query.isFetching ? (
         <Skeleton height={180} />
       ) : query.isError || !query.data ? (
         <Card variant="outlined" padding="md">
           <div role="alert"><EmptyState compact contained={false} icon="briefcase" title="Listings unavailable"
-            description="Your saved listings may still exist. Check your connection and retry. No listing has been deleted."
+            description="Your saved listings may still exist. Check your connection and retry."
             actionLabel="Retry listings" onAction={()=>void query.refetch()}/></div>
         </Card>
       ) : businesses.length === 0 ? (

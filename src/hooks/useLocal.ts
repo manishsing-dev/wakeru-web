@@ -2007,18 +2007,12 @@ export function useVerifyBusiness() {
 }
 
 export function useReviewMedia() {
-  const queryClient = useQueryClient();
+  const queryClient=useQueryClient();
   return useMutation({
-    mutationFn: ({
-      id,
-      status,
-    }: {
-      id: string;
-      status: 'APPROVED' | 'REJECTED' | 'HIDDEN';
-    }) => localAdminApi.reviewMedia(id, status),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['local', 'admin'] });
-    },
+    retry:false,
+    mutationFn:({id,status,expectedStatus}:{id:string;status:'APPROVED'|'REJECTED'|'HIDDEN';expectedStatus?:'PENDING'|'APPROVED'|'REJECTED'|'HIDDEN'})=>
+      localAdminApi.reviewMedia(id,status,undefined,expectedStatus),
+    onSettled:()=>{void queryClient.invalidateQueries({queryKey:['local','admin']});},
   });
 }
 
