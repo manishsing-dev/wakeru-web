@@ -1,4 +1,4 @@
-import apiClient, { ApiResponse } from './client';
+import apiClient, { ApiResponse, type RequestOptions } from './client';
 import { IStop, ITrip, ITripMember } from '@/types/trip.types';
 import type {
   IActivationValidation,
@@ -262,8 +262,9 @@ export const tripsApi = {
   getTravelPlan: async (
     tripId: string,
     params?: { sections?: string },
+    options?: Pick<RequestOptions, 'signal' | 'regionCode' | 'skipAuthRefresh' | 'skipRetry'>,
   ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
-    return apiClient.get(`/trips/${tripId}/plan`, { params });
+    return apiClient.get(`/trips/${tripId}/plan`, { params, ...options });
   },
 
   getTravelPlanSection: async (
@@ -351,16 +352,18 @@ export const tripsApi = {
   addItineraryDay: async (
     tripId: string,
     data: Record<string, unknown>,
+    options?: Pick<RequestOptions, 'regionCode' | 'skipAuthRefresh' | 'skipRetry' | 'idempotencyKey' | 'headers'>,
   ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
-    return apiClient.post(`/trips/${tripId}/plan/itinerary`, data);
+    return apiClient.post(`/trips/${tripId}/plan/itinerary`, data, options);
   },
 
   updateItineraryDay: async (
     tripId: string,
     dayId: string,
     data: Record<string, unknown>,
+    options?: Pick<RequestOptions, 'regionCode' | 'skipAuthRefresh' | 'skipRetry' | 'idempotencyKey' | 'headers'>,
   ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
-    return apiClient.patch(`/trips/${tripId}/plan/itinerary/${dayId}`, data);
+    return apiClient.patch(`/trips/${tripId}/plan/itinerary/${dayId}`, data, options);
   },
 
   moveItineraryActivity: async (

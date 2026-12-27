@@ -37,7 +37,7 @@ async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'|'li
   if(mode==='lifecycle')plan.itinerary.push({_id:'fixture-day-24',date:'2026-12-24',stopId:'placeholder',activities:[]});
   let releaseLookup=()=>{};
   let lookupGate=Promise.resolve();
-  const state={stops,expenses,plan,linkAttempts:[] as unknown[],ignoreNextLink:false,stopWrites:[] as Record<string,unknown>[],rateWrites:[] as Record<string,unknown>[],expenseWrites:[] as Record<string,unknown>[],bookingWrites:[] as Record<string,unknown>[],unexpectedWrites:[] as string[],
+  const state={stops,expenses,plan,linkAttempts:[] as unknown[],linkKeys:[] as string[],linkFlags:[] as string[],ignoreNextLink:false,ackOnlyNextLink:false,failFullPlan:false,stopWrites:[] as Record<string,unknown>[],rateWrites:[] as Record<string,unknown>[],expenseWrites:[] as Record<string,unknown>[],bookingWrites:[] as Record<string,unknown>[],unexpectedWrites:[] as string[],
     rateProofGuard:false,tripReadsFail:false,expenseAttempts:[] as {body:Record<string,unknown>;key:string}[],historicalEdits:[] as Record<string,unknown>[],
     budgetReads:0,budgetUnavailableReads:0,budgetUnavailable:mode==='links',lookupRequests:0,lookupResponse:'unavailable' as 'unavailable'|'delayed',waitLookup:()=>{lookupGate=new Promise(resolve=>releaseLookup=resolve);},releaseLookup:()=>releaseLookup()};
   const trip=()=>({_id:ID,id:ID,title:'Fixture FX Journey',ownerId:OWNER.id,createdBy:OWNER.id,baseCurrency:'INR',status:'active',startDate:'2026-12-20',endDate:'2026-12-29',totalSpentBase:mode==='stops'?expenses.reduce((sum,e)=>sum+e.amountBase,0):1320,totalBudget:10000,stopCount:stops.length,members:[{...OWNER,role:'owner',isActive:true}],stops});
@@ -52,6 +52,7 @@ async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'|'li
     }
     if(!path.startsWith('/api/'))return route.continue();
     const ok=(data:unknown)=>route.fulfill({json:{success:true,data}});
+    const planOk=(data:unknown)=>route.fulfill({json:{status:'success',data}});
     if(path.includes('/auth/me'))return ok({user:OWNER,vendor:null,hasVendorAccount:false,regionCode:'IN'});
     if(path.includes('/readiness'))return route.fulfill({json:{status:'ready'}});
     if(path.includes('/subscription/entitlements'))return ok({limits:{stopsPerTrip:{value:25,unlimited:false}},usage:{stopsPerTrip:stops.length},remaining:{stopsPerTrip:25-stops.length}});
@@ -101,16 +102,21 @@ async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'|'li
       return ok({expense:expenses[0]});
     }
     if(mode==='lifecycle'&&path.startsWith(API+'/plan/itinerary')&&['POST','PATCH'].includes(method)){
-      const body=req.postDataJSON();state.linkAttempts.push(body);
-      if(state.ignoreNextLink){state.ignoreNextLink=false;return ok(plan);}
+      const body=req.postDataJSON();state.linkAttempts.push(body);state.linkKeys.push(req.headers()['idempotency-key']);state.linkFlags.push(req.headers()['x-wakeru-reviewed-planner-write']);
+      if(state.ignoreNextLink){state.ignoreNextLink=false;return planOk(plan);}
       const day=method==='PATCH'?plan.itinerary.find(d=>d._id===path.split('/').at(-1)):plan.itinerary.find(d=>d.date===body.date);
       const target=day??{_id:'fixture-day-'+body.date,date:body.date,activities:[]};
-      if(!day)plan.itinerary.push(target);
       const activityRows=body.activities;
+      if(state.ackOnlyNextLink){
+        state.ackOnlyNextLink=false;
+        const fake={...target,activities:activityRows.map((a:Record<string,unknown>,index:number)=>({...a,_id:a._id||'fixture-activity-'+target._id+'-'+index}))};
+        return planOk({...plan,itinerary:day?plan.itinerary.map(row=>row===day?fake:row):[...plan.itinerary,fake]});
+      }
+      if(!day)plan.itinerary.push(target);
       if(Array.isArray(activityRows))target.activities=activityRows.map((a,index)=>({...a,_id:a._id||'fixture-activity-'+target._id+'-'+index}));
       for(const prop of ['stopId','destination','date','theme','dayNumber'] as const){if(prop in body)Object.assign(target,{[prop]:body[prop]});}
       plan.version++;
-      return ok(plan);
+      return planOk(plan);
     }
     if(path===API+'/plan/accommodations'&&method==='POST'){
       const payload=req.postDataJSON();state.bookingWrites.push(payload);accommodations.push(stay('created-stay',payload.hotelName,payload.cost,payload.currency));plan.version++;state.budgetUnavailable=true;
@@ -130,7 +136,8 @@ async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'|'li
       return ok({overview:{totalBudget:10000,totalEstimated,totalSpent:1320,remaining:8680,utilizationPercentage:13,currency:'INR'},categories:{},plannedCosts:{flights:flights[0].status==='cancelled'?0:500,accommodation:accommodations.length?251.94:0,transport:0},stopBreakdown:[],alerts:[]});
     }
     if(mode==='lifecycle'&&path===API+'/plan/flights/upcoming')return ok([{...flights[0],status:'confirmed'}]);
-    if(path.startsWith(API+'/plan'))return ok(plan);
+    if(path===API+'/plan'&&state.failFullPlan)return route.fulfill({status:403,json:{success:false,message:'Fixture current plan access denied'}});
+    if(path.startsWith(API+'/plan'))return planOk(plan);
     if(path===API+'/members')return ok({members:trip().members});
     if(path==='/api/v1/expenses/fixture-old-expense')return ok({expense:expenses[0]});
     if(path.startsWith('/api/v1/expenses/stop/'))return ok(path.endsWith('/summary')?{categoryBreakdown:[]}:ledger(expenses));
@@ -482,6 +489,9 @@ test('WAK-PLAN-BOOK-001/002 persisted links navigate exact pre/core/post dates, 
   await stay.getByRole('button',{name:'Open in itinerary'}).click();
   await expect(page.getByRole('heading',{name:/Pre-trip/})).toBeVisible();
   expect(state.linkAttempts).toHaveLength(2);
+  expect(state.linkKeys[0]).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(state.linkKeys[0]).toBe(state.linkKeys[1]);
+  expect(state.linkFlags).toEqual(['true','true']);
   await openBookings(page);
   const flight=page.getByRole('article').filter({hasText:'FX100'});
   await expect(page.getByText(/Next flight: Fixture City/)).toBeVisible();
@@ -508,6 +518,51 @@ test('WAK-PLAN-BOOK-001/002 persisted links navigate exact pre/core/post dates, 
   await expect(page.getByText(/1 booking missing \(flight\)/)).toBeVisible();
   expect(state.plan.itinerary.flatMap(d=>d.activities).map(a=>a.linkedBookingId).sort()).toEqual(['fixture-flight','fixture-post-rail','lifecycle-stay']);
   expect(state.plan.flightDetails[0]).toMatchObject({_id:'fixture-flight',cost:500,currency:'INR',status:'cancelled'});
+  expect(state.expenseWrites).toHaveLength(0);expect(state.unexpectedWrites).toEqual([]);
+});
+
+test('WAK-PLAN-BOOK-001 fresh current plan blocks stale destructive link, preserves protected link and rejects a hollow readback',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Use isolated fixture');
+  const state=await fixture(context,'lifecycle');
+  state.plan.itinerary.push({_id:'fixture-day-28',date:'2026-12-28',activities:[]});
+  await openBookings(page);
+  const flight=page.getByRole('article').filter({hasText:'FX100'});
+  const target=state.plan.itinerary.find(row=>row._id==='fixture-day-28')!;
+  // Another client has populated the displayed empty day. Generic server PATCH
+  // would recreate manual IDs; a booking-link click must send no mutation.
+  const manual={_id:'fixture-manual-existing',activity:'Keep unrelated fixture walk',time:'09:00',category:'activity',cost:31.25,currency:'USD'};
+  target.activities.push(manual);
+  await flight.getByRole('button',{name:'Show in itinerary'}).click();
+  await expect(page.getByText(/Linking to this day could replace existing activities/)).toBeVisible();
+  expect(state.linkAttempts).toHaveLength(0);
+  expect(target.activities).toEqual([manual]);
+  // The same latest day now has only an independently linked protected row.
+  // Its persisted identity, notes, cost and denomination must survive the append.
+  const protectedRow={_id:'fixture-protected-rail',activity:'Existing linked fixture rail',time:'09:00',category:'transit',linkedBookingType:'transport',linkedBookingId:'other-rail',linkedBookingStatus:'confirmed',cost:1200,currency:'JPY',notes:'Keep fixture notes'};
+  target.activities.splice(0,1,protectedRow);
+  state.ackOnlyNextLink=true;
+  await flight.getByRole('button',{name:'Show in itinerary'}).click();
+  await expect(page.getByText('Link not confirmed',{exact:true})).toBeVisible();
+  expect(target.activities).toEqual([protectedRow]);
+  expect(state.linkAttempts).toHaveLength(1);
+  await flight.getByRole('button',{name:'Show in itinerary'}).click();
+  await expect(page.getByText('Shown in itinerary',{exact:true})).toBeVisible();
+  expect(state.linkKeys[0]).toBe(state.linkKeys[1]);
+  expect(state.linkFlags).toEqual(['true','true']);
+  expect(target.activities[0]).toEqual(protectedRow);
+  expect(target.activities.filter(row=>row.linkedBookingId==='fixture-flight')).toHaveLength(1);
+  const attempted=state.linkAttempts[1] as {activities:unknown[]};
+  expect(attempted.activities[0]).toEqual(protectedRow);
+  await openBookings(page);
+  await flight.getByRole('button',{name:'Open in itinerary'}).click();
+  await expect(page.getByText('Already in itinerary',{exact:true})).toBeVisible();
+  expect(state.linkAttempts).toHaveLength(2);
+  await openBookings(page);
+  state.failFullPlan=true;
+  const stay=page.getByRole('article').filter({hasText:'Fixture pre-trip hotel'});
+  await stay.getByRole('button',{name:'Show in itinerary'}).click();
+  await expect(page.getByText('Link not confirmed — refresh itinerary before retrying',{exact:true})).toBeVisible();
+  await expect.poll(()=>state.linkAttempts.length).toBe(2);
   expect(state.expenseWrites).toHaveLength(0);expect(state.unexpectedWrites).toEqual([]);
 });
 

@@ -1,11 +1,10 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   useAddAccommodation,
   useAddFlight,
-  useAddItineraryDay,
   useAddTransport,
   useDeleteAccommodation,
   useDeleteFlight,
@@ -13,10 +12,14 @@ import {
   useUpcomingFlights,
   useUpdateAccommodation,
   useUpdateFlight,
-  useUpdateItineraryDay,
   useUpdateTransport,
 } from '@/hooks/useTravelPlan';
 import { formatCurrency, formatShortDate } from '@/lib/formatters';
+import { tripsApi } from '@/api/trips';
+import type { RegionCode } from '@/api/client';
+import { getActiveQueryScope } from '@/lib/queryScope';
+import { sameClaimScope } from '@/lib/settlementClaimNotifications';
+import { reviewPlannerBookingLink, verifiedPlannerLinkPlan, verifiedPlannerLinkResult } from '@/lib/plannerLinkReview';
 import { bookingCostsByStatus, bookingCurrencyCode, isCancelledBooking } from '@/lib/bookingCostSummary';
 import { bookingExpenseDraft } from '@/lib/bookingExpenseDraft';
 import type { IStop } from '@/types/trip.types';
@@ -257,8 +260,17 @@ export function TravelPlanLogisticsSections({
   const addTransportMutation = useAddTransport(tripId);
   const updateTransportMutation = useUpdateTransport(tripId);
   const deleteTransportMutation = useDeleteTransport(tripId);
-  const addItineraryDayMutation = useAddItineraryDay(tripId);
-  const updateItineraryDayMutation = useUpdateItineraryDay(tripId);
+  const linkReceipts = useRef(new Map<string,string>());
+  const linkReadController = useRef<AbortController|null>(null);
+  const renderedLinkScope = getActiveQueryScope();
+  const latestLinkContext = useRef({scope:renderedLinkScope,tripId,canEdit});
+  useLayoutEffect(() => {
+    latestLinkContext.current={scope:{userId:renderedLinkScope.userId,region:renderedLinkScope.region},tripId,canEdit};
+  }, [tripId,canEdit,renderedLinkScope.userId,renderedLinkScope.region]);
+  useEffect(() => () => {
+    linkReadController.current?.abort();
+    linkReceipts.current.clear();
+  }, [tripId,renderedLinkScope.userId,renderedLinkScope.region]);
 
   const initialFlight = canEdit && initialBookingEdit?.type === 'flight' ? plan.flightDetails?.find(item => item._id === initialBookingEdit.id) : undefined;
   const initialStay = canEdit && initialBookingEdit?.type === 'stay' ? plan.accommodationDetails?.find(item => item._id === initialBookingEdit.id) : undefined;
@@ -318,105 +330,103 @@ export function TravelPlanLogisticsSections({
       return;
     }
     const key = `${opts.bookingType}:${opts.bookingId}`;
-    const alreadyLinkedDate = key ? linkedBookingDates.get(key) : undefined;
-    if (alreadyLinkedDate !== undefined) {
-      const navDate = alreadyLinkedDate || (opts.date || '').slice(0, 10);
-      if (navDate) onOpenItineraryDate?.(navDate);
-      showToast.info(
-        'Already in itinerary',
-        navDate
-          ? `${opts.title} is already shown on ${formatShortDate(navDate)}.`
-          : `${opts.title} is already linked in your itinerary.`,
-      );
-      return;
-    }
-
-    if (isCancelledBooking(opts.bookingStatus)) {
-      showToast.info('Cancelled booking', 'Cancelled bookings remain in history and are not added as active itinerary items.');
-      return;
-    }
-    const isoDate = (opts.date || '').slice(0, 10);
-    if (!isValidLinkedBookingDate(isoDate)) {
-      showToast.warning('Date required', 'Add a valid check-in or travel date first.');
-      return;
-    }
-    if (opts.bookingType !== 'stay' && !isValidLinkedTransitTime(opts.time || '')) {
-      showToast.warning('Travel time required', 'Enter the actual travel time in the booking before linking it.');
-      return;
-    }
     if (linkingKeysRef.current.size > 0) return;
-    if (key) {
-      linkingKeysRef.current.add(key);
-      setLinkingKey(key);
-    }
-
-    const existingDays = plan.itinerary ?? [];
-    const targetDay = existingDays.find((d) => (d.date || '').slice(0, 10) === isoDate);
-    const alreadyOnTarget = Boolean(
-      opts.bookingId &&
-        (targetDay?.activities ?? []).some(
-          (a) => a.linkedBookingType === opts.bookingType && a.linkedBookingId === opts.bookingId,
-        ),
-    );
-    if (alreadyOnTarget) {
-      if (key) {
-        linkingKeysRef.current.delete(key);
-        setLinkingKey((prev) => (prev === key ? null : prev));
-      }
-      onOpenItineraryDate?.(isoDate);
-      showToast.info(
-        'Already in itinerary',
-        `${opts.title} is already shown on ${formatShortDate(isoDate)}.`,
-      );
+    const scope=renderedLinkScope;
+    const validRegions:RegionCode[]=['IN','US','EU','SEA'];
+    if (!sameClaimScope(scope,getActiveQueryScope())||!validRegions.includes(scope.region as RegionCode)||plan.tripId!==tripId) {
+      showToast.warning('Review required','Refresh the current trip and booking before linking.');
       return;
     }
-
-    const activityItem = {
-      time: opts.bookingType === 'stay' ? '15:00' : opts.time!,
-      activity: opts.title,
-      category: opts.category,
-      ...(opts.location ? { location: opts.location } : {}),
-      linkedBookingType: opts.bookingType,
-      ...(opts.bookingId ? { linkedBookingId: opts.bookingId } : {}),
-      ...(opts.bookingStatus ? { linkedBookingStatus: opts.bookingStatus } : {}),
-    };
-
+    const controller=new AbortController();
+    linkReadController.current=controller;
+    const current=()=>!controller.signal.aborted&&sameClaimScope(scope,getActiveQueryScope())&&sameClaimScope(scope,latestLinkContext.current.scope)&&latestLinkContext.current.tripId===tripId;
+    const readOptions={signal:controller.signal,regionCode:scope.region as RegionCode,skipAuthRefresh:true,skipRetry:true};
+    linkingKeysRef.current.add(key);
+    setLinkingKey(key);
+    const isoDate = (opts.date || '').slice(0, 10);
     try {
-      const response = targetDay?._id
-        ? await updateItineraryDayMutation.mutateAsync({
-            dayId: targetDay._id,
-            data: { activities: [...(targetDay.activities ?? []), activityItem] },
-          })
-        : await addItineraryDayMutation.mutateAsync({
-            dayNumber: existingDays.length + 1,
-            date: isoDate,
-            destination: opts.location || '',
-            activities: [activityItem],
-          });
-      const raw = response.data;
-      const saved = raw && ('plan' in raw ? raw.plan : raw);
-      const links = saved?.tripId === tripId && Array.isArray(saved.itinerary)
-        ? saved.itinerary.flatMap(day => (day.activities || []).filter(a =>
-            a.linkedBookingType === opts.bookingType && a.linkedBookingId === opts.bookingId && Boolean(a._id || a.id)
-          ).map(() => day.date?.slice(0, 10)))
-        : [];
-      if (links.length !== 1 || links[0] !== isoDate) {
+      // Never append the array rendered earlier. A fresh authorized full
+      // snapshot also proves the booking is still current and not cancelled.
+      const before=verifiedPlannerLinkPlan(await tripsApi.getTravelPlan(tripId,undefined,readOptions),tripId);
+      if(!current())return;
+      if(!before){
+        showToast.warning('Link unavailable','The current itinerary could not be verified. No changes were made.');
         onRefreshPlan?.();
-        showToast.warning('Link not confirmed', 'Review the refreshed itinerary before trying again.');
         return;
       }
-      showToast.success(
-        'Shown in itinerary',
-        `${opts.title} linked to ${formatShortDate(isoDate)} without adding an expense.`,
-      );
+      const review=reviewPlannerBookingLink(plan,before,opts.bookingType,opts.bookingId,isoDate);
+      if(review.kind==='unavailable'){
+        showToast.warning('Link unavailable',review.reason);
+        onRefreshPlan?.();
+        return;
+      }
+      if(review.kind==='existing'){
+        onRefreshPlan?.();
+        onOpenItineraryDate?.(review.date);
+        showToast.info('Already in itinerary',`${opts.title} is already shown on ${formatShortDate(review.date)}.`);
+        return;
+      }
+      if(!latestLinkContext.current.canEdit||!canEdit){
+        showToast.warning('Link unavailable','You do not have current permission to edit this itinerary.');
+        return;
+      }
+      if(!isValidLinkedBookingDate(isoDate)){
+        showToast.warning('Date required','Add a valid check-in or travel date first.');
+        return;
+      }
+      if(opts.bookingType!=='stay'&&!isValidLinkedTransitTime(opts.time||'')){
+        showToast.warning('Travel time required','Enter the actual travel time in the booking before linking it.');
+        return;
+      }
+      const activityItem = {
+        time: opts.bookingType === 'stay' ? '15:00' : opts.time!,
+        activity: opts.title,
+        category: opts.category,
+        ...(opts.location ? { location: opts.location } : {}),
+        linkedBookingType: opts.bookingType,
+        linkedBookingId: opts.bookingId,
+        ...(opts.bookingStatus ? { linkedBookingStatus: opts.bookingStatus } : {}),
+      };
+      if(activityItem.activity!==activityItem.activity.trim()||activityItem.location!==undefined&&activityItem.location!==activityItem.location.trim()){
+        showToast.warning('Link unavailable','Review the saved booking title or location before linking.');
+        return;
+      }
+      const body=review.dayId
+        ? {activities:[...review.previous,activityItem]}
+        : {dayNumber:review.dayNumber,date:review.date,destination:opts.location||'',activities:[activityItem]};
+      // Exact same reviewed body uses the same key within this mounted editor.
+      // No automatic replay; a user retry must first receive another fresh plan.
+      const fingerprint=JSON.stringify([scope.userId,scope.region,tripId,key,review.dayId,body]);
+      if(!linkReceipts.current.has(fingerprint))linkReceipts.current.set(fingerprint,crypto.randomUUID());
+      const options={regionCode:scope.region as RegionCode,skipAuthRefresh:true,skipRetry:true,idempotencyKey:linkReceipts.current.get(fingerprint)!,headers:{'X-Wakeru-Reviewed-Planner-Write':'true'}};
+      if(!current()||!latestLinkContext.current.canEdit)return;
+      const response=review.dayId
+        ? await tripsApi.updateItineraryDay(tripId,review.dayId,body,options)
+        : await tripsApi.addItineraryDay(tripId,body,options);
+      if(!current())return;
+      const saved=verifiedPlannerLinkPlan(response,tripId);
+      const ack=saved&&verifiedPlannerLinkResult(saved,review,opts.bookingType,opts.bookingId,activityItem);
+      // A response alone (including a hollow/cached 2xx) is not persisted proof.
+      const after=verifiedPlannerLinkPlan(await tripsApi.getTravelPlan(tripId,undefined,readOptions),tripId);
+      if(!current())return;
+      const persisted=after&&verifiedPlannerLinkResult(after,review,opts.bookingType,opts.bookingId,activityItem);
+      onRefreshPlan?.();
+      if(!ack||!persisted||ack.activityId!==persisted.activityId||ack.dayId!==persisted.dayId){
+        showToast.warning('Link not confirmed','Review the refreshed itinerary before trying again.');
+        return;
+      }
+      linkReceipts.current.delete(fingerprint);
+      showToast.success('Shown in itinerary',`${opts.title} linked to ${formatShortDate(isoDate)} without adding an expense.`);
       onOpenItineraryDate?.(isoDate);
     } catch (err) {
+      if(!current())return;
       onRefreshPlan?.();
       showToast.fromError(err, 'Link not confirmed — refresh itinerary before retrying');
     } finally {
-      if (key) {
+      if(linkReadController.current===controller){
+        linkReadController.current=null;
         linkingKeysRef.current.delete(key);
-        setLinkingKey((prev) => (prev === key ? null : prev));
+        setLinkingKey(prev=>prev===key?null:prev);
       }
     }
   };
