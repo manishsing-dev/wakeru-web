@@ -594,3 +594,33 @@ test('WAK payout grouped recorded prices and provider review preserve masked exi
   expect(writes[0]).toMatchObject({bankName:'Fixture revised bank',accountHolderName:'Fixture US'});
   for(const key of ['iban','stripeConnectedAccountId','razorpayLinkedAccountId','payoutCurrency','payoutsEnabled','kycStatus'])expect(writes[0]).not.toHaveProperty(key);
 });
+
+test('WAK vendor dashboard withholds legacy INR zero and renders only current recorded wallet denomination',async({page,baseURL})=>{
+  test.skip(baseURL!=='http://localhost:3220','Synthetic local fixture only');
+  await authenticateAsVendor(page,baseURL!);
+  let state:'legacy'|'recorded'|'absent'|'denied'|'foreign'='legacy';
+  await page.route('**/api/v1/vendor/wallet**',route=>{
+    if(state==='denied')return route.fulfill({status:403,json:{success:false,message:'Synthetic wallet denial'}});
+    if(state==='legacy')return route.fulfill({json:{success:true,data:{vendorAccountId:'ven_qa',currency:'INR',walletBalanceMinor:'0',pendingEscrowMinor:'0',balanceEvidence:'recorded_ledger_only'}}});
+    if(state==='absent')return route.fulfill({json:{success:true,data:{vendorAccountId:'ven_qa',regionCode:'IN',accountStatus:'not_configured',currency:null,payoutCurrency:null,currencyExponent:null,walletBalanceMinor:null,pendingEscrowMinor:null,balanceEvidence:'unavailable'}}});
+    return route.fulfill({json:{success:true,data:{vendorAccountId:state==='foreign'?'other-vendor':'ven_qa',regionCode:'IN',accountStatus:'recorded',currency:'JPY',payoutCurrency:'JPY',currencyExponent:0,walletBalanceMinor:'0',pendingEscrowMinor:'1500',balanceEvidence:'recorded_ledger_only',providerVerificationStatus:'review_required',financialOperationsStatus:'review_required'}}});
+  });
+  await page.route('**/api/v1/vendor/dashboard/summary**',route=>route.fulfill({json:{success:true,data:{businessesCount:0,verifiedCount:0,pendingRequestsTotal:0,totalReviews:0}}}));
+  await page.route('**/api/v1/vendor/organization**',route=>route.fulfill({json:{success:true,data:{displayName:'Fixture Vendor'}}}));
+  await page.route('**/api/v1/vendor/bookings**',route=>route.fulfill({json:{success:true,data:[],pagination:{page:1,limit:5,total:0,totalPages:0}}}));
+  const kpi=page.getByRole('region',{name:'Vendor performance summary'});
+  const absent=async()=>{
+    await expect(kpi.getByText('Recorded wallet',{exact:true})).toBeVisible();
+    await expect(kpi.getByText('Unavailable',{exact:true}).first()).toBeVisible();
+    expect(await kpi.innerText()).not.toMatch(/(?:₹|¥|\$)\s*0(?:\.00)?|1,500/);
+    await expect(kpi.getByText('Ready to withdraw')).toHaveCount(0);
+  };
+  await page.goto('/vendor');await absent();
+  state='recorded';await page.reload();
+  await expect(kpi.getByText(/¥0/)).toBeVisible();
+  await expect(kpi.getByText(/1,500/)).toBeVisible();
+  await expect(kpi.getByText('Recorded only').first()).toBeVisible();
+  state='denied';await page.reload();await absent();
+  state='foreign';await page.reload();await absent();
+  state='absent';await page.reload();await absent();
+});

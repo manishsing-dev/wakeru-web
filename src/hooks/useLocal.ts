@@ -2241,7 +2241,7 @@ function useVendorFinanceRead<T>(key:readonly unknown[],load:(scope:VendorFinanc
     },
   });
   // React Query may retain a former successful value after a denied refresh.
-  return {...query,data:ready&&!query.isError&&!query.isFetching?query.data:undefined,
+  return {...query,financeScope:ready?scope:null,data:ready&&!query.isError&&!query.isFetching?query.data:undefined,
     isLoading:enabled&&(session.isLoading||query.isLoading||query.isFetching),
     isError:enabled&&(session.isError||query.isError||(!scope&&!session.isLoading))};
 }
@@ -2493,7 +2493,7 @@ export function useVendorServiceTimeSlots(
 export function useVendorWallet(scope?:VendorFinanceScope) {
   return useVendorFinanceRead(queryKeys.local.vendorWallet,async (verified,signal)=>{
     const res=await localVendorApi.getWallet({signal,regionCode:verified.region});
-    if(res.success!==true||!ownedVendorRow(res.data,verified,false))throw Error('Wallet ownership unavailable');
+    if(res.success!==true||!ownedVendorRow(res.data,verified,false)||(res.data.regionCode!==undefined&&!ownedVendorRow(res.data,verified,true)))throw Error('Wallet ownership unavailable');
     return res.data;
   },true,scope);
 }

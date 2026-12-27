@@ -734,9 +734,14 @@ export interface BookingCheckoutResult {
 
 export interface VendorWalletSummary {
   vendorAccountId: string;
-  currency: string;
-  walletBalanceMinor: string;
-  pendingEscrowMinor: string;
+  regionCode?:string;
+  accountStatus?:string;
+  currency:string|null;
+  payoutCurrency?:string|null;
+  currencyExponent?:number|null;
+  providerVerificationStatus?:string;
+  walletBalanceMinor:string|null;
+  pendingEscrowMinor:string|null;
   balanceEvidence?: string;
   financialOperationsStatus?: string;
   razorpayLinkedAccountId?: string | null;

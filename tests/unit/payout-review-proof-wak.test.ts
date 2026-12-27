@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {recordedMinor,reservationPriceGroups,verifiedKycReview,verifiedInvoiceReview,verifiedPayoutSettingsReview,payoutRecordedBalances} from '../../src/lib/payoutReviewProof.ts';
+import {recordedMinor,reservationPriceGroups,verifiedKycReview,verifiedInvoiceReview,verifiedPayoutSettingsReview,payoutRecordedBalances,dashboardRecordedWallet} from '../../src/lib/payoutReviewProof.ts';
 
 test('WAK payout grouped reservation prices remain separate recorded denominations, no legacy/malformed totals',()=>{
   const groups={completed:[{currency:'JPY',currencyExponent:0,amountMinor:1500,count:1},{currency:'KWD',currencyExponent:3,amountMinor:1234,count:2},{currency:null,currencyExponent:null,amountMinor:null,count:1}],upcoming:[],month:[]};
@@ -38,4 +38,14 @@ test('WAK payout balances require an actual owned account and explicit recorded 
   assert.equal(payoutRecordedBalances({...value,summary:{...value.summary,currency:'INR'}},'vendor','US'),null);
   assert.equal(payoutRecordedBalances({walletBalanceMinor:'0',currency:'INR'},'vendor','US'),null);
   assert.equal(payoutRecordedBalances(value,'other','US'),null);
+});
+
+test('WAK dashboard legacy wallet default cannot establish current owner account denomination or zero',()=>{
+  const actual={vendorAccountId:'vendor',regionCode:'US',accountStatus:'recorded',balanceEvidence:'recorded_ledger_only',currency:'JPY',payoutCurrency:'JPY',currencyExponent:0,walletBalanceMinor:'0',pendingEscrowMinor:'1500'};
+  assert.deepEqual(dashboardRecordedWallet(actual,'vendor','US'),{wallet:{currency:'JPY',minor:0,exponent:0},escrow:{currency:'JPY',minor:1500,exponent:0}});
+  assert.equal(dashboardRecordedWallet({vendorAccountId:'vendor',currency:'INR',walletBalanceMinor:'0',pendingEscrowMinor:'0',balanceEvidence:'recorded_ledger_only'},'vendor','US'),null);
+  assert.equal(dashboardRecordedWallet({...actual,accountStatus:'not_configured'},'vendor','US'),null);
+  assert.equal(dashboardRecordedWallet(actual,'other','US'),null);
+  assert.equal(dashboardRecordedWallet(actual,'vendor','IN'),null);
+  assert.equal(dashboardRecordedWallet({...actual,currencyExponent:2},'vendor','US'),null);
 });

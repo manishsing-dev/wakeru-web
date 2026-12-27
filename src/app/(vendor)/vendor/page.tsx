@@ -24,7 +24,7 @@ import {
   lifecycleToneToBadgeVariant,
   resolveUnifiedBusinessLifecycle,
 } from '@/features/vendor/statusModel';
-import { bookingQuoteExponent } from '@/lib/bookingCheckoutReview';
+import { dashboardRecordedWallet } from '@/lib/payoutReviewProof';
 import { formatDateRange, formatMinorCurrency } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 import type { BookingRequest, Business } from '@/types/local.types';
@@ -112,7 +112,7 @@ export default function VendorDashboardPage() {
     hasVendor,
   );
   const { data: org } = useVendorOrganization();
-  const { data: wallet } = useVendorWallet();
+  const {data:wallet,financeScope:walletScope}=useVendorWallet();
   const { data: incomingBookings = [] } = useAllVendorBookingRequests({
     statusGroup: 'new',
     limit: 5,
@@ -142,12 +142,9 @@ export default function VendorDashboardPage() {
   const attentionCount = Math.max(0, totalCount - verifiedCount);
   const newRequestCount = dashSummary?.pendingRequestsTotal ?? incomingBookings.length;
 
-  const recordedWalletValue=(value:string|null|undefined)=>{
-    if(typeof value!=='string'||!/^[-]?\d+$/.test(value)||!Number.isSafeInteger(Number(value))||bookingQuoteExponent(wallet?.currency)===null)return 'Unavailable';
-    return formatMinorCurrency(value,wallet!.currency);
-  };
-  const walletValue=recordedWalletValue(wallet?.walletBalanceMinor);
-  const escrowValue=recordedWalletValue(wallet?.pendingEscrowMinor);
+  const verifiedWallet=dashboardRecordedWallet(wallet,walletScope?.vendorId,walletScope?.region);
+  const walletValue=verifiedWallet?.wallet?formatMinorCurrency(verifiedWallet.wallet.minor,verifiedWallet.wallet.currency):'Unavailable';
+  const escrowValue=verifiedWallet?.escrow?formatMinorCurrency(verifiedWallet.escrow.minor,verifiedWallet.escrow.currency):'Unavailable';
 
   const prefetchBusiness = (businessId: string) => {
     void queryClient.prefetchQuery({

@@ -71,3 +71,13 @@ export function payoutRecordedBalances(value:unknown,vendorId:string,region:stri
     !summary||summary.balanceEvidence!=='recorded_ledger_only'||summary.currency!==account.payoutCurrency||bookingQuoteExponent(summary.currency)===null)return null;
   return {wallet:recordedMinor(summary.walletBalanceMinor,summary.currency),escrow:recordedMinor(summary.pendingEscrowMinor,summary.currency)};
 }
+
+
+/** Dashboard never assumes that a missing account is an INR zero balance. */
+export function dashboardRecordedWallet(value:unknown,vendorId:string|undefined,region:string|undefined):{wallet:RecordedMinor|null;escrow:RecordedMinor|null}|null{
+  const data=row(value);
+  if(!data||!vendorId||!region||data.vendorAccountId!==vendorId||data.regionCode!==region||data.accountStatus!=='recorded'||data.balanceEvidence!=='recorded_ledger_only'||data.currency!==data.payoutCurrency)return null;
+  const exponent=bookingQuoteExponent(data.currency);
+  if(exponent===null||data.currencyExponent!==exponent)return null;
+  return {wallet:recordedMinor(data.walletBalanceMinor,data.currency),escrow:recordedMinor(data.pendingEscrowMinor,data.currency)};
+}
