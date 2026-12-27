@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {liveReservationVoucher} from '../../src/lib/reservationVoucherProof.ts';
+const scope={userId:'owner',region:'IN'};
+const raw={id:'res',bookingRequestId:'booking',travelerUserId:'owner',regionCode:'IN',bookingReference:'fixture-ref',status:'confirmed',businessName:'Fixture venue',businessId:'biz',currency:'JPY',priceSnapshotMinor:500,service:{id:'service',serviceName:'Public room',attributes:{vaultPin:'fixture-secret'}},digitalKey:{code:'fixture-code',wifiPassword:'fixture-wifi'},fulfillmentPayload:{rideStartOtp:'fixture-otp',qrReference:'fixture-qr'},bookingRequest:{travelerEmail:'fixture@example.test'}};
+test('only current owned authorized reservation metadata, no credential/provenance invention or raw nesting',()=>{
+  const view=liveReservationVoucher(raw,'res',scope)!;
+  assert.ok(view);assert.equal(view.bookingReference,'fixture-ref');assert.equal(view.status,'CONFIRMED');assert.equal(view.priceSnapshotMinor,500);assert.equal(view.serviceName,'Public room');
+  const serialized=JSON.stringify(view);
+  for(const secret of ['fixture-secret','fixture-code','fixture-wifi','fixture-otp','fixture-qr','fixture@example.test','travelerUserId','digitalKey','fulfillmentPayload','attributes'])assert.ok(!serialized.includes(secret));
+  assert.ok(liveReservationVoucher(raw,'booking',scope));
+  assert.equal(liveReservationVoucher(raw,'other',scope),null);
+  assert.equal(liveReservationVoucher(raw,'res',{userId:'other',region:'IN'}),null);
+  assert.equal(liveReservationVoucher(raw,'res',{userId:'owner',region:'US'}),null);
+  assert.equal(liveReservationVoucher({...raw,travelerUserId:undefined},'res',scope),null);
+  assert.ok(liveReservationVoucher({...raw,travelerUserId:null,travelerHash:'fixture-legacy-hash'},'res',scope));
+  assert.equal(liveReservationVoucher({...raw,travelerUserId:null},'res',scope),null);
+  assert.equal(liveReservationVoucher({...raw,status:undefined},'res',scope)?.status,'UNKNOWN');
+  assert.equal(liveReservationVoucher({...raw,status:'canceled'},'res',scope)?.status,'CANCELLED');
+  assert.equal(liveReservationVoucher({...raw,priceSnapshotMinor:0},'res',scope)?.priceSnapshotMinor,0);
+  assert.equal(liveReservationVoucher({...raw,priceSnapshotMinor:-1},'res',scope)?.priceSnapshotMinor,undefined);
+});

@@ -190,12 +190,12 @@ function getFilteredServiceAttributes(
   category: NormalizedCategory,
 ): Array<[string, unknown]> {
   const excluded = new Set(['amenities', 'inclusions', 'imageurl', 'videourl']);
-  const allowlist = category === 'OTHER' ? null : CATEGORY_ATTRIBUTE_WHITELIST[category];
+  const allowlist = category === 'OTHER' ? new Set(Object.values(CATEGORY_ATTRIBUTE_WHITELIST).flatMap(keys=>[...keys]).filter(key=>key!=='meetingpoint')) : CATEGORY_ATTRIBUTE_WHITELIST[category];
 
   return Object.entries(booking.service?.attributes || {}).filter(([key, value]) => {
     const lower = key.toLowerCase();
     if (excluded.has(lower)) return false;
-    if (allowlist && !allowlist.has(lower)) return false;
+    if (!allowlist.has(lower)) return false;
     return formatAttributeValue(value) !== null;
   });
 }
@@ -289,7 +289,7 @@ function getBookingPeriod(booking: BookingRequest): string {
 
 function formatPaymentMode(mode?: string): string {
   if (mode === 'PAY_AT_HOST') return 'Pay at venue';
-  if (mode === 'ONLINE_ESCROW') return 'Protected online payment';
+  if (mode === 'ONLINE_ESCROW') return 'Online payment (capture not verified)';
   return 'Payment method not selected';
 }
 

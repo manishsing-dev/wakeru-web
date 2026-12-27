@@ -172,7 +172,7 @@ async function checkoutFixture(context:import('@playwright/test').BrowserContext
     if(checkout&&method==='POST'){
       const id=checkout[1],body=req.postDataJSON(),key=req.headers()['idempotency-key'];state.writes.push({id,body,key});
       const current=rows.get(id)!;
-      const r={id:'fixture-reservation-'+id,bookingRequestId:id,travelerUserId:owner.id,businessId:current.businessId,serviceId:current.serviceId,paymentMode:'PAY_AT_HOST',status:'confirmed',priceSnapshotMinor:current.priceSnapshotMinor,currency:current.currency,bookingReference:current.bookingReference,businessName:current.businessName,startAt:'2026-12-28T00:00:00Z',endAt:'2026-12-29T00:00:00Z'};
+      const r={id:'fixture-reservation-'+id,bookingRequestId:id,travelerUserId:owner.id,regionCode:'IN',businessId:current.businessId,serviceId:current.serviceId,paymentMode:'PAY_AT_HOST',status:'confirmed',priceSnapshotMinor:current.priceSnapshotMinor,currency:current.currency,bookingReference:current.bookingReference,businessName:current.businessName,startAt:'2026-12-28T00:00:00Z',endAt:'2026-12-29T00:00:00Z'};
       const pay={id:'fixture-payment-'+id,bookingRequestId:id,travelerUserId:owner.id,businessId:current.businessId,serviceId:current.serviceId,paymentMode:'PAY_AT_HOST',provider:'pay_at_host',providerOrderId:null,status:'PAY_AT_HOST_CONFIRMED',reservationId:r.id,grossAmountMinor:current.priceSnapshotMinor,currency:current.currency};
       if(id==='bad')return ok({bookingPayment:pay,reservation:r,paymentMode:'PAY_AT_HOST',requiresGatewayCheckout:true,checkoutUrl:'https://fixture-gateway.example.test/unsafe'});
       if(id!=='good'||body.paymentMode!=='PAY_AT_HOST')return route.fulfill({status:409,json:{success:false,message:'Synthetic mode conflict'}});
@@ -238,4 +238,79 @@ test('WAK checkout P0 exact explicit PAY_AT_HOST zero JPY quote and verified own
   expect(state.reservationReads).toBeGreaterThanOrEqual(1);
   expect(context.pages()).toHaveLength(1);
   expect(state.external).toEqual([]);expect(state.unexpectedWrites).toEqual([]);
+});
+
+async function voucherFixture(context:import('@playwright/test').BrowserContext){
+  const owner=(account:'A'|'B')=>({_id:'fixture-voucher-'+account,id:'fixture-voucher-'+account,name:'Fixture Voucher '+account,displayName:'Fixture Voucher '+account,email:'fixture@example.test',role:'user',activeMode:'customer',preferences:{theme:'light',defaultCurrency:'INR',language:'en',timezone:'UTC'}});
+  const reservation={id:'fixture-voucher',bookingRequestId:'fixture-booking',travelerUserId:owner('A').id,regionCode:'IN',bookingReference:'QA-NONSECRET-REF',businessId:'fixture-business',businessName:'Fixture live venue',serviceId:'fixture-service',serviceName:'Fixture public room',status:'confirmed',priceSnapshotMinor:500,currency:'JPY',digitalKey:{code:'fixture-old-pin-821',pin:'fixture-old-code-481',wifiSsid:'fixture-old-wifi',wifiPassword:'fixture-old-password'},fulfillmentPayload:{vaultPin:'fixture-old-vault',rideStartOtp:'fixture-old-otp',qrReference:'fixture-old-qr',exactAddress:'fixture-private-access-address'},service:{id:'fixture-service',serviceName:'Fixture public room',attributes:{vaultPin:'fixture-raw-attr'}},bookingRequest:{travelerEmail:'fixture-private@example.test'}};
+  const state={account:'A' as 'A'|'B',mode:'authorized' as 'authorized'|'denied'|'unknown',writes:[] as string[],reads:0};
+  await context.addCookies([{name:'wakeru_access_token',value:'qa_voucher_A',url:LOCAL}]);
+  await context.addInitScript(()=>{localStorage.setItem('wakeru_consent_preferences_v1',JSON.stringify({hasRecordedDecision:true,source:'banner',updatedAt:new Date().toISOString(),location:false,camera:false,contacts:false,marketing:false,analytics:false}));localStorage.setItem('wakeru:vouchers_v1',JSON.stringify({'fixture-voucher':{id:'fixture-voucher',businessName:'Stale private cached voucher',digitalKey:{code:'fixture-cached-secret'}}}));});
+  await context.route('**/*',route=>{
+    const req=route.request(),url=new URL(req.url()),path=url.pathname;
+    if(url.origin!==LOCAL)return route.abort();
+    if(!path.startsWith('/api/'))return route.continue();
+    const ok=(data:unknown)=>route.fulfill({json:{success:true,data}});
+    if(req.method()!=='GET'){state.writes.push(req.method()+' '+path);return route.fulfill({status:405,json:{success:false,message:'Synthetic read only'}});}
+    if(path.includes('/auth/me'))return ok({user:owner(state.account),vendor:null,hasVendorAccount:false,regionCode:'IN'});
+    if(path.includes('/readiness'))return route.fulfill({json:{status:'ready'}});
+    if(path==='/api/v1/discover/traveler/reservations/fixture-voucher'){
+      state.reads++;
+      // Account B mock deliberately returns owner A's data even with a 200,
+      // verifying the client rejects wrong nonnull canonical owner.
+      if(state.mode==='denied')return route.fulfill({status:403,json:{success:false,message:'Synthetic owner denied'}});
+      return ok(state.mode==='unknown'?{...reservation,status:undefined}:reservation);
+    }
+    if(path==='/api/v1/discover/traveler/bookings')return ok([{id:'fixture-other',businessId:'fixture-business',businessName:'Fixture Other Booking',businessCategory:'other',serviceId:'fixture-other-service',serviceType:'custom',service:{id:'fixture-other-service',serviceName:'Fixture custom service',serviceType:'custom',attributes:{roomType:'Fixture safe room',vaultPin:'fixture-other-secret-pin',wifiPassword:'fixture-other-secret-password',qrReference:'fixture-other-secret-qr',arbitraryField:'fixture-other-arbitrary-value',amenities:['Fixture public amenity']}},status:'ACCEPTED',bookingReference:'QA-OTHER',priceSnapshotMinor:1234,currency:'INR',bookingDate:'2026-12-29',createdAt:'2026-12-26T00:00:00Z'}]);
+    if(path.startsWith('/api/v1/discover/businesses/'))return ok({id:'fixture-business',businessName:'Fixture Public Venue',currency:'JPY'});
+    if(path==='/api/v1/trips')return ok({trips:[{_id:'fixture-expense-trip',id:'fixture-expense-trip',title:'Fixture expense trip',baseCurrency:'INR',status:'active',members:[],stops:[]}],pagination:{page:1,total:1,totalPages:1}});
+    if(path==='/api/v1/trips/fixture-expense-trip')return ok({trip:{_id:'fixture-expense-trip',id:'fixture-expense-trip',title:'Fixture expense trip',baseCurrency:'INR',status:'active',members:[],stops:[]}});
+    return ok({});
+  });
+  return state;
+}
+
+test('WAK voucher P0 no proofless access values/cache, exact quote, live deny/account mismatch and no paid-amount prefill',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Synthetic loopback only');
+  const state=await voucherFixture(context);
+  await page.goto('/reservations/fixture-voucher');
+  await expect(page.getByText('Fixture live venue',{exact:true}).first()).toBeVisible();
+  await expect(page.getByText(/Booking reference \(not an access code\): QA-NONSECRET-REF/)).toBeVisible();
+  await expect(page.getByText('Check-in credentials unavailable',{exact:true})).toBeVisible();
+  await expect(page.getByText(/JPY.*500/)).toBeVisible();
+  for(const secret of ['fixture-old-pin-821','fixture-old-code-481','fixture-old-wifi','fixture-old-password','fixture-old-vault','fixture-old-otp','fixture-old-qr','fixture-private-access-address','fixture-raw-attr','fixture-cached-secret'])
+    await expect(page.getByText(secret,{exact:false})).toHaveCount(0);
+  await page.getByRole('button',{name:'Split with Group'}).click();
+  const split=page.getByRole('dialog',{name:'Split Reservation with Trip'});
+  await split.getByRole('button',{name:'Fixture expense trip'}).click();
+  await expect(page).toHaveURL(/\/trips\/fixture-expense-trip\/expenses\/add\?/);
+  const params=new URL(page.url()).searchParams;
+  expect(params.get('title')).toBe('Fixture live venue');expect(params.has('amount')).toBe(false);
+  await page.goto('/reservations/fixture-voucher');
+  await expect(page.getByText('Fixture live venue',{exact:true}).first()).toBeVisible();
+  state.mode='unknown';await page.getByRole('button',{name:'Refresh reservation status'}).click();
+  await expect(page.getByText('Reservation status unavailable',{exact:true})).toBeVisible();
+  await expect(page.getByText('CONFIRMED PASS',{exact:true})).toHaveCount(0);
+  state.mode='denied';await page.getByRole('button',{name:'Refresh reservation status'}).click();
+  await expect(page.getByText('Unable to Load Reservation',{exact:true})).toBeVisible();
+  await expect(page.getByText('Fixture live venue',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('Stale private cached voucher',{exact:true})).toHaveCount(0);
+  expect(await page.evaluate(()=>localStorage.getItem('wakeru:vouchers_v1'))).toContain('fixture-cached-secret');
+  state.mode='authorized';state.account='B';await context.addCookies([{name:'wakeru_access_token',value:'qa_voucher_B',url:LOCAL}]);
+  await page.reload();await expect(page.getByText('Unable to Load Reservation',{exact:true})).toBeVisible();
+  await expect(page.getByText('Fixture live venue',{exact:true})).toHaveCount(0);expect(state.writes).toEqual([]);
+});
+
+test('WAK voucher P0 other-category booking drawer keeps public details but withholds arbitrary attributes',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Synthetic loopback only');
+  const state=await voucherFixture(context);
+  await page.goto('/bookings');
+  await expect(page.getByText('Fixture Other Booking',{exact:true}).first()).toBeVisible();
+  await page.getByRole('button',{name:'Review & Checkout'}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByText('Fixture safe room',{exact:true})).toBeVisible();
+  await expect(dialog.getByText('Fixture public amenity',{exact:true})).toBeVisible();
+  for(const secret of ['fixture-other-secret-pin','fixture-other-secret-password','fixture-other-secret-qr','fixture-other-arbitrary-value'])
+    await expect(dialog.getByText(secret,{exact:false})).toHaveCount(0);
+  expect(state.writes).toEqual([]);
 });

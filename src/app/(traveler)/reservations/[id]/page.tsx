@@ -1,13 +1,17 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
   useBusinessDetail,
   useTravelerReservationDetail,
 } from '@/hooks/useLocal';
 import { useMyTrips } from '@/hooks/useTrips';
-import { formatCurrency, formatDate } from '@/lib/formatters';
+import { formatDate } from '@/lib/formatters';
+import { formatBookingQuote } from '@/lib/bookingCheckoutReview';
+import { useAuth } from '@/features/auth/AuthContext';
+import { useRegionStore } from '@/stores/region.store';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -19,9 +23,19 @@ import { Typography } from '@/design-system/components/Typography';
 import { VenueLocationMapCard } from '@/design-system/components/VenueLocationMapCard';
 
 export default function ReservationDetailPage() {
-  const params = useParams();
-  const router = useRouter();
-  const reservationId = typeof params?.id === 'string' ? params.id : '';
+  const params=useParams();
+  const reservationId=typeof params?.id==='string'?params.id:'';
+  const {user}=useAuth();
+  const region=useRegionStore(state=>state.regionCode);
+  const scope=getActiveQueryScope();
+  if(!user?._id||scope.userId!==user._id||scope.region!==region)return <Skeleton height={240}/>;
+  return <ScopedReservationDetail key={JSON.stringify([scope.userId,scope.region,reservationId])} reservationId={reservationId} scope={scope}/>;
+}
+function ScopedReservationDetail({reservationId,scope}:{reservationId:string;scope:QueryScope}){
+  const router=useRouter();
+  const mounted=useRef(false);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
+  const scopeCurrent=()=>{const active=getActiveQueryScope();return mounted.current&&active.userId===scope.userId&&active.region===scope.region;};
 
   const [tripModalOpen, setTripModalOpen] = useState(false);
   const [pinModalOpen, setPinModalOpen] = useState(false);
@@ -29,10 +43,11 @@ export default function ReservationDetailPage() {
   const {
     data: reservation,
     isLoading,
+    isFetching,
     isError,
     refetch,
   } = useTravelerReservationDetail(reservationId);
-  const { data: business } = useBusinessDetail(reservation?.businessId);
+  const { data: business } = useBusinessDetail(isError||isFetching?undefined:reservation?.businessId);
   const { data: tripsPages } = useMyTrips();
 
   const trips = useMemo(
@@ -40,9 +55,7 @@ export default function ReservationDetailPage() {
     [tripsPages],
   );
 
-  const hasCached = Boolean(reservation);
-
-  if (isLoading && !hasCached) {
+  if (isLoading || isFetching) {
     return (
       <div className="mx-auto max-w-4xl space-y-4">
         <Skeleton height={48} />
@@ -52,11 +65,11 @@ export default function ReservationDetailPage() {
     );
   }
 
-  if (isError && !reservation) {
+  if (isError) {
     return (
       <RetryErrorState
         title="Unable to Load Reservation"
-        message="Could not fetch reservation voucher details."
+        message="The current owned reservation could not be verified. Connect and refresh; an old cached pass cannot authorize access."
         onRetry={() => void refetch()}
       />
     );
@@ -76,16 +89,8 @@ export default function ReservationDetailPage() {
     );
   }
 
-  const totalMajor =
-    ((reservation as { totalAmountMinor?: number; priceSnapshotMinor?: number }).totalAmountMinor ??
-      (reservation as { priceSnapshotMinor?: number }).priceSnapshotMinor ??
-      0) / 100;
-  const currency = reservation.currency || 'INR';
-  const digitalKeyCode =
-    reservation.digitalKey?.code ||
-    reservation.digitalKey?.pin ||
-    reservation.bookingReference ||
-    reservation.id;
+  const quotedTotal=formatBookingQuote(reservation);
+  const knownConfirmed=reservation.status==='CONFIRMED';
   const inferredCategory = (() => {
     const raw = String(business?.category || '').toLowerCase();
     if (raw.includes('restaurant') || raw.includes('cafe') || raw.includes('dining')) return 'food';
@@ -107,6 +112,7 @@ export default function ReservationDetailPage() {
         </Button>
 
         <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={()=>void refetch()}>Refresh reservation status</Button>
           <Button
             variant="outline"
             size="sm"
@@ -130,56 +136,35 @@ export default function ReservationDetailPage() {
       <GlassCard variant="prominent" padding="lg">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5">
-            <Badge variant="success" size="sm">
-              {String(reservation.status || 'CONFIRMED').toUpperCase()} PASS
+            <Badge variant={knownConfirmed?'success':reservation.status==='CANCELLED'?'danger':'neutral'} size="sm">
+              {reservation.status==='UNKNOWN'?'Reservation status unavailable':reservation.status}
             </Badge>
             <Typography variant="h1" weight="bold" color="textPrimary">
-              {reservation.businessName || business?.businessName || 'Confirmed Reservation'}
+              {reservation.businessName || business?.businessName || 'Reservation'}
             </Typography>
             <Typography variant="caption" color="textSecondary">
-              Booking Ref: #{reservation.bookingReference || reservation.id}
+              Booking reference (not an access code): {reservation.bookingReference || 'Unavailable'}
             </Typography>
           </div>
 
-          {totalMajor > 0 && (
+          {(
             <div className="text-right tabular-nums">
               <Typography variant="caption" color="textSecondary">
-                RESERVATION TOTAL
+                RESERVATION QUOTE
               </Typography>
               <Typography variant="h1" weight="bold" color="textPrimary">
-                {formatCurrency(totalMajor, currency)}
+                {quotedTotal||'Amount unavailable'}
               </Typography>
             </div>
           )}
         </div>
       </GlassCard>
 
-      {/* Check-in Pass & Digital Key */}
+      {/* Current backend has no issued credential provenance. Never display a
+          derived/fallback code or raw old PIN, OTP, QR, WiFi or access fields. */}
       <Card variant="outlined" padding="md" className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <AppIcon name="qr-code" size={20} color="primary" />
-            <div>
-              <Typography variant="body" weight="bold" color="textPrimary">
-                Check-in Pass &amp; Digital Key
-              </Typography>
-              <Typography variant="caption" color="textSecondary">
-                Present this reference code at venue check-in
-              </Typography>
-            </div>
-          </div>
-          <Badge variant="info" size="md">
-            {digitalKeyCode}
-          </Badge>
-        </div>
-        {reservation.digitalKey?.wifiSsid && (
-          <Typography variant="caption" color="textSecondary">
-            Wi-Fi: {reservation.digitalKey.wifiSsid}
-            {reservation.digitalKey.wifiPassword
-              ? ` · Password: ${reservation.digitalKey.wifiPassword}`
-              : ''}
-          </Typography>
-        )}
+        <Typography variant="body" weight="bold" color="textPrimary">Check-in credentials unavailable</Typography>
+        <Typography variant="caption" color="textSecondary">A verified issued access credential is not available here. Confirm check-in instructions with the venue. Your booking reference is not an access code.</Typography>
       </Card>
 
       <Card variant="outlined" padding="md">
@@ -200,11 +185,11 @@ export default function ReservationDetailPage() {
               </span>
             </div>
           )}
-          {(reservation.serviceName || reservation.service?.serviceName) && (
+          {(reservation.serviceName) && (
             <div className="flex justify-between py-2.5">
               <span className="text-text-secondary">Service</span>
               <span className="font-semibold text-text-primary">
-                {reservation.serviceName || reservation.service?.serviceName}
+                {reservation.serviceName}
               </span>
             </div>
           )}
@@ -213,7 +198,7 @@ export default function ReservationDetailPage() {
 
       {business &&
         typeof business.latitude === 'number' &&
-        typeof business.longitude === 'number' && (
+        typeof business.longitude === 'number' && Number.isFinite(business.latitude) && Number.isFinite(business.longitude) && Math.abs(business.latitude)<=90 && Math.abs(business.longitude)<=180 && (business.latitude!==0||business.longitude!==0) && (
           <VenueLocationMapCard
             venueName={business.businessName}
             address={business.address}
@@ -222,7 +207,7 @@ export default function ReservationDetailPage() {
             latitude={business.latitude}
             longitude={business.longitude}
             googleMapsUrl={business.googleMapsUrl}
-            isConfirmedBooking
+            isConfirmedBooking={knownConfirmed}
             bookingRef={reservation.bookingReference}
           />
         )}
@@ -231,7 +216,7 @@ export default function ReservationDetailPage() {
         isOpen={tripModalOpen}
         onClose={() => setTripModalOpen(false)}
         title="Split Reservation with Trip"
-        description="Select a trip to prefill this reservation into a shared split expense."
+        description="Open an expense draft with the reservation title only. Enter what you actually paid in the selected destination currency; a quote is not proof of payment."
       >
         <div className="space-y-2">
           {trips.length === 0 ? (
@@ -246,8 +231,9 @@ export default function ReservationDetailPage() {
                 onClick={() => {
                   const title =
                     reservation.businessName || business?.businessName || 'Booked Stay';
+                  if(!scopeCurrent())return;
                   router.push(
-                    `/trips/${trip._id}/expenses/add?title=${encodeURIComponent(title)}&amount=${encodeURIComponent(String(totalMajor || 0))}&category=${inferredCategory}`,
+                    `/trips/${encodeURIComponent(trip._id)}/expenses/add?title=${encodeURIComponent(title)}&category=${inferredCategory}`,
                   );
                 }}
                 className="flex w-full items-center justify-between rounded-xl border p-3 text-left"
@@ -282,8 +268,9 @@ export default function ReservationDetailPage() {
                 onClick={() => {
                   const stopTitle =
                     reservation.businessName || business?.businessName || 'Booked Stop';
+                  if(!scopeCurrent())return;
                   router.push(
-                    `/trips/${trip._id}/stops/add?name=${encodeURIComponent(stopTitle)}`,
+                    `/trips/${encodeURIComponent(trip._id)}/stops/add?name=${encodeURIComponent(stopTitle)}`,
                   );
                 }}
                 className="flex w-full items-center justify-between rounded-xl border p-3 text-left"

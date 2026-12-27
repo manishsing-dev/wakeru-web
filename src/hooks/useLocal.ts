@@ -9,6 +9,7 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { useRegionStore } from '@/stores/region.store';
 import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
 import { sameClaimScope } from '@/lib/settlementClaimNotifications';
+import { liveReservationVoucher } from '@/lib/reservationVoucherProof';
 import {
   buildMasterLookupIndex,
   filterActiveSorted,
@@ -50,7 +51,6 @@ const MASTER_BOOTSTRAP_STORAGE_PREFIX = 'wakeru:master_bootstrap:';
 const GEO_STORAGE_PREFIX = 'wakeru:geo:';
 const FX_STORAGE_PREFIX = 'wakeru:fx:';
 const BOOKINGS_VAULT_KEY = 'wakeru:voucher_bookings_v1';
-const VOUCHERS_VAULT_KEY = 'wakeru:vouchers_v1';
 const MASTER_STALE_TIME_MS = 1000 * 60 * 60 * 12;
 const MASTER_GC_TIME_MS = 1000 * 60 * 60 * 24;
 const GEO_STALE_TIME_MS = 1000 * 60 * 60 * 12;
@@ -108,18 +108,6 @@ function getCachedBookings(): BookingRequest[] {
   return map ? Object.values(map) : [];
 }
 
-
-function saveCachedVoucher(resv: Reservation): void {
-  if (!resv?.id) return;
-  const existing = readStorageJson<Record<string, Reservation>>(VOUCHERS_VAULT_KEY) || {};
-  existing[resv.id] = resv;
-  writeStorageJson(VOUCHERS_VAULT_KEY, existing);
-}
-
-function getCachedVoucher(id: string): Reservation | undefined {
-  const map = readStorageJson<Record<string, Reservation>>(VOUCHERS_VAULT_KEY);
-  return map?.[id];
-}
 
 // ============================================================
 // Discovery & Business Hooks
@@ -293,25 +281,23 @@ export function useTravelerBookingDetail(id?: string) {
   });
 }
 
-export function useTravelerReservationDetail(id?: string) {
+/** Current-owner live reservation metadata only. Existing vault storage is left
+ * untouched; it cannot prove account/region ownership or credential validity. */
+export function useTravelerReservationDetail(id?:string){
+  const scope=getActiveQueryScope();
   return useQuery({
-    queryKey: queryKeys.local.travelerReservationDetail(id || ''),
-    queryFn: async () => {
-      if (!id) return null;
-      try {
-        const res = await localDiscoverApi.getTravelerReservationDetail(id);
-        const data = res?.data ?? null;
-        if (data) saveCachedVoucher(data);
-        return data;
-      } catch (err) {
-        const cached = getCachedVoucher(id);
-        if (cached) return cached;
-        throw err;
-      }
+    queryKey:queryKeys.local.travelerReservationDetail(id||''),
+    queryFn:async()=>{
+      if(!id)return null;
+      const result=await localDiscoverApi.getTravelerReservationDetail(id);
+      if(!sameClaimScope(scope,getActiveQueryScope()))throw Error('Reservation account changed');
+      const voucher=liveReservationVoucher(result?.data,id,scope);
+      if(!voucher)throw Error('Reservation ownership or identity unavailable');
+      return voucher;
     },
-    initialData: () => (id ? getCachedVoucher(id) : undefined),
-    initialDataUpdatedAt: 0,
-    enabled: Boolean(id),
+    enabled:Boolean(id)&&scope.userId!=='anon',
+    staleTime:0,
+    retry:false,
   });
 }
 
