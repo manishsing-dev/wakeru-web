@@ -715,7 +715,7 @@ export default function ServicesPage() {
 
   if(businessLoading)return <div role="status" className="p-4 text-secondary">Verifying listing…</div>;
   if(!business)return <div role="alert" className="space-y-3 rounded-lg border border-default p-4">
-    <Typography variant="h3" weight="bold" color="textPrimary">Listing unavailable</Typography>
+    <h2 className="text-lg font-semibold text-primary">Listing unavailable</h2>
     <p className="text-sm text-secondary">Verify the listing before viewing or changing its services.</p>
     <Button size="sm" variant="outline" onClick={()=>void refetchBusiness()}>Retry listing</Button>
     <Button size="sm" variant="ghost" onClick={()=>router.push('/vendor/businesses')}>My Listings</Button>

@@ -482,7 +482,7 @@ export default function BusinessDetailClientPage() {
     );
   };
 
-  const handleMessageVendor = () => {
+  const handleMessageVendor = (service?:BusinessService) => {
     if (isOwnerPreview) {
       router.push('/vendor/inbox');
       return;
@@ -490,7 +490,7 @@ export default function BusinessDetailClientPage() {
     startConversation.mutate(
       {
         businessId: business.id,
-        message: `Hi ${business.businessName}, I have a question before booking.`,
+        message: service ? `Hi ${business.businessName}, could you confirm the price and availability for ${service.serviceName||service.name||service.id}?` : `Hi ${business.businessName}, I have a question before booking.`,
       },
       {
         onSuccess: (res) => {
@@ -781,7 +781,7 @@ export default function BusinessDetailClientPage() {
                   <Button
                     variant="primary"
                     size="sm"
-                    onClick={handleMessageVendor}
+                    onClick={()=>handleMessageVendor()}
                   >
                     Message host
                   </Button>
@@ -845,7 +845,7 @@ export default function BusinessDetailClientPage() {
                           <Button
                             variant="primary"
                             size="sm"
-                            onClick={rate&&!rate.quote?()=>handleOpenBooking(svc):handleMessageVendor}
+                            onClick={rate&&!rate.quote?()=>handleOpenBooking(svc):()=>handleMessageVendor(svc)}
                           >
                             {rate&&!rate.quote?'Request booking':rate?.quote?'Request quote':'Ask host'}
                           </Button>
@@ -1046,7 +1046,7 @@ export default function BusinessDetailClientPage() {
                 size="sm"
                 fullWidth
                 isLoading={startConversation.isPending}
-                onClick={handleMessageVendor}
+                onClick={()=>handleMessageVendor()}
                 leftIcon={<AppIcon name="message-circle" size={14} />}
               >
                 {isOwnerPreview ? 'Open Vendor Inbox' : 'Message Host'}

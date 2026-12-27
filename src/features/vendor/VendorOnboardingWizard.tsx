@@ -145,7 +145,7 @@ export function VendorOnboardingWizard() {
   const defaultIso = getDefaultCountryIsoForRegion(regionCode);
   const [geo, setGeo] = useState<GeoLocationSelection>(() => ({
     countryIso2: defaultIso,
-    countryName: 'India',
+    countryName: '',
     stateCode: '',
     stateName: '',
     city: '',
@@ -203,7 +203,7 @@ export function VendorOnboardingWizard() {
     () => countries.find((c) => c.iso2 === geo.countryIso2),
     [countries, geo.countryIso2],
   );
-  const effectiveCountryName = geo.countryName.trim() || resolvedCountryObj?.name || 'India';
+  const effectiveCountryName = geo.countryName.trim() || resolvedCountryObj?.name || '';
 
   // Completion derivation from live server state
   const accountDone = hasVendor;
@@ -419,6 +419,7 @@ export function VendorOnboardingWizard() {
       categoryRef.current?.focus();
       return;
     }
+    if(!effectiveCountryName){setStepError('Select a valid country in the current region.');return;}
     if (!geo.city.trim()) {
       setStepError('City is required.');
       return;
