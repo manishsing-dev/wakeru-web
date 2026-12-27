@@ -436,3 +436,120 @@ test('WAK vendor reservation access canaries withheld; malformed or uncertain co
   expect(await page.locator('main').innerText()).not.toMatch(/QA-REFERENCE|SYNTHETIC_|¥0/);
   expect(completionCalls).toEqual(['reservation-canary','internal-no-ref']);
 });
+
+test('vendor inquiry proof rejects incomplete and cross-listing records and confirms only the exact status update', async ({page, baseURL}) => {
+  await authenticateAsVendor(page, baseURL!);
+  await page.setViewportSize({width:390,height:844});
+  const row = {
+    id:'lead-proof',businessId:'biz_qa',regionCode:'IN',travelerName:'Synthetic guest',
+    travelerEmail:'guest-proof@example.test',travelerPhone:'+91 98765 43210',
+    status:'NEW',interactionType:'availability_request',createdAt:'2026-12-27T07:00:00Z',
+    travelerContext:{enquiryNote:'Is a room still available?'},vendorNotes:'Internal team note',
+  };
+  let mode: 'failed'|'incomplete'|'valid'|'empty' = 'failed';
+  let updates = 0;
+  await page.route('**/api/v1/vendor/businesses/biz_qa/leads**', route => {
+    const p = Number(new URL(route.request().url()).searchParams.get('page') || 1);
+    if (mode === 'failed') return route.fulfill({json:{success:false,data:[row]}});
+    if (mode === 'incomplete') return route.fulfill({json:{
+      success:true, data:[row], pagination:{page:p,limit:1,total:2,totalPages:2},
+    }});
+    const data = mode === 'empty' ? [] : [row];
+    return route.fulfill({json:{success:true,data,leads:data,pagination:{page:p,limit:50,total:data.length,totalPages:data.length?1:0}}});
+  });
+  await page.route('**/api/v1/vendor/leads/*/status', route => {
+    updates++;
+    expect(route.request().postDataJSON()).toEqual({status:'contacted'});
+    mode = 'failed';
+    return route.fulfill({json:{success:true,data:{...row,id:'wrong-lead',status:'contacted'}}});
+  });
+  await page.goto('/vendor/businesses/biz_qa/leads');
+  await expect(page.getByText('Inquiry counts unavailable')).toBeVisible();
+  await expect(page.getByText('Could not load traveler inquiries')).toBeVisible();
+  await expect(page.getByText('No inquiries yet')).toHaveCount(0);
+  await expect(page.getByText('Synthetic guest')).toHaveCount(0);
+  mode='incomplete';
+  await page.getByRole('button',{name:'Retry inquiries'}).click();
+  await expect(page.getByText('Could not load traveler inquiries')).toBeVisible();
+  await expect(page.getByText('Synthetic guest')).toHaveCount(0);
+  expect(updates).toBe(0);
+  mode='valid';
+  await page.getByRole('button',{name:'Retry inquiries'}).click();
+  await expect(page.getByText('1 new to review')).toBeVisible();
+  await page.getByRole('row',{name:/Synthetic guest/}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByText('Is a room still available?',{exact:true})).toBeVisible();
+  await expect(dialog.getByText('Recorded notes')).toBeVisible();
+  await expect(dialog.getByText('Internal team note')).toBeVisible();
+  await expect(dialog.getByRole('link',{name:'WhatsApp'})).toHaveAttribute('href','https://wa.me/919876543210');
+  await dialog.getByRole('button',{name:'Mark contacted'}).click();
+  await expect(page.getByText('Inquiry counts unavailable')).toBeVisible();
+  await expect(page.getByText('Could not load traveler inquiries')).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Synthetic guest')).toHaveCount(0);
+  await expect(page.getByText('guest-proof@example.test')).toHaveCount(0);
+  await expect(page.getByText('1 new to review')).toHaveCount(0);
+  expect(updates).toBe(1);
+  mode='empty';
+  await page.getByRole('button',{name:'Retry inquiries'}).click();
+  await expect(page.getByText('No inquiries yet')).toBeVisible();
+  await expect(page.getByText('0 new to review')).toBeVisible();
+});
+
+test('vendor inbox requires an exact listing for lead activity and hides foreign or unavailable inquiries', async ({page,baseURL})=>{
+  await authenticateAsVendor(page,baseURL!);
+  const directory=[
+    {id:'biz_qa',businessName:'Fixture hotel',vendorId:'ven_qa',regionCode:'IN',status:'active'},
+    {id:'biz_other',businessName:'Fixture studio',vendorId:'ven_qa',regionCode:'IN',status:'active'},
+  ];
+  const loaded: string[]=[];
+  let messageMode: 'failed'|'foreign'|'empty'='failed';
+  let otherFailed=true;
+  const listForHotel=Array.from({length:21},(_,i)=>({
+    id:'hotel-lead-'+i,businessId:'biz_qa',regionCode:'IN',travelerEmail:'hotel'+i+'@example.test',
+    interactionType:'enquiry',status:'new',createdAt:'2026-12-27T07:00:00Z',
+  }));
+  await page.route(/\/api\/v1\/vendor\/businesses(?:\?.*)?$/, route=>route.fulfill({json:{success:true,data:directory}}));
+  await page.route('**/api/v1/vendor/inbox/conversations**',route=>route.fulfill({json:{
+    success:messageMode!=='failed',
+    data:messageMode==='foreign'?[{id:'foreign-conv',businessId:'outside-directory',unreadByVendor:1,travelerName:'Foreign private contact',lastMessageAt:null}]:[],
+  }}));
+  await page.route(/\/api\/v1\/vendor\/businesses\/[^/]+\/leads(?:\?.*)?$/, route=>{
+    const url=new URL(route.request().url());
+    const target=url.pathname.split('/').at(-2)!;
+    const p=Number(url.searchParams.get('page')||1);
+    loaded.push(target+':'+p);
+    const data=target==='biz_qa' ? (p===1?listForHotel.slice(0,20):listForHotel.slice(20))
+      : otherFailed ? [listForHotel[0]] : [];
+    const total=target==='biz_qa'?21:data.length;
+    return route.fulfill({json:{success:true,data,pagination:{page:p,limit:20,total,totalPages:Math.ceil(total/20)}}});
+  });
+  await page.goto('/vendor/inbox');
+  await expect(page.getByText('Could not load messages')).toBeVisible();
+  await expect(page.getByText('No Messages Yet')).toHaveCount(0);
+  messageMode='foreign';
+  await page.getByRole('button',{name:'Retry messages'}).click();
+  await expect(page.getByText('Could not load messages')).toBeVisible();
+  await expect(page.getByText('Foreign private contact')).toHaveCount(0);
+  messageMode='empty';
+  await page.getByRole('button',{name:'Retry messages'}).click();
+  await expect(page.getByText('No Messages Yet')).toBeVisible();
+  await page.getByRole('tab',{name:'Lead Activity'}).click();
+  await expect(page.getByText('Choose a listing to view leads')).toBeVisible();
+  expect(loaded).toEqual([]);
+  const listing=page.getByLabel('Listing for lead activity');
+  await listing.selectOption('biz_qa');
+  await expect(page.getByText('Showing 1–20 of 21 inquiries')).toBeVisible();
+  await expect(page.getByText('hotel0@example.test')).toBeVisible();
+  expect(loaded).toEqual(['biz_qa:1','biz_qa:2']);
+  await page.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(page.getByText('hotel20@example.test')).toBeVisible();
+  await listing.selectOption('biz_other');
+  await expect(page.getByText('Could not load lead activity')).toBeVisible();
+  await expect(page.getByText('hotel20@example.test')).toHaveCount(0);
+  await expect(page.getByText('hotel0@example.test')).toHaveCount(0);
+  await expect(page.getByText('No Lead Interactions Yet')).toHaveCount(0);
+  otherFailed=false;
+  await page.getByRole('button',{name:'Retry lead activity'}).click();
+  await expect(page.getByText('No Lead Interactions Yet')).toBeVisible();
+});

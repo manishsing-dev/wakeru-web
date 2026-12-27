@@ -47,6 +47,7 @@ export interface AdminListParams {
   view?: 'summary' | 'full';
   fields?: string;
   signal?: AbortSignal;
+  regionCode?: RegionCode;
 }
 
 export const localAdminApi = {
@@ -83,28 +84,31 @@ export const localAdminApi = {
         ...(opts.fields ? { fields: opts.fields } : {}),
       },
       ...(opts.signal ? { signal: opts.signal } : {}),
+      regionCode: opts.regionCode,
     });
   },
 
-  getBusinessById: (id: string, options?: { view?: 'summary' | 'full'; signal?: AbortSignal }) =>
+  getBusinessById: (id: string, options?: { view?: 'summary' | 'full'; signal?: AbortSignal; regionCode?: RegionCode }) =>
     apiClient.get<{ success: boolean; data: Business }>(
       `/admin/businesses/${id}`,
       {
         ...(options?.view ? { params: { view: options.view } } : {}),
         ...(options?.signal ? { signal: options.signal } : {}),
+        regionCode: options?.regionCode,
       },
     ),
 
   getBusinessSection: <T = Record<string, unknown>>(
     id: string,
     section: 'media' | 'services' | 'offers' | 'verifications' | 'campaigns',
-    params?: { page?: number; limit?: number; signal?: AbortSignal },
+    params?: { page?: number; limit?: number; signal?: AbortSignal; regionCode?: RegionCode },
   ) =>
     apiClient.get<{ success: boolean; data: T[]; pagination?: AdminPagination }>(
       `/admin/businesses/${id}/${section}`,
       {
         params: { page: params?.page ?? 1, limit: params?.limit ?? 20 },
         ...(params?.signal ? { signal: params.signal } : {}),
+        regionCode: params?.regionCode,
       },
     ),
 
@@ -151,29 +155,33 @@ export const localAdminApi = {
         rejectionNote?: string;
       }>;
     },
+    regionCode?: RegionCode,
   ) =>
     fetchClient<Record<string, unknown>>(
       `/admin/verifications/${verificationId}/review`,
       {
         method: 'POST',
         body: payload,
+        regionCode, skipRetry: true, skipAuthRefresh: true,
       },
     ),
 
   reviewVerificationDocument: (
     documentId: string,
     data: { status: 'verified' | 'rejected'; rejectionNote?: string },
+    regionCode?: RegionCode,
   ) =>
     apiClient.patch<{ success: boolean; data: Record<string, unknown> }>(
       `/admin/verifications/documents/${documentId}/review`,
       data,
+      { regionCode, skipRetry: true, skipAuthRefresh: true },
     ),
 
-  getVerificationDocumentSignedUrl: (documentId: string) =>
+  getVerificationDocumentSignedUrl: (documentId: string, regionCode?: RegionCode) =>
     apiClient.get<{
       success: boolean;
       data: { signedUrl: string; expiresAt: string; isPrivate: boolean };
-    }>(`/admin/verifications/documents/${documentId}/signed-url`),
+    }>(`/admin/verifications/documents/${documentId}/signed-url`, { regionCode, skipRetry: true, skipAuthRefresh: true }),
 
   getMediaQueue: (params?: { page?: number; limit?: number; status?: string; view?: 'summary' | 'full'; signal?: AbortSignal }) =>
     apiClient.get<{ success: boolean; data: BusinessMedia[]; pagination?: AdminPagination }>('/admin/media', {

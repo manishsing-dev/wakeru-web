@@ -1,3 +1,4 @@
+import { trustedReleaseLink } from '@/lib/trustedUpdateLink';
 import { useQuery } from '@tanstack/react-query';
 import { appReleaseApi, type IAppReleaseData } from '@/api/appRelease';
 
@@ -24,7 +25,9 @@ export function useAppRelease(platform = 'web') {
     queryKey: [...LATEST_RELEASE_QUERY_KEY, platform],
     queryFn: async () => {
       const res = await appReleaseApi.getLatestRelease(platform);
-      return res?.data || buildUnavailableRelease(platform);
+      const release = res.data;
+      if (res.success !== true || release?.platform !== platform || !release.isActive || !trustedReleaseLink(release.downloadUrl, platform)) return buildUnavailableRelease(platform);
+      return release;
     },
     staleTime: 10 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
@@ -39,7 +42,7 @@ export function useAppRelease(platform = 'web') {
   return {
     release,
     isAvailable,
-    downloadUrl: isAvailable ? release.downloadUrl : null,
+    downloadUrl: isAvailable ? trustedReleaseLink(release.downloadUrl, platform) : null,
     version: isAvailable ? release.version : null,
     displayLabel:
       isAvailable

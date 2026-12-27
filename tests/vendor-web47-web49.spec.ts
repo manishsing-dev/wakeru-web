@@ -209,6 +209,7 @@ test('WEB-49: failed KYC read shows unavailable status with retry instead of MIS
             body: JSON.stringify({
               success: true,
               data: {
+                businessId: 'biz_qa',
                 status: 'verified',
                 kycState: 'APPROVED_LIVE',
                 requiredDocuments: [
@@ -216,10 +217,10 @@ test('WEB-49: failed KYC read shows unavailable status with retry instead of MIS
                   { key: 'payout_kyc', label: 'Bank / Payout KYC', hint: 'Cancelled cheque', isRequired: true },
                 ],
                 verificationRecord: {
-                  status: 'verified',
+                  id:'verification_qa',businessId:'biz_qa',status: 'verified',
                   documents: [
-                    { id: 'd1', documentType: 'id_proof', documentUrl: 'private-kyc://id', status: 'verified' },
-                    { id: 'd2', documentType: 'payout_kyc', documentUrl: 'private-kyc://bank', status: 'verified' },
+                    { id: 'd1', verificationId:'verification_qa',documentType: 'id_proof', documentUrl: 'private-kyc://biz_qa/id.pdf', status: 'verified',privateUploadProvenance:'verified_private_receipt',metadataJson:{provider:'local_private',publicId:'biz_qa/id.pdf',isPrivate:true} },
+                    { id: 'd2', verificationId:'verification_qa',documentType: 'payout_kyc', documentUrl: 'private-kyc://biz_qa/bank.pdf', status: 'verified',privateUploadProvenance:'verified_private_receipt',metadataJson:{provider:'local_private',publicId:'biz_qa/bank.pdf',isPrivate:true} },
                   ],
                   history: [],
                 },
@@ -238,4 +239,87 @@ test('WEB-49: failed KYC read shows unavailable status with retry instead of MIS
   await page.getByRole('button', { name: /Try Again/i }).click();
   await expect(page.getByText('2 / 2 ready')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('MISSING', { exact: true })).toHaveCount(0);
+});
+
+test('vendor KYC private preview and upload reject unverified scope, public fallback and missing receipt', async ({page,baseURL})=>{
+  await authenticateAsVendor(page,baseURL!);
+  await page.addInitScript(()=>{
+    const fixture=window as unknown as {openedKyc:string[];open:(url?:string|URL)=>null};
+    fixture.openedKyc=[];
+    fixture.open=(url)=>{fixture.openedKyc.push(String(url));return null;};
+  });
+  const existing={id:'doc_qa',verificationId:'ver_qa',documentType:'id_proof',documentUrl:'private-kyc://biz_qa/id.pdf',
+    status:'pending',privateUploadProvenance:'verified_private_receipt',metadataJson:{provider:'local_private',publicId:'biz_qa/id.pdf',isPrivate:true}};
+  let mismatched=true;
+  let legacy=true;
+  let submitted=false;
+  let uploadVerified=false;
+  let previewMode:'public'|'foreign'|'private'='public';
+  const submissions:unknown[]=[];
+  const receipt='synthetic-one-time-upload-receipt';
+  const stagedMeta={provider:'local_private',publicId:'biz_qa/proof.pdf',mimeType:'application/pdf',originalName:'proof.pdf',fileSizeBytes:12,isPrivate:true,uploadReceipt:receipt};
+  await page.route('**/api/v1/vendor/businesses/biz_qa/verification',route=>{
+    if(route.request().method()==='POST'){
+      submissions.push(route.request().postDataJSON());
+      submitted=true;
+      return route.fulfill({json:{success:true,data:{businessId:'biz_qa',verificationId:'ver_qa',status:'under_review'}}});
+    }
+    return route.fulfill({json:{success:true,data:{
+      businessId:mismatched?'another-business':'biz_qa',status:submitted?'under_review':'pending',kycState:submitted?'UNDER_REVIEW':'DRAFT',
+      requiredDocuments:[{key:'id_proof',label:'Government Photo ID',hint:'Passport / PAN',isRequired:true}],
+      verificationRecord:{id:'ver_qa',businessId:'biz_qa',documents:[{...existing,privateUploadProvenance:legacy?'review_required':'verified_private_receipt'}],history:[]},
+      listingLaunch:{paymentMode:'DIRECT',requiresPayoutVerification:false,blocker:null},
+    }}});
+  });
+  await page.route('**/api/v1/vendor/businesses/biz_qa/verification/documents/doc_qa/signed-url',route=>{
+    const exp=Math.floor(Date.now()/1000)+600;
+    const key=previewMode==='foreign'?'other-biz/id.pdf':'biz_qa/id.pdf';
+    return route.fulfill({json:{success:true,data:{
+      signedUrl:previewMode==='public'?'https://public.example.test/id.pdf':`/api/v1/vendor/assets/kyc/download?key=${encodeURIComponent(key)}&expires=${exp}&sig=${'a'.repeat(64)}`,
+      expiresAt:new Date(exp*1000).toISOString(),isPrivate:previewMode!=='public',
+    }}});
+  });
+  await page.route('**/api/v1/vendor/businesses/biz_qa/verification/documents/upload',route=>route.fulfill({json:{
+    success:true,data:{documentType:'id_proof',documentUrl:'private-kyc://biz_qa/proof.pdf',
+      ...(uploadVerified?{uploadReceipt:receipt,metadataJson:stagedMeta}:{metadataJson:{provider:'local_private',publicId:'biz_qa/proof.pdf',isPrivate:true}}),
+    },
+  }}));
+  await page.goto('/vendor/businesses/biz_qa/verification');
+  await expect(page.getByText('Could not load verification documents')).toBeVisible();
+  await expect(page.getByRole('button',{name:'View Secure Copy'})).toHaveCount(0);
+  mismatched=false;
+  await page.getByRole('button',{name:'Try Again'}).click();
+  const preview=page.getByRole('button',{name:'View Secure Copy'});
+  await expect(page.getByText('Re-upload required',{exact:true})).toBeVisible();
+  await expect(preview).toBeDisabled();
+  await expect(page.getByRole('button',{name:'Submit for Verification'})).toBeDisabled();
+  legacy=false;
+  await page.reload();
+  await expect(preview).toBeEnabled();
+  await preview.click();
+  await expect(page.getByText(/A current private access link could not be verified/)).toBeVisible();
+  expect(await page.evaluate(()=> (window as unknown as {openedKyc:string[]}).openedKyc)).toEqual([]);
+  previewMode='foreign';
+  await preview.click();
+  await expect(preview).toBeEnabled();
+  expect(await page.evaluate(()=> (window as unknown as {openedKyc:string[]}).openedKyc)).toEqual([]);
+  previewMode='private';
+  await preview.click();
+  await expect.poll(()=>page.evaluate(()=> (window as unknown as {openedKyc:string[]}).openedKyc.length)).toBe(1);
+  const opened=await page.evaluate(()=> (window as unknown as {openedKyc:string[]}).openedKyc[0]);
+  expect(opened).toContain('/api/v1/vendor/assets/kyc/download?key=biz_qa%2Fid.pdf');
+  const file=page.getByLabel(/Upload PDF/);
+  await file.setInputFiles({name:'proof.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF fixture')});
+  await expect(page.getByText(/did not return a verified private receipt/).first()).toBeVisible();
+  await expect(page.getByText('Staged: proof.pdf')).toHaveCount(0);
+  expect(submissions).toHaveLength(0);
+  uploadVerified=true;
+  await file.setInputFiles([]);
+  await file.setInputFiles({name:'proof.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF fixture')});
+  await expect(page.getByText('Staged: proof.pdf')).toBeVisible();
+  await expect(page.getByText(receipt)).toHaveCount(0);
+  await page.getByRole('button',{name:'Submit for Verification'}).click();
+  await expect.poll(()=>submissions).toEqual([{documents:[{documentType:'id_proof',documentUrl:'private-kyc://biz_qa/proof.pdf',metadataJson:stagedMeta}],enforceRequiredDocs:true}]);
+  await expect(page.getByText(/Verification Under Review/)).toBeVisible();
+  await expect(page.getByText('Staged: proof.pdf')).toHaveCount(0);
 });

@@ -1,8 +1,14 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { localVendorApi } from '@/api/vendor';
+import { type RegionCode } from '@/api/client';
+import { useAuth } from '@/features/auth/AuthContext';
+import { useRegionStore } from '@/stores/region.store';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { sameClaimScope } from '@/lib/settlementClaimNotifications';
+import { privateKycReviewIdentity, validPrivateKycUpload, validRetainedKycDocument, verifiedPrivateKycUrl } from '@/lib/privateKycProof';
 import {
   useBusinessVerification,
   useUpdateVendorBusiness,
@@ -30,12 +36,15 @@ interface RequiredDocItem {
 interface ExistingVerificationDoc {
   id: string;
   documentType: string;
+  verificationId?: string;
+  updatedAt?: string;
   documentUrl: string;
   status: string;
   rejectionNote?: string | null;
   issuedAt?: string | null;
   expiresAt?: string | null;
   metadataJson?: Record<string, unknown>;
+  privateUploadProvenance?: 'verified_private_receipt' | 'review_required';
 }
 
 interface PendingDocUpload {
@@ -45,6 +54,7 @@ interface PendingDocUpload {
   expiresAt?: string;
   metadataJson?: Record<string, unknown>;
   fileName?: string;
+  uploadReceipt: string;
 }
 
 function docStatusVariant(status: string) {
@@ -56,8 +66,25 @@ function docStatusVariant(status: string) {
 
 export default function BusinessVerificationPage() {
   const params = useParams();
-  const router = useRouter();
   const id = params.id as string;
+  const { user, isAuthenticated } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  if (!isAuthenticated || user?._id !== scope.userId || region !== scope.region) {
+    return <Card padding="md" role="status">Checking vendor account and region…</Card>;
+  }
+  return <VerificationWorkspace key={JSON.stringify([id, scope.userId, scope.region])} id={id} scope={scope} region={region} />;
+}
+
+function VerificationWorkspace({id,scope,region}: {id:string;scope:QueryScope;region:RegionCode}) {
+  const router = useRouter();
+  const active = useRef(true);
+  const proof = useRef<ExistingVerificationDoc[] | null>(null);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  const sameWorkspace = () => active.current && sameClaimScope(scope, getActiveQueryScope());
 
   const { data: business } = useVendorBusinessDetail(id);
   const {
@@ -65,7 +92,6 @@ export default function BusinessVerificationPage() {
     isLoading,
     isError: verificationError,
     isFetching: verificationFetching,
-    error: verificationErr,
     refetch,
   } = useBusinessVerification(id);
   const updateListing = useUpdateVendorBusiness();
@@ -108,10 +134,11 @@ export default function BusinessVerificationPage() {
   const requiredDocs = useMemo(() => verificationData.requiredDocuments ?? [], [verificationData.requiredDocuments]);
   const launchBlocker = launch ? launch.blocker : 'Launch requirements are unavailable. Retry before submitting.';
   const savePaymentMode = async (mode: 'DIRECT' | 'WAKERU_COLLECTED') => {
+    if (!verificationRaw || verificationFetching || !sameWorkspace()) return;
     setFormError(null);
     try {
-      await updateListing.mutateAsync({ id, data: { listingPaymentMode: mode } });
-      await refetch();
+      await updateListing.mutateAsync({ id, data: { listingPaymentMode: mode }, reviewScope: {scope,region} });
+      if (sameWorkspace()) await refetch();
     } catch (error) {
       setFormError(normalizeApiError(error).message);
     }
@@ -122,6 +149,10 @@ export default function BusinessVerificationPage() {
     [verificationData.verificationRecord?.documents],
   );
   const historyList = verificationData.verificationRecord?.history ?? [];
+  useEffect(() => {
+    proof.current = verificationRaw && !verificationFetching ? existingDocs : null;
+    return () => { proof.current = null; };
+  }, [verificationRaw, verificationFetching, existingDocs]);
 
   const verifStatus = String(
     verificationData.status || business?.verificationStatus || 'pending',
@@ -152,19 +183,24 @@ export default function BusinessVerificationPage() {
       .filter((reqDoc) => {
         if (stagedDocs[reqDoc.key]) return false;
         const existing = latestExistingByType.get(reqDoc.key);
-        if (!existing) return true;
+        if (!existing || !validRetainedKycDocument(existing,id)) return true;
         const st = String(existing.status || '').toLowerCase();
-        if (st === 'rejected' || st === 'expired') return true;
+        if (st !== 'pending' && st !== 'verified') return true;
         if (existing.expiresAt && new Date(existing.expiresAt) <= now) return true;
         return false;
       })
       .map((d) => d.key);
-  }, [requiredDocs, stagedDocs, latestExistingByType]);
+  }, [requiredDocs, stagedDocs, latestExistingByType,id]);
 
   const handleFileSelected = async (docKey: string, file: File | null) => {
-    if (!file) return;
+    if (!file || !verificationRaw || verificationFetching || !sameWorkspace() || uploadingKey || submitVerificationMutation.isPending ||
+        !requiredDocs.some(doc => doc.key === docKey)) return;
     setFormError(null);
 
+    if (!['application/pdf','image/jpeg','image/png','image/webp'].includes(file.type)) {
+      setFormError('Choose a PDF, JPEG, PNG, or WEBP document.');
+      return;
+    }
     if (file.size > 10 * 1024 * 1024) {
       setFormError('Document exceeds 10MB limit. Please upload a smaller PDF or image.');
       return;
@@ -189,46 +225,57 @@ export default function BusinessVerificationPage() {
         documentType: docKey,
         expiresAt: expiresIso,
       });
+      if (!sameWorkspace()) return;
       const payload = res.data;
+      if (!validPrivateKycUpload(res,id,docKey) || !payload.uploadReceipt || payload.expiresAt !== expiresIso) {
+        throw Error('The upload did not return a verified receipt for this document. Upload again before submitting.');
+      }
       setStagedDocs((prev) => ({
         ...prev,
         [docKey]: {
-          documentType: payload.documentType || docKey,
+          documentType: payload.documentType,
           documentUrl: payload.documentUrl,
           issuedAt: payload.issuedAt,
           expiresAt: payload.expiresAt || expiresIso,
           metadataJson: payload.metadataJson,
           fileName: file.name,
+          uploadReceipt: payload.uploadReceipt!,
         },
       }));
-      showToast.success('Document Staged', `${file.name} uploaded securely.`);
+      showToast.success('Document Staged', 'Private upload receipt verified.');
     } catch (err) {
+      if (!sameWorkspace()) return;
       const normalized = normalizeApiError(err);
       setFormError(normalized.message);
       showToast.error('Upload Failed', normalized.message);
     } finally {
-      setUploadingKey(null);
+      if (sameWorkspace()) { setUploadingKey(null); uploadDocMutation.reset(); }
     }
   };
 
   const handleOpenSignedDoc = async (documentId: string) => {
+    const requestedDoc = proof.current?.find(doc => doc.id === documentId);
+    const requestedIdentity = requestedDoc && privateKycReviewIdentity(requestedDoc,id);
+    if (!sameWorkspace() || openingDocId || !requestedIdentity) return;
     setOpeningDocId(documentId);
     try {
-      const res = await localVendorApi.getKycDocumentSignedUrl(id, documentId);
-      const url = res.data?.signedUrl;
-      if (url) {
-        window.open(url, '_blank', 'noopener,noreferrer');
-      }
-    } catch (err) {
-      showToast.fromError(err, 'Preview Failed');
+      const res = await localVendorApi.getKycDocumentSignedUrl(id, documentId, { regionCode: region });
+      if (!sameWorkspace()) return;
+      const doc = proof.current?.find(item => item.id === documentId);
+      if (!doc || privateKycReviewIdentity(doc,id) !== requestedIdentity) throw Error('The document changed. Refresh verification before viewing.');
+      const url = verifiedPrivateKycUrl(res, doc, id, window.location.origin);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch {
+      if (sameWorkspace()) setFormError('A current private access link could not be verified. Re-upload or contact support if the document uses legacy storage.');
     } finally {
-      setOpeningDocId(null);
+      if (sameWorkspace()) setOpeningDocId(null);
     }
   };
 
   const handleSubmitKyc = async () => {
     setFormError(null);
-    if (launchBlocker || updateListing.isPending) return;
+    if (launchBlocker || updateListing.isPending || isUnderReview || verificationFetching || !verificationRaw ||
+        !sameWorkspace() || uploadDocMutation.isPending || submitVerificationMutation.isPending) return;
     const docsPayload = Object.values(stagedDocs).map((d) => ({
       documentType: d.documentType,
       documentUrl: d.documentUrl,
@@ -254,13 +301,18 @@ export default function BusinessVerificationPage() {
         documents: docsPayload,
         enforceRequiredDocs: true,
       });
+      if (!sameWorkspace()) return;
       setStagedDocs({});
       showToast.success('Submitted for Review', 'Mandatory KYC documents sent to compliance team.');
       void refetch();
     } catch (err) {
+      if (!sameWorkspace()) return;
       const normalized = normalizeApiError(err);
       setFormError(normalized.message);
-      showToast.error('Submission Failed', normalized.message);
+      showToast.error('Submission could not be confirmed', normalized.message);
+      void refetch();
+    } finally {
+      submitVerificationMutation.reset();
     }
   };
 
@@ -271,6 +323,14 @@ export default function BusinessVerificationPage() {
         <Skeleton height={160} />
       </div>
     );
+  }
+
+  if (!verificationRaw || verificationError) {
+    return <div className="mx-auto max-w-7xl space-y-4">
+      <PageHeader title="KYC & Verification Documents" backLabel="Details" onBack={() => router.push(`/vendor/businesses/${id}`)} />
+      <BusinessNavTabs businessId={id} activeTab="verification" />
+      <RetryErrorState title="Could not load verification documents" message="Current listing verification information could not be verified. Document actions are unavailable." isRetrying={verificationFetching} onRetry={() => void refetch()} />
+    </div>;
   }
 
   return (
@@ -344,19 +404,6 @@ export default function BusinessVerificationPage() {
         </div>
       ) : null}
 
-      {verificationError ? (
-        <RetryErrorState
-          title="Could not load verification documents"
-          message={
-            verificationErr instanceof Error && verificationErr.message
-              ? verificationErr.message
-              : 'Document status is unavailable right now. Retry before uploading or resubmitting files.'
-          }
-          isRetrying={verificationFetching}
-          onRetry={() => void refetch()}
-        />
-      ) : (
-        <>
           <div className="space-y-3">
             <h3 className="text-sm font-bold text-primary">
               Mandatory Document Checklist ({requiredDocs.length - missingDocKeys.length} / {requiredDocs.length} ready)
@@ -365,10 +412,10 @@ export default function BusinessVerificationPage() {
         {requiredDocs.map((reqDoc) => {
           const existing = latestExistingByType.get(reqDoc.key);
           const staged = stagedDocs[reqDoc.key];
+          const existingPrivate = Boolean(existing && validRetainedKycDocument(existing,id));
           const existingRejected =
             existing &&
             ['rejected', 'expired'].includes(String(existing.status || '').toLowerCase());
-          const uploading = uploadingKey === reqDoc.key;
 
           return (
             <Card key={reqDoc.key} variant="outlined" padding="md" className="space-y-3">
@@ -383,6 +430,8 @@ export default function BusinessVerificationPage() {
                   <Badge variant="success" size="sm">
                     Staged: {staged.fileName || 'Uploaded'}
                   </Badge>
+                ) : existing && !existingPrivate ? (
+                  <Badge variant="danger" size="sm">Re-upload required</Badge>
                 ) : existing ? (
                   <Badge variant={docStatusVariant(existing.status)} size="sm">
                     {existing.status.toUpperCase()}
@@ -394,6 +443,9 @@ export default function BusinessVerificationPage() {
                 )}
               </div>
 
+              {existing && !existingPrivate && !staged ? (
+                <p className="text-xs text-error">The previous document has no verified private upload provenance. Upload a new private copy before resubmitting.</p>
+              ) : null}
               {existingRejected && existing?.rejectionNote ? (
                 <div className="rounded-lg border border-feedback-error-border bg-feedback-error-background px-3 py-2 text-xs text-feedback-error-text">
                   Reviewer Note: {existing.rejectionNote}
@@ -412,7 +464,7 @@ export default function BusinessVerificationPage() {
                     id={`kyc-file-${reqDoc.key}`}
                     type="file"
                     accept="application/pdf,image/jpeg,image/png,image/webp"
-                    disabled={uploading}
+                    disabled={Boolean(uploadingKey) || submitVerificationMutation.isPending || isUnderReview}
                     onChange={(e) => {
                       const f = e.target.files?.[0] || null;
                       void handleFileSelected(reqDoc.key, f);
@@ -436,6 +488,7 @@ export default function BusinessVerificationPage() {
                     size="sm"
                     variant="outline"
                     isLoading={openingDocId === existing.id}
+                    disabled={Boolean(openingDocId) || verificationFetching || !existingPrivate}
                     onClick={() => void handleOpenSignedDoc(existing.id)}
                   >
                     View Secure Copy
@@ -456,7 +509,7 @@ export default function BusinessVerificationPage() {
         <Button
           variant="primary"
           isLoading={submitVerificationMutation.isPending}
-          disabled={Boolean(launchBlocker) || updateListing.isPending || missingDocKeys.length > 0 || uploadingKey !== null}
+          disabled={Boolean(launchBlocker) || updateListing.isPending || missingDocKeys.length > 0 || uploadingKey !== null || isUnderReview || verificationFetching}
           onClick={() => void handleSubmitKyc()}
         >
           {isRejected ? 'Resubmit Verification' : 'Submit for Verification'}
@@ -488,8 +541,6 @@ export default function BusinessVerificationPage() {
           </CardContent>
         </Card>
       ) : null}
-        </>
-      )}
     </div>
   );
 }

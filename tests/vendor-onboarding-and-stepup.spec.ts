@@ -450,7 +450,7 @@ test('Vendor onboarding wizard guides partner from account activation through br
           requiredDocuments: [
             { key: 'id_proof', label: 'Government Photo ID', hint: 'Passport / Masked Aadhaar', isRequired: true },
           ],
-          verificationRecord: { documents: [] },
+          verificationRecord: { id:'verification_onboard',businessId:'biz_onboard_1',documents: [] },
         },
       }),
     }),

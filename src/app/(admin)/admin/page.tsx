@@ -7,6 +7,7 @@ import { adminApi, localAdminApi } from '@/api/admin';
 import { appReleaseApi, type IAppReleaseData } from '@/api/appRelease';
 import { configApi } from '@/api/config';
 import { notificationsApi } from '@/api/notifications';
+import { trustedBroadcastLink, trustedReleaseLink } from '@/lib/trustedUpdateLink';
 import { useAdminOverview } from '@/hooks/useLocal';
 import { computeEffectiveRolloutRows } from '@/features/admin/rolloutPreview';
 import { showToast } from '@/stores/toast.store';
@@ -123,15 +124,20 @@ export default function AdminDashboardPage() {
   });
 
   const broadcastMutation = useMutation({
-    mutationFn: () =>
-      notificationsApi.broadcastUpdate({
+    mutationFn: async () => {
+      const link = trustedBroadcastLink(broadcastLink.trim());
+      if (!link) throw new Error('Choose the official Wakeru download, approved release repository, or /notifications for a notice only.');
+      const result = await notificationsApi.broadcastUpdate({
         title: broadcastTitle.trim() || undefined,
         version: broadcastVersion.trim() || undefined,
         message: broadcastMessage.trim() || undefined,
-        link: broadcastLink.trim() || '/notifications',
-      }),
+        link,
+      });
+      if (result.success !== true || trustedBroadcastLink(result.data?.link) !== link) throw new Error('The broadcast was not confirmed.');
+      return result;
+    },
     onSuccess: () => {
-      showToast.success('Broadcast Dispatched', 'Platform update notification sent to users.');
+      showToast.success('Broadcast Dispatched', 'Platform update notice saved for active users.');
       setBroadcastTitle('');
       setBroadcastVersion('');
       setBroadcastMessage('');
@@ -142,14 +148,19 @@ export default function AdminDashboardPage() {
   });
 
   const publishReleaseMutation = useMutation({
-    mutationFn: () =>
-      appReleaseApi.adminPublishRelease({
+    mutationFn: async () => {
+      const downloadUrl = trustedReleaseLink(releaseUrl, releasePlatform);
+      if (!downloadUrl) throw Error('Choose the official Wakeru download or approved release channel.');
+      const result = await appReleaseApi.adminPublishRelease({
         platform: releasePlatform,
         version: releaseVersion.trim(),
-        downloadUrl: releaseUrl.trim(),
+        downloadUrl,
         releaseNotes: releaseNotes.trim() || undefined,
         isActive: true,
-      }),
+      });
+      if (result.success !== true || result.data?.platform !== releasePlatform || trustedReleaseLink(result.data?.downloadUrl, releasePlatform) !== downloadUrl) throw Error('The release publication was not confirmed.');
+      return result;
+    },
     onSuccess: () => {
       showToast.success('Release Published', 'App release entry is now live.');
       setReleaseVersion('');
@@ -282,7 +293,7 @@ export default function AdminDashboardPage() {
           <Button
             size="sm"
             variant="primary"
-            disabled={!releaseVersion.trim() || !releaseUrl.trim() || publishReleaseMutation.isPending}
+            disabled={!releaseVersion.trim() || !trustedReleaseLink(releaseUrl, releasePlatform) || publishReleaseMutation.isPending}
             onClick={() => publishReleaseMutation.mutate()}
           >
             {publishReleaseMutation.isPending ? 'Publishing...' : 'Publish Release'}
@@ -363,7 +374,7 @@ export default function AdminDashboardPage() {
             variant="primary"
             disabled={
               !broadcastPerm?.canBroadcast ||
-              !broadcastLink.trim() ||
+              !trustedBroadcastLink(broadcastLink.trim()) ||
               broadcastMutation.isPending
             }
             onClick={() => broadcastMutation.mutate()}

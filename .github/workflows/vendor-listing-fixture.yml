@@ -27,3 +27,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Run directory and availability failure, recovery and write-guard fixtures
         run: npx playwright test tests/vendor-web63-web70.spec.ts --grep "vendor directory separates verified empty|availability verifies current scope|WEB-70 failed slot reads" --project chromium --reporter=line --retries=0
+      - name: Run inquiry scope, pagination, status receipt and inbox fixtures
+        run: npx playwright test tests/vendor-web55-web60.spec.ts --grep "WEB-55: vendor lead counters|WEB-56: property lead search|vendor inquiry proof|vendor inbox requires" --project chromium --reporter=line --retries=0
+      - name: Run scoped private KYC, receipt and admin inspection fixtures
+        run: npx playwright test tests/vendor-web47-web49.spec.ts tests/vendor-web63-web70.spec.ts tests/admin.spec.ts --grep "WEB-49: failed KYC|vendor KYC private preview|vendor listing launch shows|admin KYC inspection|Business verification queue loads" --project chromium --reporter=line --retries=0
+      - name: Run synthetic app update and release link safety fixture
+        run: npx playwright test tests/admin.spec.ts --grep "admin release and update notices refuse" --project chromium --reporter=line --retries=0

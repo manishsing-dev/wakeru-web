@@ -25,3 +25,22 @@ test('QA startup rejects missing origins, public targets and non-origin URLs', (
     process.env = prior;
   }
 });
+
+
+test('test-labelled builds cannot fall back to production or bypass the loopback guard', () => {
+  const prior = process.env;
+  try {
+    const baseline = { NODE_ENV: 'production', NEXT_PUBLIC_APP_ENV: 'test' } as const;
+    for (const value of ['', 'https://wakeru.onrender.com/api/v1', 'https://www.wakeru.net/api/v1', 'https://qa.invalid/api/v1', 'http://127.0.0.1:8080/wrong', 'http://user:pass@127.0.0.1:8080/api/v1']) {
+      process.env = { ...baseline, WAKERU_API_BASE_URL: value };
+      assert.throws(configureQa, /WAKERU_API_BASE_URL/);
+    }
+    process.env = { ...baseline, WAKERU_API_BASE_URL: 'http://127.0.0.1:8080/api/v1', NEXT_PUBLIC_API_BASE_URL: 'https://wakeru.net/api/v1' };
+    assert.throws(configureQa, /NEXT_PUBLIC_API_BASE_URL/);
+    process.env.NEXT_PUBLIC_API_BASE_URL = '/api/v1';
+    configureQa();
+    process.env = { ...baseline, WAKERU_QA_MODE: 'true', QA_SITE_ORIGIN: 'https://qa.invalid', QA_API_ORIGIN: 'https://api.qa.invalid' };
+    configureQa();
+    assert.equal(process.env.WAKERU_API_BASE_URL, 'https://api.qa.invalid/api/v1');
+  } finally { process.env = prior; }
+});

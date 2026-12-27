@@ -548,6 +548,7 @@ test('vendor listing launch shows server blockers and requires an explicit mode'
     return ok(route, { id: 'biz_qa', businessName: 'Fixture listing', status: 'draft', kycState: 'DRAFT' });
   });
   await page.route('**/api/v1/vendor/businesses/biz_qa/verification', route => ok(route, {
+    businessId:'biz_qa',status:'pending',
     listingLaunch: {
       paymentMode: mode,
       requiresPayoutVerification: mode === null ? null : mode === 'WAKERU_COLLECTED',
@@ -558,9 +559,9 @@ test('vendor listing launch shows server blockers and requires an explicit mode'
       { key: 'id_proof', label: 'Government Photo ID', isRequired: true },
       ...(mode !== 'DIRECT' ? [{ key: 'payout_kyc', label: 'Bank / Payout KYC', isRequired: true }] : []),
     ],
-    verificationRecord: { documents: [
-      { id: 'identity', documentType: 'id_proof', status: 'verified' },
-      ...(payoutDocumentVerified ? [{ id: 'payout', documentType: 'payout_kyc', status: 'verified' }] : []),
+    verificationRecord: { id:'verification_mode',businessId:'biz_qa',documents: [
+      { id: 'identity', verificationId:'verification_mode',documentType: 'id_proof', status: 'verified',documentUrl:'private-kyc://biz_qa/id.pdf',privateUploadProvenance:'verified_private_receipt',metadataJson:{provider:'local_private',publicId:'biz_qa/id.pdf',isPrivate:true} },
+      ...(payoutDocumentVerified ? [{ id: 'payout', verificationId:'verification_mode',documentType: 'payout_kyc', status: 'verified',documentUrl:'private-kyc://biz_qa/bank.pdf',privateUploadProvenance:'verified_private_receipt',metadataJson:{provider:'local_private',publicId:'biz_qa/bank.pdf',isPrivate:true} }] : []),
     ] },
   }));
   await page.goto(base + '/verification');

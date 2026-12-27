@@ -1,5 +1,7 @@
 'use client';
 
+import { normalizeNotificationActionUrl, trustedUpdateLink } from '@/lib/trustedUpdateLink';
+
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
@@ -76,23 +78,6 @@ const TYPE_ICONS: Record<string, AppIconName> = {
   ACHIEVEMENT_UNLOCKED: 'star',
 };
 
-function normalizeNotificationActionUrl(rawUrl?: string): string | null {
-  if (!rawUrl || typeof rawUrl !== 'string') return null;
-  const trimmed = rawUrl.trim();
-  if (!trimmed.startsWith('/')) return null;
-
-  const settleMatch = trimmed.match(/^\/trips\/([^/]+)\/settle(?:\/.*)?$/);
-  if (settleMatch?.[1]) {
-    return `/settlements/${settleMatch[1]}`;
-  }
-
-  const expenseMatch = trimmed.match(/^\/trips\/[^/]+\/expenses\/([^/]+)$/);
-  if (expenseMatch?.[1]) {
-    return `/expenses/${expenseMatch[1]}`;
-  }
-
-  return trimmed;
-}
 function getCategoryName(type: string): 'Finance' | 'Trip' | 'General' {
   if (
     type.includes('EXPENSE') ||
@@ -625,6 +610,13 @@ export function NotificationsClient() {
       markAsRead(item._id);
     }
     const payload = (item.data || {}) as Record<string, string | undefined>;
+    if (['SYSTEM_UPDATE', 'APP_UPDATE'].includes(item.type.toUpperCase())) {
+      const raw = item.actionUrl || payload.actionUrl || payload.url;
+      const link = trustedUpdateLink(raw);
+      if (link) window.open(link, '_blank', 'noopener,noreferrer');
+      else if (raw && raw !== '/notifications') showToast.warning('Unverified update link', 'Use the official Wakeru download page instead.');
+      return;
+    }
     const actionUrl = normalizeNotificationActionUrl(
       item.actionUrl || payload.actionUrl || payload.url,
     );

@@ -1,8 +1,15 @@
 'use client';
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { localAdminApi } from '@/api/admin';
+import { type RegionCode } from '@/api/client';
+import { useAuth } from '@/features/auth/AuthContext';
+import { useRegionStore } from '@/stores/region.store';
+import { isAdminUser } from '@/lib/roleHelpers';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { sameClaimScope } from '@/lib/settlementClaimNotifications';
+import { exactKycAuditReview, exactKycDocumentReview, privateKycReviewIdentity, validRetainedKycDocument, verifiedPrivateKycUrl } from '@/lib/privateKycProof';
 import { queryKeys } from '@/hooks/queryKeys';
 import { useDebouncedValue } from '@/hooks/useDebounce';
 import {
@@ -58,6 +65,19 @@ function statusBadgeVariant(status: 'VERIFIED' | 'REJECTED' | 'PENDING') {
 }
 
 export default function AdminBusinessesPage() {
+  const { user, isAuthenticated } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  if (!isAuthenticated || !isAdminUser(user) || user?._id !== scope.userId || region !== scope.region) {
+    return <Card padding="md" role="status">Checking current administrator access…</Card>;
+  }
+  return <AdminBusinessesWorkspace key={JSON.stringify([scope.userId,scope.region])} scope={scope} region={region} />;
+}
+
+function AdminBusinessesWorkspace({scope,region}:{scope:QueryScope;region:RegionCode}) {
+  const active = useRef(true);
+  const kycProof = useRef<{businessId:string; rows:Record<string,unknown>[]} | null>(null);
+  useEffect(() => { active.current = true; return () => { active.current=false; kycProof.current=null; }; }, []);
   const [activeTab, setActiveTab] = useState<AdminTab>('VERIFY');
 
   const [bizFilter, setBizFilter] = useState<BizFilter>('ALL');
@@ -81,6 +101,27 @@ export default function AdminBusinessesPage() {
   const [rejectReason, setRejectReason] = useState('');
   const [rejectDocId, setRejectDocId] = useState<string | null>(null);
   const [rejectDocNote, setRejectDocNote] = useState('');
+  const [rejectAuditId,setRejectAuditId] = useState<string|null>(null);
+  const [rejectAuditReason,setRejectAuditReason] = useState('');
+  const [auditChecks,setAuditChecks] = useState<Record<string,{documents?:boolean;location?:boolean}>>({});
+  const [viewedDocs,setViewedDocs] = useState<string[]>([]);
+  const [kycBusy,setKycBusy] = useState(false);
+  const resetInspection = useCallback(() => {
+    kycProof.current = null;
+    setRejectDocId(null);
+    setRejectDocNote('');
+    setRejectAuditId(null);
+    setRejectAuditReason('');
+    setAuditChecks({});
+    setViewedDocs([]);
+  },[]);
+  const openInspection = useCallback((id:string) => {
+    resetInspection();
+    setInspectId(id);
+    setInspectSection('overview');
+  },[resetInspection]);
+  const closeInspection = () => { resetInspection(); setInspectId(null); };
+  const changeInspection = (section:InspectSection) => { resetInspection(); setInspectSection(section); };
 
   const overviewQuery = useAdminOverview();
   const overview = overviewQuery.data?.data;
@@ -124,6 +165,86 @@ export default function AdminBusinessesPage() {
     1,
     Boolean(inspectId && inspectSection !== 'overview'),
   );
+
+  useEffect(() => {
+    kycProof.current = inspectId && inspectSection === 'verifications' &&
+      detailQuery.data?.id === inspectId && sectionQuery.data
+      ? {businessId:inspectId,rows:sectionQuery.data.data} : null;
+    return () => { kycProof.current = null; };
+  }, [inspectId, inspectSection, detailQuery.data, sectionQuery.data]);
+
+  const currentAudit = (verificationId:string, businessId:string) => {
+    if (!active.current || !sameClaimScope(scope,getActiveQueryScope()) || kycProof.current?.businessId !== businessId) return undefined;
+    return kycProof.current.rows.find(row => row.id === verificationId && row.businessId === businessId);
+  };
+  const currentDocument = (verificationId:string, documentId:string, businessId:string) => {
+    const row = currentAudit(verificationId,businessId);
+    return Array.isArray(row?.documents) ? (row.documents as Record<string,unknown>[]).find(doc => doc.id===documentId && doc.verificationId===verificationId) : undefined;
+  };
+  const viewKyc = async (verificationId:string,documentId:string,businessId:string) => {
+    const requestedDoc = currentDocument(verificationId,documentId,businessId);
+    const requestedIdentity = requestedDoc && privateKycReviewIdentity(requestedDoc,businessId);
+    if (kycBusy || !requestedDoc || !requestedIdentity) return;
+    setKycBusy(true);
+    try {
+      const response = await localAdminApi.getVerificationDocumentSignedUrl(documentId,region);
+      const doc = currentDocument(verificationId,documentId,businessId);
+      if (!doc || privateKycReviewIdentity(doc,businessId) !== requestedIdentity) throw Error('The document changed; review the current copy.');
+      const url = verifiedPrivateKycUrl(response,doc,businessId,window.location.origin);
+      window.open(url,'_blank','noopener,noreferrer');
+      setViewedDocs(previous => [...new Set([...previous,requestedIdentity])]);
+    } catch {
+      if (active.current && sameClaimScope(scope,getActiveQueryScope())) showToast.warning('Private preview unavailable','Re-upload or check the document provenance before reviewing it.');
+    } finally { if (active.current) setKycBusy(false); }
+  };
+  const reviewKycDocument = async (verificationId:string,documentId:string,businessId:string,status:'verified'|'rejected',reason?:string) => {
+    const requestedDoc = currentDocument(verificationId,documentId,businessId);
+    const reviewedIdentity = requestedDoc && privateKycReviewIdentity(requestedDoc,businessId);
+    if (kycBusy || !requestedDoc || (status==='verified' && (!reviewedIdentity || !viewedDocs.includes(reviewedIdentity)))) return;
+    setKycBusy(true);
+    try {
+      const response=await localAdminApi.reviewVerificationDocument(documentId,{status,...(reason?{rejectionNote:reason}:{})},region);
+      if (!currentDocument(verificationId,documentId,businessId) || !exactKycDocumentReview(response,documentId,verificationId,status)) {
+        throw Error('The current document decision could not be confirmed.');
+      }
+      showToast.success('Document review recorded',status==='verified'?'Verified':'Rejected');
+      setRejectDocId(null);
+      setViewedDocs(previous=>previous.filter(identity=>identity!==reviewedIdentity));
+      void sectionQuery.refetch();
+    } catch (error) {
+      if (active.current && sameClaimScope(scope,getActiveQueryScope())) {
+        showToast.fromError(error,'Document review could not be confirmed');
+        void sectionQuery.refetch();
+      }
+    } finally { if (active.current) setKycBusy(false); }
+  };
+  const reviewKycAudit = async (verificationId:string,businessId:string,status:'verified'|'rejected',reason?:string) => {
+    const row = currentAudit(verificationId,businessId);
+    if (!row || kycBusy) return;
+    const checks = auditChecks[verificationId];
+    if (status==='verified' && (!(checks?.documents && checks?.location) || !Array.isArray(row.documents) ||
+        !(row.documents as Record<string,unknown>[]).some(doc=>String(doc.status).toLowerCase()==='verified' && validRetainedKycDocument(doc,businessId)))) return;
+    if (status==='rejected' && !reason?.trim()) return;
+    setKycBusy(true);
+    try {
+      const response=await localAdminApi.reviewVerification(verificationId,status==='verified'
+        ? {action:'verify',documentsVerified:true,locationVerified:true}
+        : {action:'reject',reason},region);
+      if (!currentAudit(verificationId,businessId) || !exactKycAuditReview(response,verificationId,businessId,status)) {
+        throw Error('The current verification decision could not be confirmed.');
+      }
+      showToast.success('Verification review recorded',status==='verified'?'Approved':'Rejected');
+      setRejectAuditId(null);
+      setAuditChecks({});
+      void sectionQuery.refetch();
+      void businessesQuery.refetch();
+    } catch (error) {
+      if (active.current && sameClaimScope(scope,getActiveQueryScope())) {
+        showToast.fromError(error,'Verification review could not be confirmed');
+        void sectionQuery.refetch();
+      }
+    } finally { if (active.current) setKycBusy(false); }
+  };
 
   const verifyBusiness = useVerifyBusiness();
   const reviewMedia = useReviewMedia();
@@ -385,8 +506,7 @@ export default function AdminBusinessesPage() {
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  setInspectId(biz.id);
-                  setInspectSection('overview');
+                  openInspection(biz.id);
                 }}
               >
                 Inspect
@@ -415,7 +535,7 @@ export default function AdminBusinessesPage() {
         },
       },
     ],
-    [verifyBusiness.isPending, handleApproveBiz],
+    [verifyBusiness.isPending, handleApproveBiz, openInspection],
   );
 
   const vendorColumns = useMemo<ResponsiveColumn<VendorProfile>[]>(
@@ -684,8 +804,7 @@ export default function AdminBusinessesPage() {
                       size="sm"
                       variant="outline"
                       onClick={() => {
-                        setInspectId(biz.id);
-                        setInspectSection('overview');
+                        openInspection(biz.id);
                       }}
                     >
                       Inspect
@@ -871,7 +990,7 @@ export default function AdminBusinessesPage() {
       {/* Lazy Business Inspection Modal */}
       <Modal
         isOpen={Boolean(inspectId)}
-        onClose={() => setInspectId(null)}
+        onClose={closeInspection}
         title={detailQuery.data?.businessName || 'Business Inspection'}
         size="lg"
       >
@@ -884,7 +1003,7 @@ export default function AdminBusinessesPage() {
               { key: 'verifications', label: 'KYC Logs' },
             ]}
             activeKey={inspectSection}
-            onChange={setInspectSection}
+            onChange={changeInspection}
           />
 
           {inspectSection === 'overview' ? (
@@ -916,9 +1035,11 @@ export default function AdminBusinessesPage() {
                 description="Could not load business profile."
               />
             )
-          ) : sectionQuery.isLoading ? (
+          ) : sectionQuery.isLoading || detailQuery.isLoading ? (
             <Skeleton height={120} />
-          ) : (sectionQuery.data?.data ?? []).length === 0 ? (
+          ) : sectionQuery.isError || !sectionQuery.data || detailQuery.data?.id !== inspectId ? (
+            <RetryErrorState title="Inspection data unavailable" message="The current listing section could not be verified. Review actions are unavailable." onRetry={() => { void detailQuery.refetch(); void sectionQuery.refetch(); }} />
+          ) : sectionQuery.data.data.length === 0 ? (
             <EmptyState
               compact
               contained={false}
@@ -982,47 +1103,37 @@ export default function AdminBusinessesPage() {
                         ) : null}
                       </div>
                     ) : null}
-                    {inspectSection === 'verifications' && typeof entry.id === 'string' ? (
-                      <div className="flex gap-1.5">
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          onClick={async () => {
-                            try {
-                              await localAdminApi.reviewVerification(String(entry.id), {
-                                action: 'verify',
-                                documentsVerified: true,
-                                locationVerified: true,
-                              });
-                              showToast.success('Verified', 'Verification record approved.');
-                              void sectionQuery.refetch();
-                              void businessesQuery.refetch();
-                            } catch (err: unknown) {
-                              showToast.fromError(err, 'Verification review failed');
-                            }
-                          }}
-                        >
-                          Approve Audit
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          onClick={async () => {
-                            try {
-                              await localAdminApi.reviewVerification(String(entry.id), {
-                                action: 'reject',
-                                reason: 'Verification check rejected by admin.',
-                              });
-                              showToast.info('Rejected', 'Verification record rejected.');
-                              void sectionQuery.refetch();
-                              void businessesQuery.refetch();
-                            } catch (err: unknown) {
-                              showToast.fromError(err, 'Verification review failed');
-                            }
-                          }}
-                        >
-                          Reject Audit
-                        </Button>
+                    {inspectSection === 'verifications' && typeof entry.id === 'string' && inspectId ? (
+                      <div className="space-y-2">
+                        <label className="flex items-center gap-2 text-xs">
+                          <input type="checkbox" checked={Boolean(auditChecks[String(entry.id)]?.documents)}
+                            disabled={kycBusy} onChange={event=>setAuditChecks(prev=>({...prev,[String(entry.id)]:{...prev[String(entry.id)],documents:event.target.checked}}))}/>
+                          I reviewed the required documents
+                        </label>
+                        <label className="flex items-center gap-2 text-xs">
+                          <input type="checkbox" checked={Boolean(auditChecks[String(entry.id)]?.location)}
+                            disabled={kycBusy} onChange={event=>setAuditChecks(prev=>({...prev,[String(entry.id)]:{...prev[String(entry.id)],location:event.target.checked}}))}/>
+                          I verified the listing location evidence
+                        </label>
+                        <div className="flex gap-1.5">
+                          <Button size="sm" variant="primary"
+                            disabled={kycBusy || !entryDocs.some(doc=>String(doc.status).toLowerCase()==='verified' && validRetainedKycDocument(doc,inspectId)) ||
+                              !auditChecks[String(entry.id)]?.documents || !auditChecks[String(entry.id)]?.location}
+                            onClick={()=>void reviewKycAudit(String(entry.id),inspectId,'verified')}>
+                            Approve Audit
+                          </Button>
+                          <Button size="sm" variant="danger" disabled={kycBusy} onClick={()=>{setRejectAuditId(String(entry.id));setRejectAuditReason('');}}>Reject Audit</Button>
+                        </div>
+                        {rejectAuditId===String(entry.id) ? (
+                          <div className="space-y-1">
+                            <label htmlFor={`audit-reason-${entry.id}`} className="text-xs">Rejection reason</label>
+                            <input id={`audit-reason-${entry.id}`} value={rejectAuditReason} onChange={e=>setRejectAuditReason(e.target.value)}
+                              className="w-full rounded-md border border-default bg-surface px-2 py-1 text-xs" />
+                            <Button size="sm" variant="danger" disabled={kycBusy||!rejectAuditReason.trim()}
+                              onClick={()=>void reviewKycAudit(String(entry.id),inspectId,'rejected',rejectAuditReason.trim())}>Confirm Audit Rejection</Button>
+                            <Button size="sm" variant="outline" onClick={()=>setRejectAuditId(null)}>Cancel</Button>
+                          </div>
+                        ):null}
                       </div>
                     ) : null}
                   </div>
@@ -1031,11 +1142,14 @@ export default function AdminBusinessesPage() {
                       {entryDocs.map((doc, dIdx) => {
                         const docId = String(doc.id || dIdx);
                         const docStatus = String(doc.status || 'pending').toLowerCase();
+                        const docIdentity = inspectId && privateKycReviewIdentity(doc,inspectId);
+                        const docPrivate = Boolean(docIdentity);
                         return (
                           <div key={docId} className="flex flex-wrap items-center justify-between gap-2 rounded bg-surface-muted px-2.5 py-1.5">
                             <div className="min-w-0">
                               <span className="font-semibold text-text-primary">{String(doc.documentType || 'document')}</span>
                               <span className="ml-2 text-text-secondary">({docStatus})</span>
+                              {!docPrivate ? <p className="text-[11px] text-error">Private upload provenance unavailable. Re-upload required.</p> : null}
                               {doc.rejectionNote ? (
                                 <p className="text-[11px] text-error">Note: {String(doc.rejectionNote)}</p>
                               ) : null}
@@ -1046,33 +1160,20 @@ export default function AdminBusinessesPage() {
                                   <Button
                                     size="sm"
                                     variant="outline"
-                                    onClick={async () => {
-                                      try {
-                                        const signedRes = await localAdminApi.getVerificationDocumentSignedUrl(String(doc.id));
-                                        if (signedRes.data?.signedUrl) {
-                                          window.open(signedRes.data.signedUrl, '_blank', 'noopener,noreferrer');
-                                        }
-                                      } catch (err: unknown) {
-                                        showToast.fromError(err, 'Unable to open document');
-                                      }
-                                    }}
+                                    disabled={kycBusy || !inspectId || !docPrivate}
+                                    onClick={()=>{if(inspectId)void viewKyc(String(entry.id),String(doc.id),inspectId);}}
                                   >
                                     View File
                                   </Button>
                                   <Button
                                     size="sm"
                                     variant="primary"
-                                    disabled={docStatus === 'verified'}
-                                    onClick={async () => {
-                                      try {
-                                        await localAdminApi.reviewVerificationDocument(String(doc.id), {
-                                          status: 'verified',
-                                        });
-                                        showToast.success('Verified', `${String(doc.documentType)} marked verified.`);
-                                        void sectionQuery.refetch();
-                                      } catch (err: unknown) {
-                                        showToast.fromError(err, 'Document review failed');
-                                      }
+                                    disabled={docStatus === 'verified' || kycBusy || !docIdentity || !viewedDocs.includes(docIdentity) || !inspectId || !docPrivate}
+                                    onClick={()=>{
+                                      if(!inspectId)return;
+                                      const businessId=inspectId,verificationId=String(entry.id),documentId=String(doc.id);
+                                      showConfirmDialog({title:'Confirm document review?',message:'Confirm that you reviewed the private copy of this exact document and its validity.',confirmLabel:'Record verification',
+                                        onConfirm:()=>reviewKycDocument(verificationId,documentId,businessId,'verified')});
                                     }}
                                   >
                                     Verify Doc
@@ -1080,7 +1181,7 @@ export default function AdminBusinessesPage() {
                                   <Button
                                     size="sm"
                                     variant="danger"
-                                    disabled={docStatus === 'rejected'}
+                                    disabled={docStatus === 'rejected' || kycBusy}
                                     onClick={() => {
                                       setRejectDocId(String(doc.id));
                                       setRejectDocNote('Document is blurry or expired.');
@@ -1103,23 +1204,8 @@ export default function AdminBusinessesPage() {
                                 <Button
                                   size="sm"
                                   variant="danger"
-                                  onClick={async () => {
-                                    if (!rejectDocNote.trim()) {
-                                      showToast.warning('Reason required', 'Enter a rejection note first.');
-                                      return;
-                                    }
-                                    try {
-                                      await localAdminApi.reviewVerificationDocument(String(doc.id), {
-                                        status: 'rejected',
-                                        rejectionNote: rejectDocNote.trim(),
-                                      });
-                                      showToast.info('Rejected', `${String(doc.documentType)} rejected.`);
-                                      setRejectDocId(null);
-                                      void sectionQuery.refetch();
-                                    } catch (err: unknown) {
-                                      showToast.fromError(err, 'Document review failed');
-                                    }
-                                  }}
+                                  disabled={kycBusy || !inspectId || !rejectDocNote.trim()}
+                                  onClick={()=>{if(inspectId)void reviewKycDocument(String(entry.id),String(doc.id),inspectId,'rejected',rejectDocNote.trim());}}
                                 >
                                   Confirm Reject
                                 </Button>

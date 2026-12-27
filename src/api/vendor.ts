@@ -1,4 +1,5 @@
 import { verifiedListingPage } from '@/lib/vendorDraftFlow';
+import { verifiedLeadPage, type NormalizedLeadStatus } from '@/lib/verifiedVendorLeads';
 import apiClient, { APIError, fetchClient, type RequestOptions } from './client';
 import {
   buildVendorStatusUpdatePayload,
@@ -17,7 +18,6 @@ import type {
   BookingRequest,
   Business,
   BusinessConversation,
-  BusinessLead,
   BusinessMedia,
   BusinessMessage,
   BusinessOffer,
@@ -114,8 +114,8 @@ export const localVendorApi = {
       data,
     ),
 
-  getBusinesses: () =>
-    apiClient.get<{ success: boolean; data: Business[] }>('/vendor/businesses'),
+  getBusinesses: (options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
+    apiClient.get<{ success: boolean; data: Business[] }>('/vendor/businesses',options),
 
   getBusinessesSummary: async (params?: {
     page?: number;
@@ -176,10 +176,11 @@ export const localVendorApi = {
       },
     ),
 
-  updateBusiness: (id: string, data: Partial<Business> & Record<string, unknown>) =>
+  updateBusiness: (id: string, data: Partial<Business> & Record<string, unknown>, options?: Pick<RequestOptions,'regionCode'|'signal'|'skipRetry'|'skipAuthRefresh'>) =>
     apiClient.patch<{ success: boolean; data: Business }>(
       `/vendor/businesses/${id}`,
       data,
+      options,
     ),
 
   getOverview: (id: string) =>
@@ -232,13 +233,15 @@ export const localVendorApi = {
       metadataJson?: Record<string, unknown>;
     }> = [],
     enforceRequiredDocs = true,
+    options?: Pick<RequestOptions,'regionCode'|'signal'>,
   ) =>
     apiClient.post<{ success: boolean; data: Record<string, unknown> }>(
       `/vendor/businesses/${businessId}/verification`,
       { documents, enforceRequiredDocs },
+      { ...options, skipRetry: true, skipAuthRefresh: true },
     ),
 
-  getVerification: (businessId: string) =>
+  getVerification: (businessId: string, options?: Pick<RequestOptions,'regionCode'|'signal'>) =>
     apiClient.get<{
       success: boolean;
       data: {
@@ -282,12 +285,13 @@ export const localVendorApi = {
         } | null;
         signals?: Record<string, unknown>;
       };
-    }>(`/vendor/businesses/${businessId}/verification`),
+    }>(`/vendor/businesses/${businessId}/verification`, options),
 
   uploadKycDocumentFile: (
     businessId: string,
     file: File,
     opts: { documentType: string; issuedAt?: string; expiresAt?: string },
+    options?: Pick<RequestOptions,'regionCode'|'signal'>,
   ) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -304,15 +308,16 @@ export const localVendorApi = {
         metadataJson?: Record<string, unknown>;
         signedPreviewUrl?: string;
         signedExpiresAt?: string;
+        uploadReceipt?: string;
       };
-    }>(`/vendor/businesses/${businessId}/verification/documents/upload`, formData);
+    }>(`/vendor/businesses/${businessId}/verification/documents/upload`, formData, { ...options, skipRetry: true, skipAuthRefresh: true });
   },
 
-  getKycDocumentSignedUrl: (businessId: string, documentId: string) =>
+  getKycDocumentSignedUrl: (businessId: string, documentId: string, options?: Pick<RequestOptions,'regionCode'|'signal'>) =>
     apiClient.get<{
       success: boolean;
       data: { signedUrl: string; expiresAt: string; isPrivate: boolean };
-    }>(`/vendor/businesses/${businessId}/verification/documents/${documentId}/signed-url`),
+    }>(`/vendor/businesses/${businessId}/verification/documents/${documentId}/signed-url`, { ...options, skipRetry: true, skipAuthRefresh: true }),
 
   getMedia: (businessId: string) =>
     apiClient.get<{ success: boolean; data: BusinessMedia[] }>(
@@ -436,41 +441,28 @@ export const localVendorApi = {
 
   getLeads: async (
     businessId: string,
-    params?: { status?: string; page?: number; limit?: number },
+    params: { status?: string; page?: number; limit?: number } = {},
+    options?: Pick<RequestOptions, 'signal' | 'regionCode'>,
   ) => {
-    const res = await apiClient.get<{
-      success: boolean;
-      data: BusinessLead[] | { leads?: BusinessLead[]; items?: BusinessLead[]; pagination?: Record<string, unknown> };
-      leads?: BusinessLead[];
-      pagination?: Record<string, unknown>;
-    }>(
+    const page = params.page ?? 1;
+    const limit = params.limit ?? 20;
+    const res = await apiClient.get<unknown>(
       `/vendor/businesses/${businessId}/leads`,
-      params ? { params } : undefined,
+      { ...options, params: { ...params, page, limit } },
     );
-    const items = Array.isArray(res.data)
-      ? res.data
-      : Array.isArray(res.leads)
-        ? res.leads
-        : (res.data?.leads ?? res.data?.items ?? []);
-    const rawPagination =
-      res.pagination ??
-      (!Array.isArray(res.data) ? res.data?.pagination : undefined);
-    return {
-      ...res,
-      data: items,
-      pagination: normalizePaginationMeta(rawPagination, items.length),
-    };
+    return verifiedLeadPage(res, businessId, page, limit, options?.regionCode);
   },
 
   updateLeadStatus: (
     leadId: string,
-    status: 'new' | 'contacted' | 'interested' | 'converted' | 'closed',
-    notes?: string,
+    status: NormalizedLeadStatus,
+    vendorNotes?: string,
+    options?: Pick<RequestOptions, 'signal' | 'regionCode'>,
   ) =>
-    apiClient.patch<{ success: boolean }>(`/vendor/leads/${leadId}/status`, {
+    apiClient.patch<unknown>(`/vendor/leads/${leadId}/status`, {
       status,
-      ...(notes ? { notes } : {}),
-    }),
+      ...(vendorNotes !== undefined ? { vendorNotes } : {}),
+    }, { ...options, skipRetry: true, skipAuthRefresh: true }),
 
   getAllBookingRequests: (params?: {
     statusGroup?: 'new' | 'accepted' | 'upcoming' | 'past' | 'all';
@@ -667,10 +659,10 @@ export const localVendorApi = {
       {...options,params:{timeframe}},
     ),
 
-  getInboxConversations: (businessId?: string) =>
+  getInboxConversations: (businessId?: string, options?: Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{ success: boolean; data: BusinessConversation[] }>(
       '/vendor/inbox/conversations',
-      businessId ? { params: { businessId } } : undefined,
+      { ...options, ...(businessId ? { params: { businessId } } : {}) },
     ),
 
   getConversationMessages: (conversationId: string) =>

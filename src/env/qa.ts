@@ -30,13 +30,36 @@ function origin(key: string): string {
   return url.origin;
 }
 
+// Test builds must never silently use the production API fallback. Keep the
+// default test transport loopback-only; non-local QA requires explicit QA mode.
+export function assertTestApiTarget() {
+  if (process.env.NEXT_PUBLIC_APP_ENV !== 'test' && process.env.NODE_ENV !== 'test') return;
+  const url = target('WAKERU_API_BASE_URL');
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.username || url.password || url.search || url.pathname !== '/api/v1' ||
+      (!local && process.env.WAKERU_QA_MODE !== 'true') ||
+      (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))) {
+    throw new Error('Invalid or unsafe test WAKERU_API_BASE_URL');
+  }
+  if (process.env.WAKERU_QA_MODE === 'true' && url.href !== origin('QA_API_ORIGIN') + '/api/v1') {
+    throw new Error('Test WAKERU_API_BASE_URL must match QA_API_ORIGIN');
+  }
+  if (process.env.NEXT_PUBLIC_API_BASE_URL && process.env.NEXT_PUBLIC_API_BASE_URL !== '/api/v1') {
+    throw new Error('Test NEXT_PUBLIC_API_BASE_URL must use same-origin /api/v1');
+  }
+}
+
 export function configureQa() {
   const mode = process.env.WAKERU_QA_MODE;
-  if (mode === undefined || mode === 'false') return;
+  if (mode === undefined || mode === 'false') {
+    assertTestApiTarget();
+    return;
+  }
   if (mode !== 'true') throw new Error('Invalid WAKERU_QA_MODE');
   const site = origin('QA_SITE_ORIGIN');
   const api = origin('QA_API_ORIGIN');
   process.env.WAKERU_API_BASE_URL = api + '/api/v1';
   process.env.NEXT_PUBLIC_SITE_URL = site;
   process.env.NEXT_PUBLIC_API_BASE_URL = '/api/v1';
+  assertTestApiTarget();
 }

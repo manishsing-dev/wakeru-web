@@ -13,7 +13,7 @@ import {
   useUpdateVendorBusiness,
   useVendorBookingRequests,
   useVendorBusinessDetail,
-  useVendorLeads,
+  useVendorLeadCount,
   useVendorOffers,
   useVendorReviews,
   useVendorServices,
@@ -51,7 +51,7 @@ export default function VendorBusinessManagePage() {
   const { data: offers = [] } = useVendorOffers(businessId, true);
   const { data: bookings = [] } = useVendorBookingRequests(businessId, true);
   const { data: reviews = [] } = useVendorReviews(businessId, true);
-  const { data: leads = [] } = useVendorLeads(businessId, true);
+  const { data: leadTotal, isLoading: leadsLoading } = useVendorLeadCount(businessId, true);
 
   const updateBusiness = useUpdateVendorBusiness();
 
@@ -276,7 +276,7 @@ export default function VendorBusinessManagePage() {
             },
             {
               title: 'Traveler Leads',
-              value: `${leads.length} inquiries`,
+              value: leadTotal !== undefined ? `${leadTotal} inquiries` : leadsLoading ? 'Checking inquiries…' : 'Inquiries unavailable',
               cta: 'View Leads',
               href: `/vendor/businesses/${businessId}/leads`,
             },

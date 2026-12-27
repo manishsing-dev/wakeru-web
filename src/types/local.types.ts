@@ -816,7 +816,12 @@ export interface BusinessLead {
   travelerHash?: string;
   travelerPhone?: string;
   travelerEmail?: string;
-  interactionType: 'call' | 'whatsapp' | 'directions' | 'enquiry';
+  travelerName?: string;
+  inquiry?: string;
+  message?: string;
+  vendorNotes?: string;
+  travelerContext?: { enquiryNote?: string | null } | null;
+  interactionType: 'call' | 'whatsapp' | 'directions' | 'enquiry' | 'availability_request';
   status: LeadStatus;
   notes?: string;
   createdAt: string;

@@ -1,8 +1,15 @@
 'use client';
 
-import React, { use, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { use, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { vendorApi } from '@/api/vendor';
+import { APIError, type RegionCode } from '@/api/client';
+import { useAuth } from '@/features/auth/AuthContext';
+import { useRegionStore } from '@/stores/region.store';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { sameClaimScope } from '@/lib/settlementClaimNotifications';
+import { useVendorLeads } from '@/hooks/useLocal';
+import { contactEmail, internationalContactPhone, leadInquiry, verifiedLeadUpdate, type NormalizedLeadStatus } from '@/lib/verifiedVendorLeads';
 import type { BusinessLead } from '@/types/api';
 import { BusinessDetailDrawer } from '@/features/vendor/BusinessDetailDrawer';
 import { RetryErrorState } from '@/design-system/components/Feedback';
@@ -16,13 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatDate } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 
-type NormalizedLeadStatus = 'new' | 'contacted' | 'interested' | 'converted' | 'closed';
-
-type Lead = BusinessLead & {
-  travelerName?: string;
-  inquiry?: string;
-  message?: string;
-};
+type Lead = BusinessLead;
 
 const LEAD_STATUSES: Array<'all' | NormalizedLeadStatus> = [
   'all',
@@ -33,8 +34,6 @@ const LEAD_STATUSES: Array<'all' | NormalizedLeadStatus> = [
   'closed',
 ];
 
-const LEADS_FETCH_LIMIT = 50;
-const LEADS_MAX_PAGES = 50;
 const LEADS_PAGE_SIZE = 20;
 
 function normalizeLeadStatus(status?: string | null): NormalizedLeadStatus {
@@ -55,7 +54,7 @@ function getLeadName(lead: Lead) {
 }
 
 function getInquiry(lead: Lead) {
-  return lead.inquiry || lead.message || lead.notes || 'No message was included with this inquiry.';
+  return leadInquiry(lead);
 }
 
 function getInteractionLabel(interactionType: Lead['interactionType']) {
@@ -64,6 +63,7 @@ function getInteractionLabel(interactionType: Lead['interactionType']) {
     whatsapp: 'WhatsApp',
     directions: 'Directions',
     enquiry: 'Enquiry',
+    availability_request: 'Availability request',
   };
   return labels[interactionType];
 }
@@ -76,91 +76,32 @@ function getStatusVariant(status: string) {
   return 'warning' as const;
 }
 
-async function fetchAllBusinessLeads(businessId: string): Promise<{ items: Lead[]; total: number }> {
-  const seen = new Map<string, Lead>();
-  let page = 1;
-  let total = 0;
-  let totalPages = 1;
-
-  while (page <= totalPages && page <= LEADS_MAX_PAGES) {
-    const res = await vendorApi.getLeads(businessId, { page, limit: LEADS_FETCH_LIMIT });
-    const batch = (res.data || []) as Lead[];
-    for (const item of batch) {
-      seen.set(item.id, {
-        ...item,
-        status: normalizeLeadStatus(item.status),
-      });
-    }
-    const meta = res.pagination;
-    total = Math.max(total, Number(meta?.total ?? seen.size), seen.size);
-    const metaPages = Number(meta?.totalPages ?? 1);
-    totalPages = Number.isFinite(metaPages) && metaPages >= 1 ? metaPages : 1;
-    if (batch.length === 0) break;
-    if (page >= totalPages && seen.size >= total) break;
-    if (page >= totalPages && batch.length < LEADS_FETCH_LIMIT) break;
-    page += 1;
+export default function LeadsPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const { user, isAuthenticated } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  if (!isAuthenticated || user?._id !== scope.userId || region !== scope.region) {
+    return <Card className="p-8 text-sm" role="status">Checking vendor account and region…</Card>;
   }
-
-  return { items: Array.from(seen.values()), total };
+  return <LeadWorkspace key={JSON.stringify([id, scope.userId, scope.region])} id={id} scope={scope} region={region} />;
 }
 
-export default function LeadsPage({ params }: { params: Promise<{ id: string }> }) {
-  const resolvedParams = use(params);
-  const id = resolvedParams.id;
+function LeadWorkspace({ id, scope, region }: { id: string; scope: QueryScope; region: RegionCode }) {
   const router = useRouter();
-
-  const [leads, setLeads] = useState<Lead[]>([]);
-  const [serverTotal, setServerTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const leadQuery = useVendorLeads(id);
+  const leads = useMemo(() => leadQuery.data ?? [], [leadQuery.data]);
+  const verified = leadQuery.data !== undefined;
+  const loading = leadQuery.isLoading;
+  const error = leadQuery.isError || (!loading && !verified)
+    ? leadQuery.error instanceof Error ? leadQuery.error.message : 'The current inquiry list is unavailable.'
+    : null;
   const [actionError, setActionError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | NormalizedLeadStatus>('all');
   const [search, setSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const [updatingLeadId, setUpdatingLeadId] = useState<string | null>(null);
-
-  const loadLeads = useCallback(async () => {
-    if (!id) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await fetchAllBusinessLeads(id);
-      setLeads(result.items);
-      setServerTotal(result.total);
-    } catch (fetchError: unknown) {
-      console.error('Error fetching leads:', fetchError);
-      setLeads([]);
-      setServerTotal(0);
-      setError('Could not load traveler inquiries. Try refreshing the page.');
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    if (!id) return;
-    let active = true;
-    fetchAllBusinessLeads(id)
-      .then((result) => {
-        if (!active) return;
-        setLeads(result.items);
-        setServerTotal(result.total);
-      })
-      .catch((fetchError: unknown) => {
-        console.error('Error fetching leads:', fetchError);
-        if (!active) return;
-        setLeads([]);
-        setServerTotal(0);
-        setError('Could not load traveler inquiries. Try refreshing the page.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [id]);
 
   const counts = useMemo(() => {
     return leads.reduce<Record<string, number>>((result, lead) => {
@@ -190,34 +131,42 @@ export default function LeadsPage({ params }: { params: Promise<{ id: string }> 
   const pagedLeads = filteredLeads.slice(pageStart, pageStart + LEADS_PAGE_SIZE);
   const selectedLead = filteredLeads.find((lead) => lead.id === selectedLeadId);
   const activeCount = (counts.contacted || 0) + (counts.interested || 0);
-  const totalCount = Math.max(serverTotal, leads.length);
+  const totalCount = leadQuery.total ?? 0;
 
   const handleUpdateStatus = async (lead: Lead, nextStatus: NormalizedLeadStatus) => {
+    if (!verified || updatingLeadId || !sameClaimScope(scope, getActiveQueryScope()) ||
+        !leads.some(item => item.id === lead.id && item.businessId === id && item.status === lead.status)) return;
     setUpdatingLeadId(lead.id);
     setActionError(null);
     try {
-      await vendorApi.updateLeadStatus(lead.id, nextStatus);
-      setLeads((previous) =>
-        previous.map((item) =>
-          item.id === lead.id ? { ...item, status: nextStatus } : item,
-        ),
-      );
+      const response = await vendorApi.updateLeadStatus(lead.id, nextStatus, undefined, { regionCode: region });
+      if (!sameClaimScope(scope, getActiveQueryScope())) return;
+      verifiedLeadUpdate(response, id, lead.id, nextStatus, region);
+      // The list remains hidden while its fresh, scoped read confirms the change.
+      const refreshed = await leadQuery.refetch();
+      if (!sameClaimScope(scope, getActiveQueryScope())) return;
+      if (!refreshed.isSuccess || !refreshed.data?.items.some(item => item.id === lead.id && item.status === nextStatus)) {
+        throw Error('The current inquiry status could not be verified. Refresh before retrying.');
+      }
       showToast.success('Inquiry updated', `Marked as ${nextStatus}.`);
     } catch (updateError) {
-      console.error('Error updating inquiry status:', updateError);
-      const message =
-        updateError instanceof Error ? updateError.message : 'Please try again.';
+      if (!sameClaimScope(scope, getActiveQueryScope())) return;
+      const message = updateError instanceof Error ? updateError.message : 'Please try again.';
       setActionError(message);
-      showToast.error('Could not update inquiry', message);
+      showToast.error('Could not confirm inquiry update', message);
+      // A validation rejection is definitive; an authorization failure or uncertain
+      // response requires fresh proof and must not leave contact details actionable.
+      if (!(updateError instanceof APIError && [400, 422].includes(updateError.status))) {
+        setSelectedLeadId(null);
+        await leadQuery.refetch();
+      }
     } finally {
       setUpdatingLeadId(null);
     }
   };
 
-  const getWhatsAppUrl = (phone?: string) => {
-    const cleanPhone = phone?.replace(/[^0-9]/g, '');
-    return cleanPhone ? `https://wa.me/${cleanPhone}` : undefined;
-  };
+  const selectedPhone = internationalContactPhone(selectedLead?.travelerPhone);
+  const selectedEmail = contactEmail(selectedLead?.travelerEmail);
 
   return (
     <div className="mx-auto max-w-7xl space-y-4">
@@ -228,7 +177,10 @@ export default function LeadsPage({ params }: { params: Promise<{ id: string }> 
         subtitle="Every customer request, contact detail, and follow-up in one place."
         backLabel="Businesses"
         onBack={() => router.push('/vendor')}
-        actions={<Badge variant="secondary">{counts.new || 0} new to review</Badge>}
+        actions={<div className="flex flex-wrap gap-2">
+          <Badge variant="secondary">{verified ? `${counts.new || 0} new to review` : 'Inquiry counts unavailable'}</Badge>
+          <Button size="sm" variant="outline" disabled={loading || Boolean(updatingLeadId)} onClick={() => void leadQuery.refetch()}>Refresh inquiries</Button>
+        </div>}
       />
 
       <BusinessNavTabs businessId={id} activeTab="leads" />
@@ -258,7 +210,7 @@ export default function LeadsPage({ params }: { params: Promise<{ id: string }> 
             }}
           >
             <p className="text-xs font-medium text-secondary">{metric.label}</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-primary">{metric.value}</p>
+            <p className="mt-1 text-2xl font-bold tabular-nums tracking-tight text-primary">{verified ? metric.value : '—'}</p>
             <p className="mt-1 text-[11px] text-tertiary">{metric.note}</p>
           </div>
         ))}
@@ -294,7 +246,7 @@ export default function LeadsPage({ params }: { params: Promise<{ id: string }> 
             }}
           >
             {status === 'all' ? 'All' : status.replace(/_/g, ' ')}{' '}
-            <span className="ml-1 font-mono text-[10px] tabular-nums text-tertiary">{counts[status] || 0}</span>
+            <span className="ml-1 font-mono text-[10px] tabular-nums text-tertiary">{verified ? counts[status] || 0 : '—'}</span>
           </button>
         ))}
         </div>
@@ -327,13 +279,14 @@ export default function LeadsPage({ params }: { params: Promise<{ id: string }> 
         <RetryErrorState
           title="Could not load traveler inquiries"
           message={error}
-          onRetry={() => void loadLeads()}
+          retryLabel="Retry inquiries"
+          onRetry={() => void leadQuery.refetch()}
         />
       ) : filteredLeads.length === 0 ? (
         <Card variant="outlined">
           <CardContent className="py-10 text-center">
             <h2 className="text-sm font-bold text-primary">
-              {search ? 'No matching inquiries' : 'No inquiries in this status'}
+              {search ? 'No matching inquiries' : statusFilter === 'all' ? 'No inquiries yet' : 'No inquiries in this status'}
             </h2>
             <p className="mt-1 text-xs text-secondary">
               {search
@@ -459,9 +412,9 @@ export default function LeadsPage({ params }: { params: Promise<{ id: string }> 
           }
           footer={
             <>
-              {getWhatsAppUrl(selectedLead.travelerPhone) ? (
+              {selectedPhone ? (
                 <a
-                  href={getWhatsAppUrl(selectedLead.travelerPhone)}
+                  href={`https://wa.me/${selectedPhone.slice(1)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex min-h-10 items-center rounded-xl border px-3 text-xs font-semibold"
@@ -473,9 +426,9 @@ export default function LeadsPage({ params }: { params: Promise<{ id: string }> 
                   WhatsApp
                 </a>
               ) : null}
-              {selectedLead.travelerEmail ? (
+              {selectedEmail ? (
                 <a
-                  href={`mailto:${selectedLead.travelerEmail}?subject=Your inquiry`}
+                  href={`mailto:${selectedEmail}?subject=Your%20inquiry`}
                   className="inline-flex min-h-10 items-center rounded-xl border px-3 text-xs font-semibold"
                   style={{
                     borderColor: 'var(--token-semantic-colors-border-default)',
@@ -490,7 +443,7 @@ export default function LeadsPage({ params }: { params: Promise<{ id: string }> 
                   size="sm"
                   variant="primary"
                   isLoading={updatingLeadId === selectedLead.id}
-                  disabled={updatingLeadId === selectedLead.id}
+                  disabled={Boolean(updatingLeadId)}
                   onClick={() => void handleUpdateStatus(selectedLead, 'contacted')}
                 >
                   Mark contacted
@@ -502,7 +455,7 @@ export default function LeadsPage({ params }: { params: Promise<{ id: string }> 
                   size="sm"
                   variant="primary"
                   isLoading={updatingLeadId === selectedLead.id}
-                  disabled={updatingLeadId === selectedLead.id}
+                  disabled={Boolean(updatingLeadId)}
                   onClick={() => void handleUpdateStatus(selectedLead, 'converted')}
                 >
                   Mark converted
@@ -530,16 +483,18 @@ export default function LeadsPage({ params }: { params: Promise<{ id: string }> 
               <h3 className="text-[10px] font-bold uppercase tracking-wider text-tertiary">Customer details</h3>
               <div className="mt-2 space-y-2 text-xs">
                 {selectedLead.travelerEmail ? (
-                  <a className="flex items-center gap-2 text-primary hover:underline" href={`mailto:${selectedLead.travelerEmail}`}>
-                    <AppIcon name="mail" size={14} />
-                    {selectedLead.travelerEmail}
-                  </a>
+                  selectedEmail ? (
+                    <a className="flex items-center gap-2 text-primary hover:underline" href={`mailto:${selectedEmail}`}>
+                      <AppIcon name="mail" size={14} />{selectedLead.travelerEmail}
+                    </a>
+                  ) : <p className="text-secondary">{selectedLead.travelerEmail} · Email format unavailable</p>
                 ) : null}
                 {selectedLead.travelerPhone ? (
-                  <a className="flex items-center gap-2 text-primary hover:underline" href={`tel:${selectedLead.travelerPhone}`}>
-                    <AppIcon name="phone" size={14} />
-                    {selectedLead.travelerPhone}
-                  </a>
+                  selectedPhone ? (
+                    <a className="flex items-center gap-2 text-primary hover:underline" href={`tel:${selectedPhone}`}>
+                      <AppIcon name="phone" size={14} />{selectedLead.travelerPhone}
+                    </a>
+                  ) : <p className="text-secondary">{selectedLead.travelerPhone} · An international number is needed for contact shortcuts.</p>
                 ) : null}
                 {selectedLead.travelerHash ? (
                   <p className="text-tertiary">Traveler ID: {selectedLead.travelerHash.slice(-8)}</p>
@@ -562,6 +517,13 @@ export default function LeadsPage({ params }: { params: Promise<{ id: string }> 
                 {getInquiry(selectedLead)}
               </p>
             </section>
+
+            {selectedLead.vendorNotes || selectedLead.notes ? (
+              <section>
+                <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-tertiary">Recorded notes</h3>
+                <p className="whitespace-pre-wrap rounded-xl border border-default p-3 text-sm text-primary">{selectedLead.vendorNotes || selectedLead.notes}</p>
+              </section>
+            ) : null}
 
             <dl className="grid grid-cols-2 gap-2">
               <div className="rounded-lg border p-3" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>

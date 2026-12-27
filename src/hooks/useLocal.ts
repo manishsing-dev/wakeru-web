@@ -4,8 +4,10 @@ import { queryKeys } from './queryKeys';
 import { localDiscoverApi } from '@/api/discover';
 import { localMasterApi, localServicesApi } from '@/api/master';
 import { localVendorApi } from '@/api/vendor';
-import { APIError } from '@/api/client';
+import { APIError, type RegionCode } from '@/api/client';
 import { verifiedCreatedDraft, verifiedListingDetail } from '@/lib/vendorDraftFlow';
+import { collectVerifiedLeads, verifiedInboxConversations, verifiedListingChoices } from '@/lib/verifiedVendorLeads';
+import { exactKycSubmission, validPrivateKycUpload, verifiedAdminKycRows, verifiedVendorKycRead } from '@/lib/privateKycProof';
 import { localAdminApi } from '@/api/admin';
 import { isAdminUser } from '@/lib/roleHelpers';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -36,7 +38,6 @@ import type {
   BookingRequest,
   Business,
   BusinessConversation,
-  BusinessLead,
   BusinessMedia,
   BusinessMessage,
   BusinessOffer,
@@ -986,15 +987,26 @@ export function useVendorProfile(enabled = true) {
 }
 
 export function useVendorBusinesses(enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.local.vendorBusinesses,
-    queryFn: async () => {
-      const res = await localVendorApi.getBusinesses();
-      return extractArray<Business>(res, ['businesses']);
+  const { user, isAuthenticated, vendor } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  const vendorId = typeof vendor?.id === 'string' ? vendor.id : undefined;
+  const ready = enabled && isAuthenticated && user?._id === scope.userId && region === scope.region;
+  const query = useQuery({
+    queryKey: [...queryKeys.local.vendorBusinesses, scope, vendorId ?? ''],
+    queryFn: async ({ signal }) => {
+      if (!ready || !sameClaimScope(scope, getActiveQueryScope())) throw Error('Listing account unavailable');
+      const res = await localVendorApi.getBusinesses({ signal, regionCode: region });
+      if (!sameClaimScope(scope, getActiveQueryScope())) throw Error('Listing account changed');
+      return verifiedListingChoices(res, region, vendorId);
     },
-    enabled,
-    retry: 1,
+    enabled: ready,
+    retry: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
+  return { ...query, data: ready && query.isSuccess && !query.isFetching && !query.isPaused ? query.data : undefined,
+    isLoading: enabled && (!ready || (!query.isPaused && (query.isPending || query.isFetching))) };
 }
 
 export function useVendorBusinessesSummary(
@@ -1124,15 +1136,54 @@ export function useVendorServices(businessId?: string, enabled = true) {
 }
 
 export function useVendorLeads(businessId?: string, enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.local.vendorLeads(businessId || ''),
-    queryFn: async () => {
-      if (!businessId) return [];
-      const res = await localVendorApi.getLeads(businessId);
-      return extractArray<BusinessLead>(res, ['leads']);
+  const { user, isAuthenticated } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  const ready = enabled && Boolean(businessId) && isAuthenticated && user?._id === scope.userId && region === scope.region;
+  const query = useQuery({
+    queryKey: [...queryKeys.local.vendorLeads(businessId || ''), scope],
+    queryFn: async ({ signal }) => {
+      if (!businessId || !ready || !sameClaimScope(scope, getActiveQueryScope())) throw Error('Inquiry account unavailable');
+      const result = await collectVerifiedLeads(async (page, limit) => {
+        if (!sameClaimScope(scope, getActiveQueryScope())) throw Error('Inquiry account changed');
+        const response = await localVendorApi.getLeads(businessId, { page, limit }, { signal, regionCode: region });
+        if (!sameClaimScope(scope, getActiveQueryScope())) throw Error('Inquiry account changed');
+        return response;
+      });
+      return result;
     },
-    enabled: Boolean(businessId) && enabled,
+    enabled: ready,
+    retry: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
+  const verified = ready && query.isSuccess && !query.isFetching && !query.isPaused;
+  return { ...query, data: verified ? query.data?.items : undefined,
+    total: verified ? query.data?.total : undefined,
+    isLoading: enabled && Boolean(businessId) && (!ready || (!query.isPaused && (query.isPending || query.isFetching))) };
+}
+
+/** Business overview needs only an authoritative count, not the full private CRM. */
+export function useVendorLeadCount(businessId?: string, enabled = true) {
+  const { user, isAuthenticated } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  const ready = enabled && Boolean(businessId) && isAuthenticated && user?._id === scope.userId && region === scope.region;
+  const query = useQuery({
+    queryKey: [...queryKeys.local.vendorLeads(businessId || ''), 'count', scope],
+    queryFn: async ({ signal }) => {
+      if (!businessId || !ready || !sameClaimScope(scope, getActiveQueryScope())) throw Error('Inquiry account unavailable');
+      const result = await localVendorApi.getLeads(businessId, { page: 1, limit: 1 }, { signal, regionCode: region });
+      if (!sameClaimScope(scope, getActiveQueryScope())) throw Error('Inquiry account changed');
+      return result.pagination.total;
+    },
+    enabled: ready,
+    retry: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
+  return { ...query, data: ready && query.isSuccess && !query.isFetching && !query.isPaused ? query.data : undefined,
+    isLoading: enabled && Boolean(businessId) && (!ready || (!query.isPaused && (query.isPending || query.isFetching))) };
 }
 
 export function useVendorBookingDetail(requestId?: string, enabled = true,scope?:VendorFinanceScope) {
@@ -1257,13 +1308,26 @@ export function useCreateVendorBusiness() {
 export function useUpdateVendorBusiness() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       id,
       data,
+      reviewScope,
     }: {
       id: string;
       data: Partial<Business> & Record<string, unknown>;
-    }) => localVendorApi.updateBusiness(id, data),
+      reviewScope?: { scope: QueryScope; region: RegionCode };
+    }) => {
+      if (reviewScope && (!sameClaimScope(reviewScope.scope, getActiveQueryScope()) || reviewScope.scope.region !== reviewScope.region)) {
+        throw Error('The listing account changed. Reopen verification.');
+      }
+      const response = await localVendorApi.updateBusiness(id, data, reviewScope ? {
+        regionCode: reviewScope.region, skipRetry: true, skipAuthRefresh: true,
+      } : undefined);
+      if (reviewScope && (!sameClaimScope(reviewScope.scope, getActiveQueryScope()) || response.success !== true || response.data?.id !== id)) {
+        throw Error('The current listing update could not be confirmed.');
+      }
+      return response;
+    },
     onSuccess: (_res, variables) => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.local.vendorSetupChecklist(variables.id),
@@ -1464,8 +1528,12 @@ export function useReplyToReview() {
 
 export function useRequestBusinessVerification() {
   const queryClient = useQueryClient();
+  const { user, isAuthenticated } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
   return useMutation({
-    mutationFn: ({
+    gcTime: 0,
+    mutationFn: async ({
       businessId,
       documents = [],
       enforceRequiredDocs = true,
@@ -1479,27 +1547,35 @@ export function useRequestBusinessVerification() {
         metadataJson?: Record<string, unknown>;
       }>;
       enforceRequiredDocs?: boolean;
-    }) => localVendorApi.requestVerification(businessId, documents, enforceRequiredDocs),
+    }) => {
+      if (!isAuthenticated || user?._id !== scope.userId || region !== scope.region ||
+          !sameClaimScope(scope, getActiveQueryScope())) throw Error('Verification account unavailable');
+      if (documents.some(doc => !validPrivateKycUpload({ success: true, data: {
+        ...doc, uploadReceipt: doc.metadataJson?.uploadReceipt,
+      } }, businessId, doc.documentType))) throw Error('Upload the document again using a verified private receipt.');
+      const result = await localVendorApi.requestVerification(businessId, documents, enforceRequiredDocs, { regionCode: region });
+      if (!sameClaimScope(scope, getActiveQueryScope()) || !exactKycSubmission(result, businessId)) {
+        throw Error('The verification submission could not be confirmed. Refresh before retrying.');
+      }
+      return result;
+    },
     onSuccess: (_res, variables) => {
-      void queryClient.invalidateQueries({
-        queryKey: ['local', 'vendor', 'verification', variables.businessId],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.local.vendorOverview(variables.businessId),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.local.vendorBusiness(variables.businessId),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.local.vendorBusinesses,
-      });
+      if (!sameClaimScope(scope, getActiveQueryScope())) return;
+      void queryClient.invalidateQueries({ queryKey: ['local', 'vendor', 'verification', variables.businessId] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.local.vendorOverview(variables.businessId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.local.vendorBusiness(variables.businessId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.local.vendorBusinesses });
     },
   });
 }
 
 export function useUploadKycDocumentFile() {
+  const { user, isAuthenticated } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
   return useMutation({
-    mutationFn: ({
+    gcTime: 0,
+    mutationFn: async ({
       businessId,
       file,
       documentType,
@@ -1511,12 +1587,20 @@ export function useUploadKycDocumentFile() {
       documentType: string;
       issuedAt?: string;
       expiresAt?: string;
-    }) =>
-      localVendorApi.uploadKycDocumentFile(businessId, file, {
-        documentType,
-        issuedAt,
-        expiresAt,
-      }),
+    }) => {
+      if (!isAuthenticated || user?._id !== scope.userId || region !== scope.region ||
+          !sameClaimScope(scope, getActiveQueryScope())) throw Error('Verification account unavailable');
+      const result = await localVendorApi.uploadKycDocumentFile(businessId, file, {
+        documentType, issuedAt, expiresAt,
+      }, { regionCode: region });
+      if (!sameClaimScope(scope, getActiveQueryScope()) || !validPrivateKycUpload(result, businessId, documentType) ||
+          result.data.metadataJson?.mimeType !== file.type || result.data.metadataJson?.fileSizeBytes !== file.size ||
+          result.data.metadataJson?.originalName !== file.name ||
+          (issuedAt ?? null) !== (result.data.issuedAt ?? null) || (expiresAt ?? null) !== (result.data.expiresAt ?? null)) {
+        throw Error('The upload did not return a verified private receipt. It cannot be submitted.');
+      }
+      return result;
+    },
   });
 }
 
@@ -1859,25 +1943,59 @@ export function useAdminBusinessesPaged(params: {
   enabled?: boolean;
 }) {
   const { enabled = true, ...filters } = params;
-  return useQuery({
-    queryKey: queryKeys.local.adminBusinesses(filters.page ?? 1, filters),
-    queryFn: async ({ signal }) =>
-      localAdminApi.getBusinesses({ ...filters, view: 'summary', signal }),
-    placeholderData: keepPreviousData,
-    enabled,
+  const { user, isAuthenticated } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  const ready = enabled && isAuthenticated && isAdminUser(user) && user?._id === scope.userId && region === scope.region;
+  const page = filters.page ?? 1;
+  const limit = filters.limit ?? 20;
+  const query = useQuery({
+    queryKey: [...queryKeys.local.adminBusinesses(page, filters), scope],
+    queryFn: async ({ signal }) => {
+      if (!ready || !sameClaimScope(scope, getActiveQueryScope())) throw Error('Administrator account unavailable');
+      const result = await localAdminApi.getBusinesses({ ...filters, view: 'summary', signal, regionCode: region });
+      const meta = result.pagination;
+      if (!sameClaimScope(scope, getActiveQueryScope()) || result.success !== true || !Array.isArray(result.data) || !meta ||
+          meta.page !== page || meta.limit !== limit || !Number.isSafeInteger(meta.total) || meta.total < 0 ||
+          ![Math.ceil(meta.total/limit),Math.max(1,Math.ceil(meta.total/limit))].includes(meta.totalPages) ||
+          result.data.length !== Math.min(limit,Math.max(0,meta.total-(page-1)*limit)) ||
+          new Set(result.data.map(b=>b.id)).size !== result.data.length ||
+          !result.data.every(b=>typeof b.id==='string' && b.id && typeof b.businessName==='string' && b.businessName)) {
+        throw Error('Current listing review queue could not be verified.');
+      }
+      return result;
+    },
+    enabled: ready,
+    staleTime: 0,
+    retry: false,
+    refetchOnMount: 'always',
   });
+  return {...query,data:ready&&query.isSuccess&&!query.isFetching&&!query.isPaused?query.data:undefined,
+    isLoading:enabled&&(!ready||(!query.isPaused&&(query.isPending||query.isFetching)))};
 }
 
 export function useAdminBusinessDetail(id?: string, view: 'summary' | 'full' = 'summary') {
-  return useQuery({
-    queryKey: [...queryKeys.local.adminBusiness(id || ''), view] as const,
+  const { user, isAuthenticated } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  const ready = Boolean(id) && isAuthenticated && isAdminUser(user) && user?._id === scope.userId && region === scope.region;
+  const query = useQuery({
+    queryKey: [...queryKeys.local.adminBusiness(id || ''), view, scope] as const,
     queryFn: async ({ signal }) => {
-      if (!id) return null;
-      const res = await localAdminApi.getBusinessById(id, { view, signal });
-      return res.data ?? null;
+      if (!id || !ready || !sameClaimScope(scope, getActiveQueryScope())) throw Error('Inspector account unavailable');
+      const response = await localAdminApi.getBusinessById(id, { view, signal, regionCode: region });
+      if (!sameClaimScope(scope, getActiveQueryScope()) || response.success !== true || response.data?.id !== id) {
+        throw Error('The inspected listing could not be verified.');
+      }
+      return response.data;
     },
-    enabled: Boolean(id),
+    enabled: ready,
+    retry: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
+  return { ...query, data: ready && query.isSuccess && !query.isFetching && !query.isPaused ? query.data : undefined,
+    isLoading: Boolean(id) && (!ready || (!query.isPaused && (query.isPending || query.isFetching))) };
 }
 
 export function useAdminBusinessSection<T = Record<string, unknown>>(
@@ -1886,15 +2004,29 @@ export function useAdminBusinessSection<T = Record<string, unknown>>(
   page = 1,
   enabled = true,
 ) {
-  return useQuery({
-    queryKey: queryKeys.local.adminBusinessSection(id || '', section || 'media', page),
+  const { user, isAuthenticated } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  const ready = Boolean(id && section && enabled) && isAuthenticated && isAdminUser(user) && user?._id === scope.userId && region === scope.region;
+  const query = useQuery({
+    queryKey: [...queryKeys.local.adminBusinessSection(id || '', section || 'media', page), scope],
     queryFn: async ({ signal }) => {
-      if (!id || !section) return { data: [] as T[], pagination: undefined };
-      return localAdminApi.getBusinessSection<T>(id, section, { page, limit: 20, signal });
+      if (!id || !section || !ready || !sameClaimScope(scope, getActiveQueryScope())) throw Error('Inspector account unavailable');
+      const result = await localAdminApi.getBusinessSection<T>(id, section, { page, limit: 20, signal, regionCode: region });
+      if (!sameClaimScope(scope, getActiveQueryScope()) || result.success !== true || !Array.isArray(result.data) ||
+          (section === 'verifications' && !verifiedAdminKycRows(result, id, page, 20))) {
+        throw Error('The inspected listing section could not be verified.');
+      }
+      return result;
     },
-    enabled: Boolean(id && section && enabled),
-    placeholderData: keepPreviousData,
+    enabled: ready,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: 'always',
   });
+  return { ...query, data: ready && query.isSuccess && !query.isFetching && !query.isPaused ? query.data : undefined,
+    isLoading: Boolean(id && section && enabled) && (!ready || (!query.isPaused && (query.isPending || query.isFetching))) };
 }
 
 export function useAdminMediaQueue(filters?: { page?: number; limit?: number; status?: string }, enabled = true) {
@@ -2053,16 +2185,28 @@ export function useReinstateVendor() {
 export function useVendorInboxConversations(
   businessId?: string,
   enabled = true,
+  allowedBusinessIds?: readonly string[],
 ) {
-  return useQuery({
-    queryKey: ['local', 'vendor', 'inbox', businessId || 'all'],
-    queryFn: async () => {
-      const res = await localVendorApi.getInboxConversations(businessId);
-      return Array.isArray(res?.data) ? res.data : [];
+  const { user, isAuthenticated } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  const allowed = allowedBusinessIds ? [...new Set(allowedBusinessIds)].sort() : undefined;
+  const ready = enabled && allowed !== undefined && isAuthenticated && user?._id === scope.userId && region === scope.region;
+  const query = useQuery({
+    queryKey: ['local', 'vendor', 'inbox', businessId || 'all', scope, allowed],
+    queryFn: async ({ signal }) => {
+      if (!ready || !sameClaimScope(scope, getActiveQueryScope())) throw Error('Inbox account unavailable');
+      const result = await localVendorApi.getInboxConversations(businessId, { signal, regionCode: region });
+      if (!sameClaimScope(scope, getActiveQueryScope())) throw Error('Inbox account changed');
+      return verifiedInboxConversations(result, businessId, region, allowed);
     },
-    enabled,
-    staleTime: 10 * 1000,
+    enabled: ready,
+    retry: false,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
+  return { ...query, data: ready && query.isSuccess && !query.isFetching && !query.isPaused ? query.data : undefined,
+    isLoading: enabled && (!ready || (!query.isPaused && (query.isPending || query.isFetching))) };
 }
 
 export function useTravelerConversations(enabled = true) {
@@ -2632,16 +2776,28 @@ export function useVerifyVendorPhoneOtp() {
 }
 
 export function useBusinessVerification(businessId?: string) {
-  return useQuery({
-    queryKey: ['local', 'vendor', 'verification', businessId],
-    queryFn: async () => {
-      if (!businessId) return null;
-      const res = await localVendorApi.getVerification(businessId);
-      return res?.data ?? null;
+  const { user, isAuthenticated } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  const ready = Boolean(businessId) && isAuthenticated && user?._id === scope.userId && region === scope.region;
+  const query = useQuery({
+    queryKey: ['local', 'vendor', 'verification', businessId, scope],
+    queryFn: async ({ signal }) => {
+      if (!businessId || !ready || !sameClaimScope(scope, getActiveQueryScope())) throw Error('Verification account unavailable');
+      const result = await localVendorApi.getVerification(businessId, { signal, regionCode: region });
+      if (!sameClaimScope(scope, getActiveQueryScope()) || !verifiedVendorKycRead(result, businessId, region)) {
+        throw Error('The current listing verification information could not be verified.');
+      }
+      return result.data;
     },
-    enabled: Boolean(businessId),
-    staleTime: 60 * 1000,
+    enabled: ready,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchOnMount: 'always',
   });
+  return { ...query, data: ready && query.isSuccess && !query.isFetching && !query.isPaused ? query.data : undefined,
+    isLoading: Boolean(businessId) && (!ready || (!query.isPaused && (query.isPending || query.isFetching))) };
 }
 
 export function useBusinessFreshness(businessId?: string) {

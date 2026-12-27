@@ -214,8 +214,10 @@ test('Notifications hook does not swallow errors silently and NotificationsClien
     'utf-8',
   );
   assert.equal(clientSource.includes('item.actionUrl || payload.actionUrl'), true);
-  assert.equal(clientSource.includes('/settlements/${settleMatch[1]}'), true);
-  assert.equal(clientSource.includes('/expenses/${expenseMatch[1]}'), true);
+  assert.equal(clientSource.includes('normalizeNotificationActionUrl('), true);
+  const routes = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/trustedUpdateLink.ts'), 'utf-8');
+  assert.equal(routes.includes('/settlements/${settleMatch[1]}'), true);
+  assert.equal(routes.includes('/expenses/${expenseMatch[1]}'), true);
   assert.equal(clientSource.includes("'accept_friend'"), true);
   assert.equal(clientSource.includes("'decline_friend'"), true);
   assert.equal(clientSource.includes("normalizedAction === 'confirm_payment'"), true);

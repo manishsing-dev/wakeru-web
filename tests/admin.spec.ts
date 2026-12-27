@@ -180,3 +180,106 @@ test.describe('Platform Operations & Admin Console', () => {
     await expect(page.getByRole('table', { name: 'Registered vendor partners' }).getByText('partner@wakeru.test')).toBeVisible();
   });
 });
+
+test('admin KYC inspection hides stale or foreign rows and requires an exact private preview before document verification', async ({page,baseURL})=>{
+  await setupAdminFixtures(page,baseURL!);
+  await page.addInitScript(()=>{
+    const fixture=window as unknown as {openedKyc:string[];open:(url?:string|URL)=>null};
+    fixture.openedKyc=[];
+    fixture.open=(url)=>{fixture.openedKyc.push(String(url));return null;};
+  });
+  const businesses=[
+    {id:'biz_1',businessName:'Coastal Villa',city:'Goa',country:'India',category:'stay',verificationStatus:'pending',kycState:'SUBMITTED'},
+    {id:'biz_2',businessName:'Hilltop Studio',city:'Pune',country:'India',category:'photographer',verificationStatus:'pending',kycState:'SUBMITTED'},
+  ];
+  const doc={id:'doc_1',verificationId:'ver_1',documentType:'id_proof',status:'pending',privateUploadProvenance:'verified_private_receipt',documentUrl:'private-kyc://biz_1/id.pdf',
+    metadataJson:{provider:'local_private',publicId:'biz_1/id.pdf',isPrivate:true}};
+  const audit={id:'ver_1',businessId:'biz_1',status:'under_review',rejectionReason:'Synthetic current review note',documents:[doc]};
+  let previewPrivate=false;
+  let writes=0;
+  await page.route(/\/api\/v1\/admin\/businesses(?:\?.*)?$/,route=>route.fulfill({json:{success:true,data:businesses,pagination:{page:1,limit:20,total:2,totalPages:1}}}));
+  await page.route(/\/api\/v1\/admin\/businesses\/biz_[12](?:\?.*)?$/,route=>{
+    const id=new URL(route.request().url()).pathname.split('/').at(-1);
+    return route.fulfill({json:{success:true,data:businesses.find(b=>b.id===id)}});
+  });
+  await page.route(/\/api\/v1\/admin\/businesses\/biz_[12]\/verifications(?:\?.*)?$/,route=>{
+    // biz_2 intentionally returns a record belonging to biz_1.
+    return route.fulfill({json:{success:true,data:[audit],pagination:{page:1,limit:20,total:1,totalPages:1}}});
+  });
+  await page.route('**/api/v1/admin/verifications/documents/doc_1/signed-url',route=>{
+    const exp=Math.floor(Date.now()/1000)+600;
+    return route.fulfill({json:{success:true,data:{signedUrl:previewPrivate?`/api/v1/vendor/assets/kyc/download?key=biz_1%2Fid.pdf&expires=${exp}&sig=${'a'.repeat(64)}`:'https://public.example.test/file.pdf',
+      expiresAt:new Date(exp*1000).toISOString(),isPrivate:previewPrivate}}});
+  });
+  await page.route('**/api/v1/admin/verifications/**/review',route=>{
+    writes++;
+    return route.fulfill({json:{success:false}});
+  });
+  await page.goto('/admin/businesses');
+  await page.getByRole('row',{name:/Coastal Villa/}).getByRole('button',{name:'Inspect'}).click();
+  const dialog=page.getByRole('dialog');
+  await dialog.getByRole('tab',{name:'KYC Logs'}).click();
+  await expect(dialog.getByText(/Synthetic current review note/)).toBeVisible();
+  const view=dialog.getByRole('button',{name:'View File'});
+  const verify=dialog.getByRole('button',{name:'Verify Doc'});
+  await expect(verify).toBeDisabled();
+  await expect(dialog.getByRole('button',{name:'Approve Audit'})).toBeDisabled();
+  await view.click();
+  await expect(view).toBeEnabled();
+  expect(await page.evaluate(()=> (window as unknown as {openedKyc:string[]}).openedKyc)).toEqual([]);
+  await expect(verify).toBeDisabled();
+  previewPrivate=true;
+  await view.click();
+  await expect.poll(()=>page.evaluate(()=> (window as unknown as {openedKyc:string[]}).openedKyc.length)).toBe(1);
+  await expect(verify).toBeEnabled();
+  await dialog.getByRole('button',{name:'Close modal'}).click();
+  await page.getByRole('row',{name:/Hilltop Studio/}).getByRole('button',{name:'Inspect'}).click();
+  await dialog.getByRole('tab',{name:'KYC Logs'}).click();
+  await expect(dialog.getByText('Inspection data unavailable')).toBeVisible();
+  await expect(dialog.getByText(/Synthetic current review note/)).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:'Verify Doc'})).toHaveCount(0);
+  expect(writes).toBe(0);
+});
+
+test('admin release and update notices refuse untrusted or cross-platform links before any synthetic write', async ({ page, baseURL }) => {
+  await setupAdminFixtures(page, baseURL!);
+  await page.route('**/api/v1/notifications/admin/check-permission', route => route.fulfill({json:{success:true,data:{canBroadcast:true,role:'admin'}}}));
+  await page.route('**/api/v1/app-release/latest**', route => route.fulfill({json:{success:true,data:{platform:'web',available:false,isActive:false,version:null,downloadUrl:null}}}));
+  await page.route('**/api/v1/app-release/admin/all', route => route.fulfill({json:{success:true,data:[]}}));
+  let broadcasts = 0;
+  let releases = 0;
+  await page.route('**/api/v1/notifications/admin/broadcast-update', route => {
+    broadcasts++;
+    const payload = route.request().postDataJSON();
+    expect(payload.link).toBe('https://wakeru.net/download');
+    return route.fulfill({json:{success:true,data:{link:payload.link,version:'fixture',title:'Fixture'}}});
+  });
+  await page.route('**/api/v1/app-release/admin/publish', route => {
+    releases++;
+    const payload = route.request().postDataJSON();
+    expect(payload.downloadUrl).toBe('https://wakeru.net/download');
+    return route.fulfill({json:{success:true,data:{...payload,id:'fixture-release'}}});
+  });
+  await page.goto('/admin');
+  await expect(page.getByText('Broadcast Authorized')).toBeVisible();
+  const broadcast = page.getByRole('button',{name:'Send Broadcast'});
+  const broadcastLink = page.getByPlaceholder('Action link (/notifications)');
+  await broadcastLink.fill('https://evil.example.test/app.apk');
+  await expect(broadcast).toBeDisabled();
+  await expect.poll(()=>broadcasts).toBe(0);
+  await broadcastLink.fill('https://wakeru.net/download');
+  await expect(broadcast).toBeEnabled();
+  await broadcast.click();
+  await expect.poll(()=>broadcasts).toBe(1);
+  const publish = page.getByRole('button',{name:'Publish Release'});
+  await page.getByPlaceholder('Version (e.g. 2.2.0)', { exact: true }).fill('fixture-1');
+  await page.getByLabel('Release Platform').selectOption('ios');
+  const releaseLink = page.getByPlaceholder('Download / Release URL');
+  await releaseLink.fill('https://github.com/wakeru-app/releases/releases/latest/download/TripSplit.apk');
+  await expect(publish).toBeDisabled();
+  await expect.poll(()=>releases).toBe(0);
+  await releaseLink.fill('https://wakeru.net/download');
+  await expect(publish).toBeEnabled();
+  await publish.click();
+  await expect.poll(()=>releases).toBe(1);
+});
