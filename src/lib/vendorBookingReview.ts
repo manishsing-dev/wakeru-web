@@ -45,7 +45,7 @@ export function currentVendorBookingReservation(value:unknown,review:VendorBooki
 }
 
 export interface VendorBookingActionReview {
-  bookingId:string;businessId:string;serviceId:string;regionCode:string;updatedAt:string;
+  bookingId:string;businessId:string;serviceId:string;regionCode:string;updatedAt:string;expectedStatus:string;expectedVersion?:number;
 }
 function pending(value:unknown):boolean{return status(value)==='pending'||status(value)==='requested';}
 /** The preview's explicit approval/decline must still match the actual live
@@ -53,7 +53,8 @@ function pending(value:unknown):boolean{return status(value)==='pending'||status
 export function reviewVendorBookingAction(summary:unknown,live:unknown,scope:VendorFinanceScope,requestId:string,action:'ACCEPTED'|'DECLINED',now:number=Date.now()):VendorBookingActionReview|null{
   const seen=asRow(summary),current=asRow(asRow(live)?.data);
   if(!seen||!current||!currentVendorBookingListRow(seen,scope)||seen.id!==requestId||
-    !currentVendorBookingDetail(live,scope,requestId)||!pending(seen.status)||!pending(current.status)||
+    !currentVendorBookingDetail(live,scope,requestId)||!pending(seen.status)||!pending(current.status)||status(seen.status)!==status(current.status)||
+    (seen.version!==undefined&&seen.version!==current.version)||
     !exact(seen.businessId)||seen.businessId!==current.businessId||!exact(seen.serviceId)||seen.serviceId!==current.serviceId||
     typeof seen.updatedAt!=='string'||!Number.isFinite(Date.parse(seen.updatedAt))||seen.updatedAt!==current.updatedAt||
     typeof seen.priceSnapshotMinor!=='number'||!Number.isSafeInteger(seen.priceSnapshotMinor)||seen.priceSnapshotMinor<0||
@@ -63,7 +64,7 @@ export function reviewVendorBookingAction(summary:unknown,live:unknown,scope:Ven
   if(current.expiresAt!==undefined&&current.expiresAt!==null){
     if(typeof current.expiresAt!=='string'||!Number.isFinite(Date.parse(current.expiresAt))||action==='ACCEPTED'&&Date.parse(current.expiresAt)<=now)return null;
   }
-  return {bookingId:requestId,businessId:seen.businessId,serviceId:seen.serviceId,regionCode:scope.region,updatedAt:seen.updatedAt};
+  return {bookingId:requestId,businessId:seen.businessId,serviceId:seen.serviceId,regionCode:scope.region,updatedAt:seen.updatedAt,expectedStatus:'pending',...(typeof current.version==='number'&&Number.isSafeInteger(current.version)&&current.version>0?{expectedVersion:current.version}:{})};
 }
 export function confirmsVendorBookingAction(value:unknown,review:VendorBookingActionReview,expected:'accepted'|'declined',scope?:VendorFinanceScope):boolean{
   const outer=asRow(value),data=asRow(outer?.data);

@@ -330,10 +330,10 @@ export default function VendorDashboardPage() {
       if(!current()||!latestDashboardContext.current.primary)return;
       const review=reviewVendorBookingAction(seen,fresh,scope,requestId,status);
       if(!review){reviewRequired('The current booking changed or is unavailable. No action submitted.');return;}
-      const fingerprint=JSON.stringify([scope.userId,scope.region,scope.vendorId,review.bookingId,review.businessId,review.serviceId,review.updatedAt,status]);
+      const fingerprint=JSON.stringify([scope.userId,scope.region,scope.vendorId,review.bookingId,review.businessId,review.serviceId,review.updatedAt,review.expectedStatus,review.expectedVersion,status]);
       if(!bookingActionReceipts.current.has(fingerprint))bookingActionReceipts.current.set(fingerprint,crypto.randomUUID());
       // Scope-specific mutation uses a reviewed UUID, no automatic resend.
-      const ack=await updateStatus.mutateAsync({requestId,status,idempotencyKey:bookingActionReceipts.current.get(fingerprint)!,reviewedScope:scope});
+      const ack=await updateStatus.mutateAsync({requestId,status,idempotencyKey:bookingActionReceipts.current.get(fingerprint)!,reviewedScope:scope,expectedStatus:review.expectedStatus,expectedVersion:review.expectedVersion});
       if(!current())return;
       const expected=status==='ACCEPTED'?'accepted':'declined';
       const readback=await localVendorApi.getBookingRequestDetail(requestId,options);

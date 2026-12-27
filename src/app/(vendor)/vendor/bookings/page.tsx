@@ -14,7 +14,7 @@ import { getVendorBookingDisplayStatus } from '@/lib/bookingHelpers';
 import { localVendorApi } from '@/api/vendor';
 import { getActiveQueryScope } from '@/lib/queryScope';
 import type { VendorFinanceScope } from '@/lib/vendorFinanceScope';
-import { currentVendorBookingReservation, reviewVendorBookingReservation, sameVendorBookingReservationReview } from '@/lib/vendorBookingReview';
+import { confirmsVendorBookingAction,reviewVendorBookingAction,currentVendorBookingReservation, reviewVendorBookingReservation, sameVendorBookingReservationReview } from '@/lib/vendorBookingReview';
 import { formatDate, formatDateRange, formatMinorCurrency, getInitials } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 import type { BookingRequest } from '@/types/local.types';
@@ -105,6 +105,8 @@ function ScopedVendorBookingsPage({scope}:{scope:VendorFinanceScope}) {
   const [declineReason, setDeclineReason] = useState('');
   const [declineError, setDeclineError] = useState<string | null>(null);
   const [reviewingReservation,setReviewingReservation]=useState(false);
+  const [reviewingAction,setReviewingAction]=useState(false);
+  const receipts=useRef(new Map<string,string>());
   const mounted=useRef(false),selectedIdRef=useRef<string|null>(null),reviewController=useRef<AbortController|null>(null);
   useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;reviewController.current?.abort();};},[]);
   useLayoutEffect(()=>{selectedIdRef.current=selectedBookingId;return ()=>reviewController.current?.abort();},[selectedBookingId]);
@@ -217,67 +219,47 @@ function ScopedVendorBookingsPage({scope}:{scope:VendorFinanceScope}) {
       ]
     : [];
 
-  const handleAction = (requestId: string, status: 'ACCEPTED' | 'DECLINED') => {
-    if(!scopeCurrent()||selectedBooking?.id!==requestId)return;
-    if (status === 'DECLINED') {
-      setDeclineReason('');
-      setDeclineError(null);
-      setDeclineRequestId(requestId);
-      return;
+  const reviewAndSubmit=async(seen:BookingRequest,status:'ACCEPTED'|'DECLINED',reason?:string)=>{
+    if(!scopeCurrent()||reviewController.current||selectedBooking?.id!==seen.id)return;
+    const controller=new AbortController();reviewController.current=controller;setReviewingAction(true);
+    const current=()=>scopeCurrent()&&!controller.signal.aborted&&selectedIdRef.current===seen.id;
+    const options={signal:controller.signal,regionCode:scope.region};
+    try {
+      const fresh=await localVendorApi.getBookingRequestDetail(seen.id,options);
+      if(!current())return;
+      const review=reviewVendorBookingAction(seen,fresh,scope,seen.id,status);
+      if(!review)throw new Error('Booking changed or is unavailable. Review the refreshed request before deciding.');
+      const fingerprint=JSON.stringify([scope,review,status,reason??'']);
+      if(!receipts.current.has(fingerprint))receipts.current.set(fingerprint,crypto.randomUUID());
+      const ack=await updateStatus.mutateAsync({requestId:seen.id,status,rejectionReason:reason,
+        reviewedScope:scope,idempotencyKey:receipts.current.get(fingerprint)!,expectedStatus:review.expectedStatus,expectedVersion:review.expectedVersion});
+      if(!current())return;
+      const expected=status==='ACCEPTED'?'accepted':'declined';
+      const readback=await localVendorApi.getBookingRequestDetail(seen.id,options);
+      if(!current())return;
+      if(!confirmsVendorBookingAction(ack,review,expected)||!confirmsVendorBookingAction(readback,review,expected,scope))
+        throw new Error('Decision not confirmed. Review current booking before retrying.');
+      receipts.current.delete(fingerprint);showToast.success('Decision confirmed',`Booking request ${expected}.`);
+      setDeclineRequestId(null);setDeclineReason('');setDeclineError(null);setSelectedBookingId(null);void refetch();
+    }catch(error){
+      if(current()){
+        const message=error instanceof Error?error.message:'Booking action not confirmed.';
+        setDeclineError(message);showToast.warning('Review current request',message);
+        void detailQuery.refetch();void refetch();
+      }
+    }finally{
+      if(reviewController.current===controller){reviewController.current=null;if(mounted.current)setReviewingAction(false);}
     }
-
-    updateStatus.mutate(
-      { requestId, status: 'ACCEPTED' },
-      {
-        onSuccess: () => {
-          if(!scopeCurrent())return;
-          showToast.success('Accepted', 'Booking approved cleanly.');
-          setSelectedBookingId(null);
-          void refetch();
-        },
-        onError: (err: unknown) => {
-          if(!scopeCurrent())return;
-          showToast.error(
-            'Could not accept booking',
-            err instanceof Error ? err.message : 'Please try again.',
-          );
-        },
-      },
-    );
   };
-
-  const handleConfirmDecline = (e: React.FormEvent) => {
+  const handleAction=(requestId:string,status:'ACCEPTED'|'DECLINED')=>{
+    if(!scopeCurrent()||selectedBooking?.id!==requestId||reviewController.current)return;
+    if(status==='DECLINED'){setDeclineReason('');setDeclineError(null);setDeclineRequestId(requestId);return;}
+    void reviewAndSubmit(selectedBooking,status);
+  };
+  const handleConfirmDecline=(e:React.FormEvent)=>{
     e.preventDefault();
-    if (!declineRequestId||!scopeCurrent()) return;
-    setDeclineError(null);
-    const trimmedReason = declineReason.trim();
-    updateStatus.mutate(
-      {
-        requestId: declineRequestId,
-        status: 'DECLINED',
-        ...(trimmedReason ? { rejectionReason: trimmedReason } : {}),
-      },
-      {
-        onSuccess: () => {
-          if(!scopeCurrent())return;
-          showToast.info('Declined', 'Booking request declined.');
-          setDeclineRequestId(null);
-          setDeclineReason('');
-          setDeclineError(null);
-          setSelectedBookingId(null);
-          void refetch();
-        },
-        onError: (err: unknown) => {
-          if(!scopeCurrent())return;
-          const message =
-            err instanceof Error && err.message
-              ? err.message
-              : 'Could not decline booking request. Please try again.';
-          setDeclineError(message);
-          showToast.error('Decline Failed', message);
-        },
-      },
-    );
+    if(!declineRequestId||selectedBooking?.id!==declineRequestId||reviewingAction)return;
+    setDeclineError(null);void reviewAndSubmit(selectedBooking,'DECLINED',declineReason.trim()||undefined);
   };
 
   const handleReviewReservation = async (booking:BookingRequest) => {
@@ -347,7 +329,7 @@ function ScopedVendorBookingsPage({scope}:{scope:VendorFinanceScope}) {
             <Button
               variant="danger"
               size="sm"
-              isLoading={updateStatus.isPending}
+              isLoading={updateStatus.isPending||reviewingAction}
               onClick={() => handleAction(booking.id, 'DECLINED')}
             >
               Decline
@@ -355,7 +337,7 @@ function ScopedVendorBookingsPage({scope}:{scope:VendorFinanceScope}) {
             <Button
               variant="primary"
               size="sm"
-              isLoading={updateStatus.isPending}
+              isLoading={updateStatus.isPending||reviewingAction}
               onClick={() => handleAction(booking.id, 'ACCEPTED')}
             >
               Accept
@@ -975,7 +957,7 @@ function ScopedVendorBookingsPage({scope}:{scope:VendorFinanceScope}) {
             >
               Cancel
             </Button>
-            <Button type="submit" variant="danger" isLoading={updateStatus.isPending}>
+            <Button type="submit" variant="danger" isLoading={updateStatus.isPending||reviewingAction}>
               Confirm Decline
             </Button>
           </div>

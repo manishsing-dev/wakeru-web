@@ -1359,19 +1359,21 @@ export function useUpdateBookingRequestStatus(scope?:VendorFinanceScope) {
     mutationFn: ({
       requestId,
       status,
-      rejectionReason,idempotencyKey,reviewedScope,
+      rejectionReason,idempotencyKey,reviewedScope,expectedStatus,expectedVersion,
     }: {
       requestId: string;
       status: VendorStatusActionInput;
       rejectionReason?: string;
       idempotencyKey?: string;
       reviewedScope?:VendorFinanceScope;
+      expectedStatus?:string;
+      expectedVersion?:number;
     }) => {
       if(!current()||!currentReview(reviewedScope)||idempotencyKey&&!scope)throw Error('Current vendor booking account changed');
-      return localVendorApi.updateBookingRequestStatus(requestId,status,rejectionReason,scope?{regionCode:scope.region,skipRetry:true,skipAuthRefresh:true,idempotencyKey}:undefined);
+      return localVendorApi.updateBookingRequestStatus(requestId,status,rejectionReason,scope?{regionCode:scope.region,skipRetry:true,skipAuthRefresh:true,idempotencyKey}:undefined,{expectedStatus,expectedVersion});
     },
-    onMutate: async ({ requestId, status, rejectionReason,reviewedScope }) => {
-      if(status.toUpperCase()==='COMPLETED'||!current()||!currentReview(reviewedScope))return;
+    onMutate: async ({ requestId, status, rejectionReason,reviewedScope,expectedStatus }) => {
+      if(expectedStatus||status.toUpperCase()==='COMPLETED'||!current()||!currentReview(reviewedScope))return;
       await queryClient.cancelQueries(inboundFilter);
       await queryClient.cancelQueries(vendorFilter);
       if(!current()||!currentReview(reviewedScope))return;

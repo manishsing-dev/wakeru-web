@@ -57,6 +57,10 @@ test('WAK dashboard primary preview verifies live pending record, quote, schedul
   const now=Date.parse('2026-12-27T00:00:00Z');
   const review=reviewVendorBookingAction(preview,response(pending),scope,'booking','ACCEPTED',now)!;
   assert.ok(review);
+  assert.equal(review.expectedStatus,'pending');
+  const versioned=reviewVendorBookingAction({...preview,version:4},response({...pending,version:4}),scope,'booking','ACCEPTED',now);
+  assert.equal(versioned?.expectedVersion,4);
+  assert.equal(reviewVendorBookingAction({...preview,version:4},response({...pending,version:5}),scope,'booking','ACCEPTED',now),null);
   for(const changed of [{...pending,status:'accepted'},{...pending,priceSnapshotMinor:999},{...pending,serviceId:'other'},{...pending,startAt:'2026-12-28T11:00:00Z'},{...pending,updatedAt:'2026-12-26T11:00:00Z'},{...pending,business:{...pending.business,vendorId:'other'}},{...pending,regionCode:'US'}]){
     assert.equal(reviewVendorBookingAction(preview,response(changed),scope,'booking','ACCEPTED',now),null);
   }

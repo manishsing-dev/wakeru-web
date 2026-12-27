@@ -248,6 +248,7 @@ export interface VendorOrganizationSummary {
 
 export interface Business {
   id: string;
+  listingPaymentMode?: 'DIRECT' | 'WAKERU_COLLECTED' | null;
   vendorId: string;
   ownerMongoUserId?: string | null;
   isOwnedByCurrentUser?: boolean;

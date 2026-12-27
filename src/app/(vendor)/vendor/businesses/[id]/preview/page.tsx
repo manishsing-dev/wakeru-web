@@ -346,7 +346,8 @@ export default function BusinessListingPreviewPage() {
               const isUnmappedInCatalog = Boolean(catalog && !matchedType);
               const isQuoteOnly=caps?.isQuoteOnly===true;
               const priceMinor=servicePreviewPriceMinor(svc.basePriceMinor??svc.priceMinor);
-              const mode=servicePreviewBookingMode(business,svc,caps);
+              const resolvedMode=servicePreviewBookingMode(business,svc,caps);
+              const mode=business.listingPaymentMode==='DIRECT'||resolvedMode==='quote'?resolvedMode:'unavailable';
               const unitLabel = resolvePriceUnitLabel(svc.priceUnit, catalog);
               return (
                 <div

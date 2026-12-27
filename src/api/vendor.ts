@@ -519,6 +519,7 @@ export const localVendorApi = {
     status: VendorStatusActionInput,
     reason?: string,
     options?:Pick<RequestOptions,'regionCode'|'skipRetry'|'skipAuthRefresh'|'idempotencyKey'>,
+    expected?:{expectedStatus?:string;expectedVersion?:number},
   ) => {
     const payload = buildVendorStatusUpdatePayload(status, reason);
     if (payload.action === 'complete') {
@@ -530,7 +531,7 @@ export const localVendorApi = {
 
     return apiClient.patch<{ success: boolean; data: BookingRequest }>(
       `/vendor/booking-requests/${requestId}`,
-      payload,options,
+      {action:payload.action,...(payload.reason?{reason:payload.reason}:{}),...expected},options,
     );
   },
 

@@ -306,7 +306,8 @@ export default function BusinessDetailClientPage() {
   const schedulingMode = serviceBlueprint?.schedulingMode || 'DATE_RANGE';
   const latestSelectedService=selectedService?resolvedServices.find(s=>s.id===selectedService.id):undefined;
   const selectedRate=latestSelectedService?verifiedServiceRate(latestSelectedService,business.id):null;
-  const directRate=selectedRate&&!selectedRate.quote?selectedRate:null;
+  const directBookingEnabled=business.listingPaymentMode==='DIRECT';
+  const directRate=directBookingEnabled&&selectedRate&&!selectedRate.quote?selectedRate:null;
   const photoUrls = (() => {
     const urls: string[] = [];
     if (business.coverImageUrl) urls.push(business.coverImageUrl);
@@ -332,7 +333,7 @@ export default function BusinessDetailClientPage() {
     if(!service){showToast.warning('Choose a service','Select one of the listed service packages before requesting a booking.');return;}
     const exact=resolvedServices.find(s=>s.id===service.id);
     const rate=exact?verifiedServiceRate(exact,business.id):null;
-    if(!exact||!rate||rate.quote){showToast.warning('Service request unavailable','Contact the host for a confirmed price or quote.');return;}
+    if(!directBookingEnabled||!exact||!rate||rate.quote){showToast.warning('Service request unavailable','Contact the host for a confirmed price or quote.');return;}
     setSelectedService(exact);
     setSelectedSlotId('');
     setActiveHold(null);
@@ -385,7 +386,7 @@ export default function BusinessDetailClientPage() {
     e.preventDefault();
     if(!latestSelectedService||!directRate||!checkIn||createBooking.isPending){showToast.warning('Choose an available service','A confirmed service, price, currency and start date are required.');return;}
     if(schedulingMode==='TIME_SLOT'&&!selectedSlotId){showToast.warning('Choose a time slot','Select an available window.');return;}
-    if(activeHold&&(activeHold.serviceId!==latestSelectedService.id||activeHold.businessId!==business.id||activeHold.status!=='ACTIVE'||Date.parse(activeHold.expiresAt)<=Date.now())){showToast.warning('Hold expired or changed','Release or refresh your hold before sending the request.');return;}
+    if(activeHold&&(activeHold.serviceId!==latestSelectedService.id||activeHold.businessId!==business.id||activeHold.status!=='ACTIVE'||holdSecondsLeft<=0)){showToast.warning('Hold expired or changed','Release or refresh your hold before sending the request.');return;}
     if (checkIn && checkOut && checkOut < checkIn) {
       showToast.warning(
         'Invalid Dates',
@@ -845,9 +846,9 @@ export default function BusinessDetailClientPage() {
                           <Button
                             variant="primary"
                             size="sm"
-                            onClick={rate&&!rate.quote?()=>handleOpenBooking(svc):()=>handleMessageVendor(svc)}
+                            onClick={directBookingEnabled&&rate&&!rate.quote?()=>handleOpenBooking(svc):()=>handleMessageVendor(svc)}
                           >
-                            {rate&&!rate.quote?'Request booking':rate?.quote?'Request quote':'Ask host'}
+                            {directBookingEnabled&&rate&&!rate.quote?'Request booking':rate?.quote?'Request quote':'Ask host'}
                           </Button>
                         ) : null}
                       </div>
