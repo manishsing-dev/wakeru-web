@@ -19,7 +19,8 @@ import { tripsApi } from '@/api/trips';
 import type { RegionCode } from '@/api/client';
 import { getActiveQueryScope } from '@/lib/queryScope';
 import { sameClaimScope } from '@/lib/settlementClaimNotifications';
-import { reviewPlannerBookingLink, verifiedPlannerLinkPlan, verifiedPlannerLinkResult } from '@/lib/plannerLinkReview';
+import { verifiedPlannerLinkPlan } from '@/lib/plannerLinkReview';
+import { buildAtomicBookingLink, verifyAtomicBookingAck, verifyAtomicBookingReadback } from '@/lib/atomicPlannerBookingLink';
 import { bookingCostsByStatus, bookingCurrencyCode, isCancelledBooking } from '@/lib/bookingCostSummary';
 import { bookingExpenseDraft } from '@/lib/bookingExpenseDraft';
 import type { IStop } from '@/types/trip.types';
@@ -354,7 +355,7 @@ export function TravelPlanLogisticsSections({
         onRefreshPlan?.();
         return;
       }
-      const review=reviewPlannerBookingLink(plan,before,opts.bookingType,opts.bookingId,isoDate);
+      const review=buildAtomicBookingLink(plan,before,opts.bookingType,opts.bookingId,isoDate);
       if(review.kind==='unavailable'){
         showToast.warning('Link unavailable',review.reason);
         onRefreshPlan?.();
@@ -370,48 +371,20 @@ export function TravelPlanLogisticsSections({
         showToast.warning('Link unavailable','You do not have current permission to edit this itinerary.');
         return;
       }
-      if(!isValidLinkedBookingDate(isoDate)){
-        showToast.warning('Date required','Add a valid check-in or travel date first.');
-        return;
-      }
-      if(opts.bookingType!=='stay'&&!isValidLinkedTransitTime(opts.time||'')){
-        showToast.warning('Travel time required','Enter the actual travel time in the booking before linking it.');
-        return;
-      }
-      const activityItem = {
-        time: opts.bookingType === 'stay' ? '15:00' : opts.time!,
-        activity: opts.title,
-        category: opts.category,
-        ...(opts.location ? { location: opts.location } : {}),
-        linkedBookingType: opts.bookingType,
-        linkedBookingId: opts.bookingId,
-        ...(opts.bookingStatus ? { linkedBookingStatus: opts.bookingStatus } : {}),
-      };
-      if(activityItem.activity!==activityItem.activity.trim()||activityItem.location!==undefined&&activityItem.location!==activityItem.location.trim()){
-        showToast.warning('Link unavailable','Review the saved booking title or location before linking.');
-        return;
-      }
-      const body=review.dayId
-        ? {activities:[...review.previous,activityItem]}
-        : {dayNumber:review.dayNumber,date:review.date,destination:opts.location||'',activities:[activityItem]};
-      // Exact same reviewed body uses the same key within this mounted editor.
-      // No automatic replay; a user retry must first receive another fresh plan.
-      const fingerprint=JSON.stringify([scope.userId,scope.region,tripId,key,review.dayId,body]);
+      const body=review.body;
+      // Submit the exact server-owned atomic append. Never transmit existing
+      // itinerary activities or invent an accommodation check-in time.
+      const fingerprint=JSON.stringify([scope.userId,scope.region,tripId,key,body]);
       if(!linkReceipts.current.has(fingerprint))linkReceipts.current.set(fingerprint,crypto.randomUUID());
       const options={regionCode:scope.region as RegionCode,skipAuthRefresh:true,skipRetry:true,idempotencyKey:linkReceipts.current.get(fingerprint)!,headers:{'X-Wakeru-Reviewed-Planner-Write':'true'}};
       if(!current()||!latestLinkContext.current.canEdit)return;
-      const response=review.dayId
-        ? await tripsApi.updateItineraryDay(tripId,review.dayId,body,options)
-        : await tripsApi.addItineraryDay(tripId,body,options);
+      const response=await tripsApi.linkManualBooking(tripId,body,options);
       if(!current())return;
-      const saved=verifiedPlannerLinkPlan(response,tripId);
-      const ack=saved&&verifiedPlannerLinkResult(saved,review,opts.bookingType,opts.bookingId,activityItem);
-      // A response alone (including a hollow/cached 2xx) is not persisted proof.
+      const ack=verifyAtomicBookingAck(response,tripId,review);
       const after=verifiedPlannerLinkPlan(await tripsApi.getTravelPlan(tripId,undefined,readOptions),tripId);
       if(!current())return;
-      const persisted=after&&verifiedPlannerLinkResult(after,review,opts.bookingType,opts.bookingId,activityItem);
       onRefreshPlan?.();
-      if(!ack||!persisted||ack.activityId!==persisted.activityId||ack.dayId!==persisted.dayId){
+      if(!ack||!after||!verifyAtomicBookingReadback(after,review,ack)){
         showToast.warning('Link not confirmed','Review the refreshed itinerary before trying again.');
         return;
       }
@@ -1049,7 +1022,6 @@ export function TravelPlanLogisticsSections({
                   onLinkItinerary={() =>
                     void linkToItinerary({
                       date: stay.checkIn,
-                      time: '15:00',
                       title: `Hotel check-in · ${stay.hotelName || 'Stay'}`,
                       category: 'stay',
                       location: stay.address || stay.hotelName,

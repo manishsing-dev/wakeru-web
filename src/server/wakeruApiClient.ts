@@ -281,7 +281,7 @@ export async function callWakeruUpstream<T = UpstreamApiEnvelope>(
   // Only opt-in reviewed booking-link writes suppress the traveller 401
   // replay. The header cannot change unrelated routes or grant any authority.
   const reviewedPlannerWrite=options.reviewedPlannerWrite===true&&(
-    method==='POST'&&/^\/trips\/[^/]+\/plan\/itinerary$/.test(cleanPath)||
+    method==='POST'&&/^\/trips\/[^/]+\/plan\/itinerary(?:\/booking-links)?$/.test(cleanPath)||
     method==='PATCH'&&/^\/trips\/[^/]+\/plan\/itinerary\/[^/]+$/.test(cleanPath)
   );
   const plannerReviewRequired=reviewedPlannerWrite&&upstreamRes.status===401;
