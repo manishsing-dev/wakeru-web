@@ -17,7 +17,7 @@ test.beforeEach(async ({ page, baseURL }) => {
       id: 'usr_vendor_qa', _id: 'usr_vendor_qa', role: 'vendor', roles: ['vendor'], name: 'QA', email: 'vendor@wakeru.test',
     } });
     if (path.includes('/vendor/session')) return ok(route, {
-      hasVendorAccount: true, vendor: { id: 'ven_qa', businessName: 'Villa QA' }, role: 'vendor', authenticated: true,
+      hasVendorAccount: true, vendor: { id: 'ven_qa', regionCode:'IN', businessName: 'Villa QA' }, role: 'vendor', authenticated: true,
     });
     if (path.includes('/platform/flags')) return ok(route, { adsEnabled: true, marketplaceEnabled: true });
     if (path.endsWith(base)) return ok(route, { id: 'biz_qa', businessName: 'Villa QA', city: 'Goa', status: 'active' });
@@ -451,9 +451,9 @@ test('guided draft requires Business Phone and focuses the inline error', async 
       writes++;
       expect(route.request().postDataJSON()).toMatchObject({ category: 'photographer', address: '' });
       if (writes === 1) return route.fulfill({ status: 400, json: { success: false, message: 'Draft rejected' } });
-      return ok(route, { id: 'draft_qa' });
+      return ok(route, { id: 'draft_qa', vendorId:'ven_qa',regionCode:'IN',businessName:'Fixture first listing',category:'photographer',status:'draft',verificationStatus:'pending' });
     }
-    return ok(route, []);
+    return route.fulfill({json:{success:true,data:[],pagination:{page:1,limit:20,total:0,totalPages:0}}});
   });
   await page.goto('/vendor/onboarding?step=4');
   await page.getByLabel('Business / Listing Name').fill('Fixture first listing');

@@ -4,6 +4,8 @@ import { queryKeys } from './queryKeys';
 import { localDiscoverApi } from '@/api/discover';
 import { localMasterApi, localServicesApi } from '@/api/master';
 import { localVendorApi } from '@/api/vendor';
+import { APIError } from '@/api/client';
+import { verifiedCreatedDraft, verifiedListingDetail } from '@/lib/vendorDraftFlow';
 import { localAdminApi } from '@/api/admin';
 import { isAdminUser } from '@/lib/roleHelpers';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -1006,15 +1008,23 @@ export function useVendorBusinessesSummary(
   },
   enabled = true,
 ) {
-  return useQuery({
-    queryKey: queryKeys.local.vendorBusinessesSummary(params),
-    queryFn: async ({ signal }) =>
-      localVendorApi.getBusinessesSummary({ ...params, signal }),
-    placeholderData: keepPreviousData,
-    enabled,
-    staleTime: 15 * 1000,
-    retry: 1,
+  const {user,isAuthenticated}=useAuth();
+  const region=useRegionStore(state=>state.regionCode);
+  const scope=getActiveQueryScope();
+  const ready=enabled&&Boolean(isAuthenticated&&user?._id===scope.userId&&region===scope.region);
+  const query=useQuery({
+    queryKey:[...queryKeys.local.vendorBusinessesSummary(params),scope],
+    queryFn: async ({signal})=>{
+      if(!ready||!sameClaimScope(scope,getActiveQueryScope()))throw new APIError(0,'VENDOR_SCOPE_UNAVAILABLE','Listing account unavailable');
+      const page=await localVendorApi.getBusinessesSummary({...params,regionCode:region,signal});
+      if(!sameClaimScope(scope,getActiveQueryScope()))throw new APIError(0,'VENDOR_SCOPE_CHANGED','Listing account changed');
+      return page;
+    },
+    enabled:ready,staleTime:15*1000,retry:false,
   });
+  return {...query,data:ready&&!query.isError?query.data:undefined,
+    isLoading:enabled&&(!ready||query.isLoading),
+    error:query.error};
 }
 
 export function useVendorBusinessDetail(
@@ -1022,17 +1032,24 @@ export function useVendorBusinessDetail(
   enabled = true,
   view: 'summary' | 'full' = 'full',
 ) {
-  return useQuery({
-    queryKey: [...queryKeys.local.vendorBusiness(id || ''), view] as const,
-    queryFn: async ({ signal }) => {
-      if (!id) return null;
-      const res = await localVendorApi.getBusinessById(id, { view, signal });
-      return res.data ?? null;
-    },
-    enabled: Boolean(id) && enabled,
-    retry: 1,
+  const {user,isAuthenticated}=useAuth();
+  const region=useRegionStore(state=>state.regionCode);
+  const scope=getActiveQueryScope();
+  const ready=Boolean(id)&&enabled&&Boolean(isAuthenticated&&user?._id===scope.userId&&region===scope.region);
+  const query=useQuery({
+    queryKey:[...queryKeys.local.vendorBusiness(id||''),view,scope],
+    queryFn:async({signal})=>{
+      if(!id||!ready||!sameClaimScope(scope,getActiveQueryScope()))throw new APIError(0,'VENDOR_SCOPE_UNAVAILABLE','Listing account unavailable');
+      const res=await localVendorApi.getBusinessById(id,{view,signal,regionCode:region});
+      if(!sameClaimScope(scope,getActiveQueryScope())||!verifiedListingDetail(res,id,region))
+        throw new APIError(0,'VENDOR_LISTING_UNCONFIRMED','Listing identity could not be verified');
+      return res.data;
+    },enabled:ready,retry:false,staleTime:0,refetchOnMount:'always',
   });
+  return {...query,data:ready&&!query.isError&&!query.isFetching?query.data:undefined,
+    isLoading:Boolean(id)&&enabled&&(!ready||query.isLoading||query.isFetching)};
 }
+
 
 export function useVendorOverview(id?: string) {
   return useQuery({
@@ -1207,13 +1224,32 @@ export function useVendorAnalytics(businessId:string,timeframe:'7d'|'30d'|'90d'|
 
 export function useCreateVendorBusiness() {
   const queryClient = useQueryClient();
+  const { vendor } = useAuth();
+  const region = useRegionStore((state) => state.regionCode);
   return useMutation({
-    mutationFn: (data: Partial<Business> & Record<string, unknown>) =>
-      localVendorApi.createBusiness(data),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.local.vendorBusinesses,
+    retry: false,
+    mutationFn: async (data: Partial<Business> & Record<string, unknown>) => {
+      const active = getActiveQueryScope();
+      if (active.region !== region || active.userId === 'anon') {
+        throw new APIError(403, 'DRAFT_SCOPE_UNAVAILABLE', 'Verify the current partner account and region before creating a listing.');
+      }
+      const contextVendorId = typeof vendor?.id === 'string' ? vendor.id : null;
+      const session = await localVendorApi.getSession({ regionCode: region });
+      const scope = vendorFinanceScope(session.data, active.userId, active.region, contextVendorId);
+      if (session.success !== true || !scope || !sameClaimScope(active, getActiveQueryScope())) {
+        throw new APIError(403, 'DRAFT_SCOPE_UNAVAILABLE', 'Verify the current partner account and region before creating a listing.');
+      }
+      const res = await localVendorApi.createBusiness(data, {
+        regionCode: scope.region, skipRetry: true, skipAuthRefresh: true,
       });
+      if (!sameClaimScope(active, getActiveQueryScope()) || !verifiedCreatedDraft(res, scope, data)) {
+        throw new APIError(0, 'DRAFT_CREATE_UNCONFIRMED', 'The draft result could not be verified. Check your saved listings before creating another one.');
+      }
+      return res;
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.local.vendorBusinesses });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.local.vendorDashboardSummary });
     },
   });
 }

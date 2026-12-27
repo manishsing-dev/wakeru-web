@@ -1,5 +1,6 @@
 'use client';
 
+import { draftNextHref, draftResultUncertain } from '@/lib/vendorDraftFlow';
 import React, { useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -159,12 +160,10 @@ export function VendorOnboardingWizard() {
   const businesses = useMemo(() => bizPage?.items ?? [], [bizPage?.items]);
   const activeBusiness = useMemo(
     () =>
-      businesses.find((b) => b.id === selectedBusinessId) ||
-      businesses[0] ||
-      null,
+      selectedBusinessId ? businesses.find((b)=>b.id===selectedBusinessId)??null : businesses[0]??null,
     [businesses, selectedBusinessId],
   );
-  const activeBusinessId = selectedBusinessId || activeBusiness?.id || '';
+  const activeBusinessId = activeBusiness?.id || '';
 
   const {
     data: verificationRaw,
@@ -198,6 +197,7 @@ export function VendorOnboardingWizard() {
   const categoryRef = useRef<HTMLSelectElement>(null);
   const [categoryError, setCategoryError] = useState('');
   const savingDraft = useRef(false);
+  const [draftUnknown,setDraftUnknown]=useState(false);
 
   const resolvedCountryObj = useMemo(
     () => countries.find((c) => c.iso2 === geo.countryIso2),
@@ -433,7 +433,7 @@ export function VendorOnboardingWizard() {
       return;
     }
 
-    if (savingDraft.current) return;
+    if (savingDraft.current||draftUnknown) return;
     savingDraft.current = true;
     const exit = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'exit';
     try {
@@ -450,21 +450,13 @@ export function VendorOnboardingWizard() {
         latitude: geo.lat,
         longitude: geo.lng,
       });
-      const createdId =
-        (res as { data?: { id?: string }; id?: string } | undefined)?.data?.id ||
-        (res as { id?: string } | undefined)?.id ||
-        '';
-      if (createdId) {
-        setSelectedBusinessId(createdId);
-      }
-      setShowNewListingForm(false);
-      showToast.success('Draft Listing Created', 'Continue to optional KYC and payouts setup.');
-      if (exit) router.push('/vendor');
-      else goToStep(5, createdId);
+      showToast.success('Draft saved','This listing remains private until verification and publication.');
+      router.push(draftNextHref(res.data.id,exit));
     } catch (err) {
-      const msg = normalizeApiError(err).message;
+      const msg=draftResultUncertain(err)?'Draft result uncertain. Check My Listings before attempting another creation.':normalizeApiError(err).message;
+      if(draftResultUncertain(err))setDraftUnknown(true);
       setStepError(msg);
-      showToast.error('Could Not Create Listing', msg);
+      showToast.error('Could Not Confirm Draft', msg);
     } finally {
       savingDraft.current = false;
     }
@@ -499,6 +491,7 @@ export function VendorOnboardingWizard() {
         }
       />
 
+      {draftUnknown?<div role="alert" className="rounded-lg border border-default p-3"><p>The creation response was not confirmed. Check your saved listings first.</p><Button size="sm" variant="outline" onClick={()=>router.push('/vendor/businesses')}>Check saved listings</Button></div>:null}
       {/* Horizontal stepper */}
       <nav aria-label="Vendor registration steps">
         <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
@@ -1000,7 +993,7 @@ export function VendorOnboardingWizard() {
                 <Button type="submit" value="exit" variant="outline" disabled={createBusiness.isPending}>
                   Save draft &amp; exit
                 </Button>
-                <Button type="submit" variant="primary" isLoading={createBusiness.isPending}>
+                <Button type="submit" variant="primary" isLoading={createBusiness.isPending} disabled={draftUnknown}>
                   Create Draft &amp; Continue
                 </Button>
               </div>

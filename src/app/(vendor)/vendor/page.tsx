@@ -632,7 +632,7 @@ export default function VendorDashboardPage() {
         ariaLabel="Vendor performance summary"
       />
 
-      {primaryChecklist && !primaryChecklist.lifecycle.isLiveOrApproved ? (
+      {primaryChecklist && primaryChecklist.businessId===primaryIncompleteBusiness?.id && !primaryChecklist.lifecycle.isLiveOrApproved ? (
         <SetupChecklistCard checklist={primaryChecklist} compact />
       ) : null}
 

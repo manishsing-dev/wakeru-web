@@ -459,7 +459,7 @@ test('Vendor onboarding wizard guides partner from account activation through br
     if (route.request().method() === 'POST') {
       const body = route.request().postDataJSON() as Record<string, unknown>;
       const created = {
-        id: 'biz_onboard_1',
+        id: 'biz_onboard_1', vendorId:'ven_onboard_1',regionCode:'IN',
         businessName: String(body.businessName || 'Coastal QA'),
         category: String(body.category || 'hotel'),
         city: String(body.city || 'Panaji'),
@@ -534,6 +534,8 @@ test('Vendor onboarding wizard guides partner from account activation through br
   await page.locator('#onboarding-category').selectOption('hotel');
   await page.getByLabel('Street Address').fill('12 Beach Road');
   await page.getByRole('button', { name: 'Create Draft & Continue' }).click();
+  await expect(page).toHaveURL(/\/vendor\/businesses\/biz_onboard_1\/services\?create=1/);
+  await page.goto('/vendor/onboarding?step=5&businessId=biz_onboard_1');
   await expect(page.getByRole('heading', { name: 'Identity & Verification (KYC)' })).toBeVisible();
 
   // Step 5 -> Tiered KYC copy + Skip

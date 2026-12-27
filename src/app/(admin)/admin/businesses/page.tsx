@@ -228,7 +228,7 @@ export default function AdminBusinessesPage() {
       showToast.success(
         action === 'approve' ? 'Service Approved' : 'Service Rejected',
         action === 'approve'
-          ? 'Service is approved and eligible for live booking.'
+          ? 'Service approval recorded. Listing and availability requirements still apply.'
           : 'Vendor notified with requested changes.',
       );
       void servicesQueueQuery.refetch();
@@ -241,17 +241,20 @@ export default function AdminBusinessesPage() {
 
   const handleApproveBiz = useCallback(
     (businessId: string) => {
+      showConfirmDialog({title:'Approve listing verification?',message:'Confirm that the selected listing and its submitted documents have been reviewed. Approval does not by itself confirm current booking availability.',confirmLabel:'Approve verification',cancelLabel:'Review again',onConfirm:()=>{
+      if(verifyBusiness.isPending)return;
       verifyBusiness.mutate(
         { id: businessId, status: 'VERIFIED' },
         {
           onSuccess: () => {
-            showToast.success('Approved', 'Business verified and live in Explore.');
+            showToast.success('Verification decision saved', 'Review refreshed listing status before confirming public availability.');
             void businessesQuery.refetch();
             void overviewQuery.refetch();
             if (inspectId === businessId) void detailQuery.refetch();
           },
+          onError:(err)=>showToast.fromError(err,'Verification not confirmed'),
         },
-      );
+      );}});
     },
     [verifyBusiness, businessesQuery, overviewQuery, inspectId, detailQuery],
   );
@@ -309,7 +312,7 @@ export default function AdminBusinessesPage() {
               { id: v.id },
               {
                 onSuccess: () => {
-                  showToast.success('Reinstated', 'Vendor access and verified listings restored.');
+                  showToast.success('Reinstated', 'Reinstatement decision saved. Review the refreshed listing statuses.');
                   void vendorsQuery.refetch();
                   void businessesQuery.refetch();
                 },

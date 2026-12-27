@@ -1,5 +1,6 @@
 'use client';
 
+import { listingReadFailure } from '@/lib/vendorDraftFlow';
 import React, { useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { LeafletMap } from '@/components/map/LeafletMap';
@@ -45,7 +46,7 @@ export default function VendorBusinessManagePage() {
     city: '',
   });
 
-  const { data: business, isLoading, refetch } = useVendorBusinessDetail(businessId);
+  const { data: business, isLoading, error: businessError, refetch } = useVendorBusinessDetail(businessId);
   const { data: services = [] } = useVendorServices(businessId, true);
   const { data: offers = [] } = useVendorOffers(businessId, true);
   const { data: bookings = [] } = useVendorBookingRequests(businessId, true);
@@ -96,10 +97,10 @@ export default function VendorBusinessManagePage() {
           compact
           contained={false}
           icon="briefcase"
-          title="Business Not Found"
-          description="Could not load this business portal."
-          actionLabel="Vendor Hub"
-          onAction={() => router.push('/vendor')}
+          title="Listing unavailable"
+          description={listingReadFailure(businessError)}
+          actionLabel="Retry listing"
+          onAction={() => void refetch()}
         />
       </Card>
     );

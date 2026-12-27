@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useVendorBusinesses } from '@/hooks/useLocal';
+import { useVendorBusinessesSummary } from '@/hooks/useLocal';
 import {
   lifecycleToneToBadgeVariant,
   resolveUnifiedBusinessLifecycle,
@@ -23,36 +23,22 @@ type BusinessFilter = 'ALL' | 'VERIFIED' | 'PENDING';
 
 export default function VendorBusinessesDirectoryPage() {
   const router = useRouter();
-  const { data: businesses = [], isLoading } = useVendorBusinesses(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<BusinessFilter>('ALL');
-
-  const filteredBusinesses = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return businesses.filter((biz) => {
-      const lifecycle = resolveUnifiedBusinessLifecycle(biz);
-      if (statusFilter === 'VERIFIED' && !lifecycle.isLiveOrApproved) return false;
-      if (statusFilter === 'PENDING' && lifecycle.isLiveOrApproved) return false;
-      if (!q) return true;
-      return (
-        (biz.businessName || '').toLowerCase().includes(q) ||
-        (biz.city || '').toLowerCase().includes(q) ||
-        String(biz.category || '').toLowerCase().includes(q)
-      );
-    });
-  }, [businesses, searchQuery, statusFilter]);
-
-  const verifiedCount = useMemo(
-    () => businesses.filter((b) => resolveUnifiedBusinessLifecycle(b).isLiveOrApproved).length,
-    [businesses],
-  );
+  const [page, setPage] = useState(1);
+  const query=useVendorBusinessesSummary({page,limit:20,search:searchQuery.trim()||undefined,
+    verified:statusFilter==='ALL'?undefined:statusFilter==='VERIFIED'});
+  const businesses=query.data?.items??[];
+  const pagination=query.data?.pagination;
+  const filtered=Boolean(searchQuery.trim()||statusFilter!=='ALL');
+  const reset=()=>{setStatusFilter('ALL');setSearchQuery('');setPage(1);};
 
   return (
     <div className="space-y-4">
       <PageHeader
         eyebrow="Portfolio"
-        title="My Businesses"
-        subtitle="Manage properties, services, media galleries, and verification status."
+        title="My Listings"
+        subtitle="Your saved listings, including private drafts. Add services, review availability and complete verification before going live."
         actions={
           <Button
             variant="primary"
@@ -60,68 +46,55 @@ export default function VendorBusinessesDirectoryPage() {
             onClick={() => router.push('/vendor/businesses/create')}
             leftIcon={<AppIcon name="plus" size={14} />}
           >
-            Add Business
+            Add Listing
           </Button>
         }
       />
 
-      {businesses.length > 0 ? (
+      {(!query.isError && (pagination || filtered)) ? (
         <FilterBar
           searchValue={searchQuery}
-          onSearchChange={setSearchQuery}
+          onSearchChange={(value)=>{setSearchQuery(value);setPage(1);}}
           searchPlaceholder="Search name, city, category..."
           activeFilterCount={(statusFilter !== 'ALL' ? 1 : 0) + (searchQuery ? 1 : 0)}
-          onResetFilters={() => {
-            setStatusFilter('ALL');
-            setSearchQuery('');
-          }}
+          onResetFilters={reset}
           sheetTitle="Filter Businesses"
         >
           <ChipFilterStrip<BusinessFilter>
             ariaLabel="Verification filter"
             options={[
-              { key: 'ALL', label: 'All', count: businesses.length },
-              { key: 'VERIFIED', label: 'Verified', count: verifiedCount },
+              { key: 'ALL', label: 'All' },
+              { key: 'VERIFIED', label: 'Verified' },
               {
                 key: 'PENDING',
                 label: 'Pending',
-                count: businesses.length - verifiedCount,
               },
             ]}
             activeKey={statusFilter}
-            onChange={setStatusFilter}
+            onChange={(value)=>{setStatusFilter(value);setPage(1);}}
           />
         </FilterBar>
       ) : null}
 
-      {isLoading && businesses.length === 0 ? (
+      {query.isLoading || query.isFetching ? (
         <Skeleton height={180} />
-      ) : filteredBusinesses.length === 0 ? (
+      ) : query.isError || !query.data ? (
         <Card variant="outlined" padding="md">
-          <EmptyState
-            compact
-            contained={false}
-            icon="briefcase"
-            title={businesses.length === 0 ? 'No Businesses Listed' : 'No Matching Listings'}
-            description={
-              businesses.length === 0
-                ? 'Create your first venue or experience listing to begin accepting requests.'
-                : 'Try adjusting your search query or verification filter.'
-            }
-            actionLabel={businesses.length === 0 ? 'Create Business' : 'Reset Filters'}
-            onAction={() => {
-              if (businesses.length === 0) {
-                router.push('/vendor/businesses/create');
-              } else {
-                setSearchQuery('');
-                setStatusFilter('ALL');
-              }
-            }}
-          />
+          <div role="alert"><EmptyState compact contained={false} icon="briefcase" title="Listings unavailable"
+            description="Your saved listings may still exist. Check your connection and retry. No listing has been deleted."
+            actionLabel="Retry listings" onAction={()=>void query.refetch()}/></div>
+        </Card>
+      ) : businesses.length === 0 ? (
+        <Card variant="outlined" padding="md">
+          <EmptyState compact contained={false} icon="briefcase"
+            title={filtered || (pagination?.total??0)>0?'No Matching Listings':'No Listings Yet'}
+            description={filtered?'Try adjusting your search or verification filter.':(pagination?.total??0)>0?'This page is no longer available. Return to the first page.':'Create your first private draft; it is not visible to travelers.'}
+            actionLabel={filtered || (pagination?.total??0)>0?'Reset filters':'Add Listing'}
+            onAction={filtered || (pagination?.total??0)>0?reset:()=>router.push('/vendor/businesses/create')}/>
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredBusinesses.map((biz) => {
+          {businesses.map((biz) => {
             const lifecycle = resolveUnifiedBusinessLifecycle(biz);
             const categoryLabel = String(biz.category || 'venue')
               .replace(/_/g, ' ')
@@ -154,7 +127,7 @@ export default function VendorBusinessesDirectoryPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => router.push(`/discover/business/${biz.id}?preview=vendor`)}
+                    onClick={() => router.push(`/vendor/businesses/${biz.id}/preview`)}
                   >
                     Preview
                   </Button>
@@ -164,7 +137,7 @@ export default function VendorBusinessesDirectoryPage() {
                     className="flex-1"
                     onClick={() => router.push(`/vendor/businesses/${biz.id}`)}
                   >
-                    Manage
+                    {lifecycle.stage==='draft'?'Continue setup':'Manage'}
                   </Button>
                 </div>
               </Card>
@@ -172,6 +145,11 @@ export default function VendorBusinessesDirectoryPage() {
           })}
         </div>
       )}
+      {pagination && !query.isFetching && !query.isError && pagination.totalPages>1 ? <nav aria-label="Listing pages" className="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="outline" size="sm" disabled={page<=1} onClick={()=>setPage(n=>n-1)}>Previous</Button>
+        <Typography variant="caption" color="textSecondary">Page {pagination.page} of {pagination.totalPages} · {pagination.total} listings</Typography>
+        <Button variant="outline" size="sm" disabled={page>=pagination.totalPages} onClick={()=>setPage(n=>n+1)}>Next</Button>
+      </nav>:null}
     </div>
   );
 }

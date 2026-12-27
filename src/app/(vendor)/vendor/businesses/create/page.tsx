@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   useCreateVendorBusiness,
@@ -13,6 +13,7 @@ import {
   GeoCascadingSelects,
   type GeoLocationSelection,
 } from '@/features/vendor/GeoCascadingSelects';
+import { draftNextHref, draftResultUncertain, explicitDraftCategory } from '@/lib/vendorDraftFlow';
 import { normalizeApiError } from '@/lib/error';
 import { useTranslation } from '@/lib/i18n';
 import { getDefaultCountryIsoForRegion } from '@/lib/phone';
@@ -25,20 +26,6 @@ import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
 import { Input } from '@/design-system/components/Input';
 import { PhoneInput } from '@/design-system/components/PhoneInput';
 import { Typography } from '@/design-system/components/Typography';
-
-const FALLBACK_CATEGORIES = [
-  { key: 'hotel', label: 'Hotel / Boutique Stay' },
-  { key: 'resort', label: 'Resort' },
-  { key: 'homestay', label: 'Homestay / Villa' },
-  { key: 'hostel', label: 'Hostel' },
-  { key: 'restaurant', label: 'Restaurant' },
-  { key: 'cafe', label: 'Cafe / Bakery' },
-  { key: 'cab', label: 'Cab / Transfers' },
-  { key: 'bike_rental', label: 'Bike / Scooter Rental' },
-  { key: 'car_rental', label: 'Car Rental' },
-  { key: 'tour_operator', label: 'Guided Tour / Experience' },
-  { key: 'activity_provider', label: 'Activity Provider' },
-];
 
 function extractCoordsFromGoogleMapsUrl(url: string): { lat?: number; lng?: number } {
   const patterns = [
@@ -81,7 +68,7 @@ export default function VendorBusinessCreatePage() {
         label: tMaster(item, item.name),
       }));
     }
-    return FALLBACK_CATEGORIES;
+    return [];
   }, [activeBusinessCategories, tMaster]);
 
   const countriesQuery = useMasterCountries();
@@ -89,7 +76,7 @@ export default function VendorBusinessCreatePage() {
   const defaultIso = getDefaultCountryIsoForRegion(regionCode);
   const [geo, setGeo] = useState<GeoLocationSelection>(() => ({
     countryIso2: defaultIso,
-    countryName: 'India',
+    countryName: '',
     stateCode: '',
     stateName: '',
     city: '',
@@ -103,6 +90,9 @@ export default function VendorBusinessCreatePage() {
   const [emailInput, setEmailInput] = useState<string | null>(null);
   const [googleMapsUrl, setGoogleMapsUrl] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const savingDraft=useRef(false);
+  const categoryRef=useRef<HTMLSelectElement>(null);
+  const [draftUnknown,setDraftUnknown]=useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const userRecord = user as (typeof user & { phone?: string; phoneNumber?: string }) | null;
@@ -157,17 +147,14 @@ export default function VendorBusinessCreatePage() {
     };
   }, [dirty, confirmLeave, router]);
 
-  const effectiveCategory =
-    category && categoryOptions.some((c) => c.key === category)
-      ? category
-      : categoryOptions[0]?.key || 'hotel';
+  const effectiveCategory=explicitDraftCategory(category,categoryOptions);
 
   const resolvedCountryObj = useMemo(
     () => countries.find((c) => c.iso2 === geo.countryIso2),
     [countries, geo.countryIso2],
   );
   const effectiveCountryName =
-    geo.countryName.trim() || resolvedCountryObj?.name || 'India';
+    geo.countryName.trim() || resolvedCountryObj?.name || '';
 
   const clearFieldError = (key: string) => {
     setFieldErrors((prev) => {
@@ -178,17 +165,17 @@ export default function VendorBusinessCreatePage() {
     });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(savingDraft.current||draftUnknown)return;
     setFormError(null);
     const nextErrors: Record<string, string> = {};
 
     if (businessName.trim().length < 2) {
       nextErrors.businessName = 'Business name must be at least 2 characters.';
     }
-    if (!address.trim()) {
-      nextErrors.address = 'Street address is required.';
-    }
+    if(!effectiveCategory){nextErrors.category='Choose a listing category.';categoryRef.current?.focus();}
+    if(!effectiveCountryName)nextErrors.city='Select a valid country.';
     if (!geo.city.trim()) {
       nextErrors.city = 'City is required.';
     }
@@ -214,54 +201,39 @@ export default function VendorBusinessCreatePage() {
     const lat = extracted.lat ?? geo.lat;
     const lng = extracted.lng ?? geo.lng;
 
-    createBusiness.mutate(
-      {
-        businessName: businessName.trim(),
-        category: effectiveCategory,
-        description: description.trim() || undefined,
-        address: address.trim(),
-        city: geo.city.trim(),
-        state: geo.stateName.trim() || undefined,
-        country: effectiveCountryName,
-        phone: phone.trim(),
-        email: email.trim(),
-        googleMapsUrl: googleMapsUrl.trim() || undefined,
-        latitude: lat,
-        longitude: lng,
-      },
-      {
-        onSuccess: (res) => {
-          const newId =
-            (res as { data?: { id?: string }; id?: string } | undefined)?.data?.id ||
-            (res as { id?: string } | undefined)?.id;
-          showToast.success('Created', 'Business listing registered cleanly.');
-          if (newId) {
-            router.push(`/vendor/businesses/${newId}`);
-          } else {
-            router.push('/vendor');
-          }
-        },
-        onError: (err: unknown) => {
-          const normalized = normalizeApiError(err);
-          if (normalized.fieldErrors) {
-            setFieldErrors(normalized.fieldErrors);
-          }
-          setFormError(normalized.message);
-          showToast.error('Create Failed', normalized.message);
-        },
-      },
-    );
+    savingDraft.current=true;
+    const exit=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='exit';
+    try {
+      const res=await createBusiness.mutateAsync({
+        businessName:businessName.trim(),category:effectiveCategory,
+        description:description.trim()||undefined,address:address.trim()||undefined,
+        city:geo.city.trim(),state:geo.stateName.trim()||undefined,country:effectiveCountryName,
+        phone:phone.trim(),email:email.trim(),googleMapsUrl:googleMapsUrl.trim()||undefined,
+        latitude:lat,longitude:lng,
+      });
+      showToast.success('Draft saved','This listing remains private while you add services and complete verification.');
+      router.push(draftNextHref(res.data.id,exit));
+    } catch(err) {
+      const normalized=normalizeApiError(err);
+      if(normalized.fieldErrors)setFieldErrors(normalized.fieldErrors);
+      if(draftResultUncertain(err)){
+        setDraftUnknown(true);
+        setFormError('The draft result is uncertain. Check My Listings before trying again.');
+      }else setFormError(normalized.message);
+    } finally {savingDraft.current=false;}
+
   };
 
   return (
     <form
       onSubmit={handleSubmit}
+      noValidate
       className="mx-auto grid max-w-6xl gap-4 pb-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]"
     >
       <PageHeader
         eyebrow="New Listing"
-        title="Register Business"
-        subtitle="Create a venue listing to publish services, offers, and receive bookings."
+        title="Create a private listing"
+        subtitle="Start with listing identity and location. Services, media, and verification come next. Nothing goes live yet."
         backLabel="Vendor Hub"
         onBack={() => confirmLeave(() => router.back())}
         className="lg:col-span-2"
@@ -278,6 +250,7 @@ export default function VendorBusinessCreatePage() {
           }}
         >
           {formError}
+          {draftUnknown?<Button type="button" variant="outline" size="sm" onClick={()=>router.push('/vendor/businesses')}>Check saved listings</Button>:null}
         </div>
       ) : null}
 
@@ -304,18 +277,23 @@ export default function VendorBusinessCreatePage() {
           </label>
           <select
             id="listing-category"
+            ref={categoryRef}
+            aria-invalid={Boolean(fieldErrors.category)}
+            aria-describedby={fieldErrors.category?"category-error":undefined}
             required
             value={effectiveCategory}
-            onChange={(e) => setCategory(e.target.value)}
+            onChange={(e) => {setCategory(e.target.value);clearFieldError('category');}}
             className="w-full rounded-xl border px-3 py-2 text-sm"
             style={selectStyle}
           >
+            <option value="" disabled>Choose a category</option>
             {categoryOptions.map((c) => (
               <option key={c.key} value={c.key}>
                 {c.label}
               </option>
             ))}
           </select>
+          {fieldErrors.category?<p id="category-error" role="alert" className="text-xs text-feedback-error-text">{fieldErrors.category}</p>:null}
         </div>
 
         <div className="space-y-1">
@@ -344,8 +322,7 @@ export default function VendorBusinessCreatePage() {
         </Typography>
 
         <Input
-          label="Street Address"
-          required
+          label="Street Address (optional for draft)"
           placeholder="House / Street / Landmark"
           value={address}
           error={fieldErrors.address}
@@ -405,9 +382,8 @@ export default function VendorBusinessCreatePage() {
         <Button type="button" variant="outline" size="sm" onClick={() => confirmLeave(() => router.back())}>
           Cancel
         </Button>
-        <Button type="submit" variant="primary" size="sm" isLoading={createBusiness.isPending}>
-          Create Business
-        </Button>
+        <Button type="submit" value="exit" variant="outline" size="sm" disabled={draftUnknown||createBusiness.isPending}>Save draft &amp; exit</Button>
+        <Button type="submit" value="continue" variant="primary" size="sm" disabled={draftUnknown} isLoading={createBusiness.isPending}>Save draft &amp; add service</Button>
       </div>
     </form>
   );

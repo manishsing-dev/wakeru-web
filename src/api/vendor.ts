@@ -1,3 +1,4 @@
+import { verifiedListingPage } from '@/lib/vendorDraftFlow';
 import apiClient, { APIError, fetchClient, type RequestOptions } from './client';
 import {
   buildVendorStatusUpdatePayload,
@@ -124,6 +125,7 @@ export const localVendorApi = {
     verified?: boolean;
     sort?: 'recent' | 'name' | 'location';
     signal?: AbortSignal;
+    regionCode?: RequestOptions['regionCode'];
   }) => {
     const res = await apiClient.get<{
       success: boolean;
@@ -140,8 +142,12 @@ export const localVendorApi = {
         ...(params?.sort ? { sort: params.sort } : {}),
       },
       ...(params?.signal ? { signal: params.signal } : {}),
+      regionCode: params?.regionCode,
     });
-    const list = Array.isArray(res.data) ? res.data : [];
+    if (!verifiedListingPage(res, params?.page ?? 1, params?.limit ?? 20, params?.regionCode ?? '')) {
+      throw new APIError(0, 'VENDOR_LIST_UNCONFIRMED', 'The listing directory could not be verified. Please retry.');
+    }
+    const list = res.data;
     return {
       items: list.map((b) =>
         validateContract(BusinessSummarySchema, b, 'GET /vendor/businesses?view=summary'),
@@ -150,10 +156,14 @@ export const localVendorApi = {
     };
   },
 
-  createBusiness: (data: Partial<Business> & Record<string, unknown>) =>
+  createBusiness: (
+    data: Partial<Business> & Record<string, unknown>,
+    options?: Pick<RequestOptions, 'regionCode' | 'skipRetry' | 'skipAuthRefresh'>,
+  ) =>
     apiClient.post<{ success: boolean; data: Business }>(
       '/vendor/businesses',
       data,
+      options,
     ),
 
   getBusinessById: (id: string, options?: { view?: 'summary' | 'full'; signal?: AbortSignal;regionCode?:RequestOptions['regionCode'] }) =>

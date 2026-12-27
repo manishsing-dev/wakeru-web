@@ -1,5 +1,6 @@
 'use client';
 
+import { listingReadFailure, servicePreviewBookingMode, servicePreviewPriceMinor } from '@/lib/vendorDraftFlow';
 import React, { useMemo } from 'react';
 import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
@@ -41,7 +42,7 @@ export default function BusinessListingPreviewPage() {
   const businessId = typeof params.id === 'string' ? params.id : '';
 
   const storeRegion = useRegionStore((s) => s.regionCode);
-  const { data: business, isLoading: loadingBiz } = useVendorBusinessDetail(businessId);
+  const { data: business, isLoading: loadingBiz, error: businessError, refetch: refetchBusiness } = useVendorBusinessDetail(businessId);
   const regionCode = (business?.regionCode || storeRegion || 'IN').toUpperCase();
   const catalogQuery = useServiceCatalog({
     category: business?.category,
@@ -49,7 +50,7 @@ export default function BusinessListingPreviewPage() {
     enabled: Boolean(business?.category),
   });
   const catalog = catalogQuery.data;
-  const { data: services = [], isLoading: loadingServices } = useVendorManageServices(businessId);
+  const { data: services = [], isLoading: loadingServices, isError: serviceError, refetch: refetchServices } = useVendorManageServices(businessId);
   const { data: mediaList = [] } = useVendorMedia(businessId);
   const { data: amenities = [] } = useBusinessMasterItems(businessId);
   const { data: checklist } = useVendorSetupChecklist(businessId);
@@ -74,10 +75,10 @@ export default function BusinessListingPreviewPage() {
       <div className="mx-auto max-w-7xl">
         <EmptyState
           icon="building"
-          title="Listing Not Found"
-          description="Unable to load listing preview."
-          actionLabel="Back to Vendor Hub"
-          onAction={() => router.push('/vendor')}
+          title="Listing preview unavailable"
+          description={listingReadFailure(businessError)}
+          actionLabel="Retry preview"
+          onAction={() => void refetchBusiness()}
         />
       </div>
     );
@@ -91,6 +92,7 @@ export default function BusinessListingPreviewPage() {
     rejectionReason: business.rejectionReason,
   });
 
+  const publiclyVisible=lifecycle.isPubliclyVisible&&business.status==='active'&&business.isOpen===true;
   const activeServices = services.filter((s) => s.status !== 'archived');
 
   return (
@@ -104,7 +106,7 @@ export default function BusinessListingPreviewPage() {
         onBack={() => router.push(`/vendor/businesses/${businessId}`)}
         actions={
           <div className="flex flex-wrap gap-2">
-            {lifecycle.isPubliclyVisible ? (
+            {publiclyVisible ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -140,9 +142,9 @@ export default function BusinessListingPreviewPage() {
           </Button>
         </div>
       ) : null}
-      {lifecycle.stage === 'draft' && (
+      {!publiclyVisible && (
         <p role="status" className="rounded-control border border-default bg-surface p-3 text-sm font-semibold text-primary">
-          Draft · Not visible to travelers
+          Private preview · Public visibility not confirmed
         </p>
       )}
 
@@ -210,7 +212,7 @@ export default function BusinessListingPreviewPage() {
                 <Badge variant="neutral" size="sm">
                   {String(business.category || 'Stay').toUpperCase()}
                 </Badge>
-                {lifecycle.isPubliclyVisible ? (
+                {publiclyVisible ? (
                   <Badge variant="success" size="sm">
                     Verified Direct Host
                   </Badge>
@@ -305,7 +307,7 @@ export default function BusinessListingPreviewPage() {
       <Card variant="outlined" padding="md" className="space-y-3">
         <div className="flex items-center justify-between">
           <Typography variant="h3" weight="bold" color="textPrimary">
-            Bookable Services ({activeServices.length})
+            Services preview ({serviceError?'Unavailable':activeServices.length})
           </Typography>
           <Button
             size="sm"
@@ -318,6 +320,8 @@ export default function BusinessListingPreviewPage() {
 
         {loadingServices ? (
           <Skeleton height={100} />
+        ) : serviceError ? (
+          <EmptyState compact contained={false} icon="tag" title="Services unavailable" description="Current service data could not be verified." actionLabel="Retry services" onAction={()=>void refetchServices()}/>
         ) : activeServices.length === 0 ? (
           <EmptyState
             compact
@@ -339,11 +343,9 @@ export default function BusinessListingPreviewPage() {
               const caps = matchedType?.capabilities ?? null;
               const typeLabel = resolveServiceTypeLabel(svc.serviceType, catalog);
               const isUnmappedInCatalog = Boolean(catalog && !matchedType);
-              const isQuoteOnly = Boolean(
-                caps?.isQuoteOnly ||
-                  (!caps && normalizeCatalogSlug(business.category) === 'photographer'),
-              );
-              const priceMinor = svc.basePriceMinor ?? svc.priceMinor ?? 0;
+              const isQuoteOnly=caps?.isQuoteOnly===true;
+              const priceMinor=servicePreviewPriceMinor(svc.basePriceMinor??svc.priceMinor);
+              const mode=servicePreviewBookingMode(business,svc,caps);
               const unitLabel = resolvePriceUnitLabel(svc.priceUnit, catalog);
               return (
                 <div
@@ -402,7 +404,7 @@ export default function BusinessListingPreviewPage() {
                         'Quote on request'
                       ) : (
                         <>
-                          {serviceCurrencyCode(svc.currency) ? formatCurrency(toMajorUnits(priceMinor, svc.currency), svc.currency) : 'Currency unavailable'}
+                          {priceMinor===null?'Price unavailable':serviceCurrencyCode(svc.currency)?formatCurrency(toMajorUnits(priceMinor,svc.currency),svc.currency):'Currency unavailable'}
                           <span className="ml-1 text-xs font-normal text-secondary">
                             {unitLabel}
                           </span>
@@ -410,15 +412,7 @@ export default function BusinessListingPreviewPage() {
                       )}
                     </span>
                     <span className="text-[11px] text-tertiary">
-                      {lifecycle.stage === 'draft' || svc.status === 'draft'
-                        ? 'Preview only · Booking unavailable'
-                        : isQuoteOnly
-                          ? 'Quote on request'
-                          : caps?.supportsTimeSlots
-                            ? 'Time-slot booking'
-                            : svc.instantBook
-                              ? 'Instant Book'
-                              : 'Request to Book'}
+                      {mode==='unavailable'?'Preview only · Booking unavailable':mode==='unverified'?'Booking mode unverified':mode==='quote'?'Quote on request':mode==='slot'?'Time-slot request · availability required':'Booking request · availability required'}
                     </span>
                   </div>
                 </div>
