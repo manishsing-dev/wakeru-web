@@ -537,6 +537,7 @@ export const localVendorApi = {
   getReservations: async (
     businessId: string,
     params?: { status?: string; page?: number; limit?: number },
+    options?:Pick<RequestOptions,'signal'|'regionCode'>,
   ) => {
     const res = await apiClient.get<{
       success: boolean;
@@ -546,8 +547,13 @@ export const localVendorApi = {
       pagination?: Record<string, unknown>;
     }>(
       `/vendor/businesses/${businessId}/reservations`,
-      params ? { params } : undefined,
+      {...options,params},
     );
+    if(options){
+      const data=res.data,items=Array.isArray(data)?data:data?.reservations,meta=Array.isArray(data)?res.pagination:data?.pagination??res.pagination;
+      const requestedPage=params?.page??1,requestedLimit=params?.limit??20;
+      if(res.success!==true||!Array.isArray(items)||!meta||!Number.isSafeInteger(meta.total)||!Number.isSafeInteger(meta.page)||!Number.isSafeInteger(meta.limit)||meta.page!==requestedPage||meta.limit!==requestedLimit||Number(meta.total)<items.length||items.length>requestedLimit||!Number.isSafeInteger(meta.totalPages)||(Number(meta.total)===0?!(meta.totalPages===0||meta.totalPages===1):meta.totalPages!==Math.ceil(Number(meta.total)/requestedLimit)))throw Error('Current reservation page unavailable');
+    }
     const validated = validateContract(
       VendorReservationsEnvelopeSchema,
       res.data ?? [],
@@ -565,14 +571,14 @@ export const localVendorApi = {
     };
   },
 
-  completeReservation: (reservationId: string) =>
+  completeReservation: (reservationId: string,options?:Pick<RequestOptions,'regionCode'>) =>
     apiClient.patch<{ success: boolean; data: Reservation }>(
-      `/vendor/reservations/${reservationId}/complete`,
+      `/vendor/reservations/${reservationId}/complete`,undefined,{...options,skipRetry:true},
     ),
 
-  getReservationDetail: (reservationId: string) =>
+  getReservationDetail: (reservationId: string,options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{ success: boolean; data: Reservation }>(
-      `/vendor/reservations/${reservationId}`,
+      `/vendor/reservations/${reservationId}`,options,
     ),
 
   getReviews: async (

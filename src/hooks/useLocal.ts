@@ -9,6 +9,7 @@ import { isAdminUser } from '@/lib/roleHelpers';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useRegionStore } from '@/stores/region.store';
 import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { safeVendorReservation,type SafeVendorReservation } from '@/lib/vendorReservationProof';
 import { vendorFinanceScope,ownedVendorRow,ownedVendorRows,ownedVendorPayoutSettings,type VendorFinanceScope } from '@/lib/vendorFinanceScope';
 import { sameClaimScope } from '@/lib/settlementClaimNotifications';
 import { liveReservationVoucher } from '@/lib/reservationVoucherProof';
@@ -2735,17 +2736,23 @@ export function useUpdateVendorOffer() {
   });
 }
 
-export function useVendorReservationDetail(reservationId?: string | null) {
-  return useQuery({
-    queryKey: ['local', 'vendor', 'reservation', reservationId],
-    queryFn: async () => {
-      if (!reservationId) return null;
-      const res = await localVendorApi.getReservationDetail(reservationId);
-      return res?.data ?? null;
-    },
-    enabled: Boolean(reservationId),
-    staleTime: 30 * 1000,
-  });
+export function useVendorReservationPage(businessId:string,page:number,limit:number,scope:VendorFinanceScope){
+  return useVendorFinanceRead(['local','vendor','reservations',businessId,page,limit],async(verified,signal)=>{
+    const res=await localVendorApi.getReservations(businessId,{page,limit},{signal,regionCode:verified.region});
+    if(res.success!==true||!Array.isArray(res.data))throw Error('Current reservations unavailable');
+    const items=res.data.map(value=>safeVendorReservation(value,businessId,verified.region));
+    if(items.some(value=>value===null))throw Error('Reservation business or region unavailable');
+    return {items:items as SafeVendorReservation[],pagination:res.pagination};
+  },true,scope);
+}
+export function useVendorReservationDetail(businessId:string,reservationId:string|null,scope:VendorFinanceScope) {
+  return useVendorFinanceRead(['local','vendor','reservation',businessId,reservationId],async(verified,signal)=>{
+    if(!reservationId)throw Error('Reservation identity unavailable');
+    const res=await localVendorApi.getReservationDetail(reservationId,{signal,regionCode:verified.region});
+    const detail=res.success===true?safeVendorReservation(res.data,businessId,verified.region,reservationId):null;
+    if(!detail)throw Error('Current owned reservation unavailable');
+    return detail;
+  },Boolean(reservationId),scope);
 }
 
 export function usePublicBusinessServices(businessId?: string) {
