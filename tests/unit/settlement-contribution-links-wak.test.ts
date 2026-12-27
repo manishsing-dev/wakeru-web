@@ -4,7 +4,8 @@ import { exactSettlementHistoryAmount, settlementParticipantRole, verifiedContri
 
 test('roles are exact identity matches and ambiguous aliases never create personal debt', () => {
   const ids = new Set(['owner','fb-owner']);
-  assert.equal(settlementParticipantRole({from:'other',to:'third',fromName:'Same Name'} as any,ids),'observer');
+  const misleadingDisplayName = {from:'other',to:'third',fromName:'Same Name'};
+  assert.equal(settlementParticipantRole(misleadingDisplayName,ids),'observer');
   assert.equal(settlementParticipantRole({from:{firebaseUid:'fb-owner'},to:'third'},ids),'payer');
   assert.equal(settlementParticipantRole({from:'other',to:'owner'},ids),'receiver');
   assert.equal(settlementParticipantRole({from:' owner',to:'third'},ids),'observer');
