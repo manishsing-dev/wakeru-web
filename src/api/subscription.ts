@@ -23,10 +23,10 @@ export const subscriptionApi = {
   },
 
   createCheckout: async (
-    planKey: string,
-    billingInterval: 'month' | 'year' = 'month',
-    currency?: string,
-    options?: { successUrl?: string; cancelUrl?: string },
+    _planKey: string,
+    _billingInterval: 'month' | 'year' = 'month',
+    _currency?: string,
+    _options?: { successUrl?: string; cancelUrl?: string },
   ): Promise<
     ApiResponse<{
       sessionId: string;
@@ -39,18 +39,17 @@ export const subscriptionApi = {
       provider?: string;
     }>
   > => {
-    return apiClient.post('/subscription/checkout', {
-      planKey,
-      billingInterval,
-      currency,
-      ...options,
+    throw Object.assign(new Error('Online subscription purchases are deferred.'), {
+      code: 'SUBSCRIPTION_CHECKOUT_DEFERRED', statusCode: 503,
     });
   },
 
   simulatePurchase: async (
-    planKey: string,
+    _planKey: string,
   ): Promise<ApiResponse<IUserEntitlements>> => {
-    return apiClient.post('/subscription/simulate-purchase', { planKey });
+    throw Object.assign(new Error('Subscription simulation is disabled.'), {
+      code: 'SUBSCRIPTION_SIMULATION_DISABLED', statusCode: 403,
+    });
   },
 
   cancelSubscription: async (): Promise<ApiResponse<Record<string, unknown>>> => {
