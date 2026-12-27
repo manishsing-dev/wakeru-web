@@ -20,7 +20,6 @@ import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { ProgressBar, Skeleton } from '@/design-system/components/Feedback';
 import { GlassCard } from '@/design-system/components/GlassCard';
-import { Modal } from '@/design-system/components/Modal';
 import { SegmentedTabs } from '@/design-system/components/SegmentedControl';
 import {
   Table,
@@ -78,8 +77,6 @@ export function PlansClient() {
   const [billingCycle, setBillingCycle] = useState<'month' | 'year'>('month');
   const [selectedCurrency, setSelectedCurrency] = useState<PlanCurrency | null>(null);
   const currency = selectedCurrency ?? defaultPlanCurr;
-  const [checkoutPlan, setCheckoutPlan] = useState<IPlan | null>(null);
-  const [isProcessing, setIsProcessing] = useState(false);
   const [isCanceling, setIsCanceling] = useState(false);
 
   const sortedPlans = useMemo(
@@ -129,38 +126,6 @@ export function PlansClient() {
 
   const tripsStatus = getLimitStatus('trips');
 
-  const handleConfirmCheckout = async () => {
-    if (!checkoutPlan) return;
-    setIsProcessing(true);
-    try {
-      const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      const res = await subscriptionApi.createCheckout(
-        checkoutPlan.key,
-        billingCycle,
-        currency,
-        {
-          successUrl: `${origin}/plans?checkout=success`,
-          cancelUrl: `${origin}/plans?checkout=canceled`,
-        },
-      );
-      const url = res.data?.checkoutUrl;
-      if (url && !url.includes('mock')) {
-        window.location.href = url;
-        return;
-      }
-      setCheckoutPlan(null);
-      await refetchEntitlements();
-      showToast.success('Plan Updated', `Activated ${checkoutPlan.name}.`);
-    } catch (err: unknown) {
-      showToast.error(
-        'Checkout Error',
-        err instanceof Error ? err.message : 'Unable to start checkout session.',
-      );
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
   const handleCancelSubscription = () => {
     showConfirmDialog({
       title: 'Cancel Subscription?',
@@ -206,7 +171,7 @@ export function PlansClient() {
               {t('plans.title')}
             </Typography>
             <Typography variant="caption" color="textSecondary">
-              Upgrade storage limits, AI receipt scanning, multi-currency analytics, and team exports.
+              Compare membership plans and manage your current subscription. New online purchases are deferred.
             </Typography>
           </div>
         </div>
@@ -263,6 +228,15 @@ export function PlansClient() {
             </div>
           ) : null}
         </div>
+      </GlassCard>
+
+      <GlassCard variant="subtle" padding="md">
+        <Typography variant="body" weight="bold" color="textPrimary">
+          Online purchases are unavailable in this release.
+        </Typography>
+        <Typography variant="caption" color="textSecondary">
+          Your existing plan and benefits are unchanged. Plan pricing below is for comparison only.
+        </Typography>
       </GlassCard>
 
       <SegmentedTabs<'month' | 'year'>
@@ -365,13 +339,9 @@ export function PlansClient() {
                   </ul>
                 </div>
 
-                <Button
-                  variant={isCurrent ? 'outline' : 'primary'}
-                  disabled={isCurrent}
-                  onClick={() => setCheckoutPlan(plan)}
-                >
-                  {isCurrent ? 'Active Plan' : `Choose ${plan.name}`}
-                </Button>
+                <Badge variant={isCurrent ? 'success' : 'info'} size="sm">
+                  {isCurrent ? 'Active Plan' : 'Purchases unavailable'}
+                </Badge>
               </div>
             </GlassCard>
           );
@@ -427,43 +397,6 @@ export function PlansClient() {
           </Table>
         </Card>
       ) : null}
-
-      <Modal
-        isOpen={Boolean(checkoutPlan)}
-        onClose={() => setCheckoutPlan(null)}
-        title={`Upgrade to ${checkoutPlan?.name || ''}`}
-        size="sm"
-      >
-        {checkoutPlan && (
-          <div className="space-y-4">
-            <Card variant="outlined" padding="md">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-text-secondary">
-                  Billing ({billingCycle === 'year' ? 'Annual' : 'Monthly'})
-                </span>
-                <span className="font-bold text-text-primary tabular-nums">
-                  {formatCurrency(
-                    getPlanPrice(checkoutPlan).amount,
-                    getPlanPrice(checkoutPlan).currency,
-                  )}
-                </span>
-              </div>
-            </Card>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setCheckoutPlan(null)}>
-                {t('common.cancel')}
-              </Button>
-              <Button
-                variant="primary"
-                isLoading={isProcessing}
-                onClick={handleConfirmCheckout}
-              >
-                Continue to Checkout
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
     </div>
   );
 }
