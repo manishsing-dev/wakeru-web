@@ -27,7 +27,8 @@ import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
 import { useRegionStore } from '@/stores/region.store';
 import { formatReviewedPayerAmount, reviewPayerTransfer, samePayerReview, payerReportBody, payerReportReceipt, reviewedPayerLinkProof, type PayerAction, type PayerReview } from '@/lib/settlementPayerReview';
 import { isOutstandingSettlement, isVerifiedSettlementCsvExport, isVerifiedSettlementJsonExport, reviewedSettlementStatus, settlementStatusSnapshot } from '@/lib/settlementStatusSnapshot';
-import { isExactSettlementParticipant, reviewedClaimId, reviewSettlementReversal, reversalReceipt, type ReversalReceipt } from '@/lib/settlementClaimReview';
+import { contributionLabel, exactSettlementHistoryAmount, settlementParticipantRole, verifiedContributionRows } from '@/lib/settlementContributionLinks';
+import { isExactReversalActor, reviewedClaimId, reviewSettlementReversal, reversalReceipt, type ReversalReceipt } from '@/lib/settlementClaimReview';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type { IExpense } from '@/types/expense.types';
@@ -108,18 +109,6 @@ interface HistoryRecord {
 }
 
 type SettlementFilter = 'all' | 'you_owe' | 'to_receive' | 'awaiting' | 'completed';
-
-function getParticipantCandidateIds(p: unknown): string[] {
-  if (!p) return [];
-  if (typeof p === 'string') return [p.trim()];
-  if (typeof p === 'object') {
-    const obj = p as ParticipantRef;
-    return [obj.userId, obj.firebaseUid, obj._id, obj.id]
-      .filter(Boolean)
-      .map((v) => String(v).trim());
-  }
-  return [];
-}
 
 function statusBadgeVariant(
   status: string,
@@ -219,12 +208,10 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
     () =>
       new Set(
         [user?.firebaseUid, user?._id, user?.id]
-          .filter(Boolean)
-          .map((id) => String(id).trim()),
+          .filter((id): id is string => typeof id === 'string' && id.length > 0 && id.trim() === id),
       ),
     [user],
   );
-  const currentNameLower = (user?.displayName || '').trim().toLowerCase();
 
   const settlementRecord = (settlementData as
     | {
@@ -257,17 +244,6 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
     [expensesData],
   );
 
-  const memberNameLookup = useMemo(() => {
-    const byId = new Map<string, string>();
-    for (const m of trip?.members ?? []) {
-      const name = (m.displayName || m.name || '').trim().toLowerCase();
-      if (!name) continue;
-      if (m.userId) byId.set(String(m.userId).trim(), name);
-      if (m.id) byId.set(String(m.id).trim(), name);
-    }
-    return byId;
-  }, [trip?.members]);
-
   const historyItems = useMemo<HistoryRecord[]>(() => {
     if (Array.isArray(historyRaw)) return historyRaw as HistoryRecord[];
     const wrapped = historyRaw as { history?: HistoryRecord[]; data?: HistoryRecord[] } | undefined;
@@ -276,31 +252,9 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
     return [];
   }, [historyRaw]);
 
-  const isFromMe = (tx: TripSettlementTx) => {
-    const ids = getParticipantCandidateIds(tx.from);
-    if (ids.some((id) => currentUids.has(id))) return true;
-    return Boolean(
-      tx.fromName &&
-        currentNameLower &&
-        tx.fromName.trim().toLowerCase() === currentNameLower,
-    );
-  };
-
-  const isToMe = (tx: TripSettlementTx) => {
-    const ids = getParticipantCandidateIds(tx.to);
-    if (ids.some((id) => currentUids.has(id))) return true;
-    return Boolean(
-      tx.toName &&
-        currentNameLower &&
-        tx.toName.trim().toLowerCase() === currentNameLower,
-    );
-  };
-
-  const getRoleForTxn = (tx: TripSettlementTx): 'payer' | 'receiver' | 'observer' => {
-    if (isFromMe(tx)) return 'payer';
-    if (isToMe(tx)) return 'receiver';
-    return 'observer';
-  };
+  const getRoleForTxn = (tx: TripSettlementTx) => settlementParticipantRole(tx, currentUids);
+  const isFromMe = (tx: TripSettlementTx) => getRoleForTxn(tx) === 'payer';
+  const isToMe = (tx: TripSettlementTx) => getRoleForTxn(tx) === 'receiver';
 
   const youPay = transactions.filter((t) => isFromMe(t));
   const youReceive = transactions.filter((t) => isToMe(t));
@@ -329,7 +283,7 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
     }
     return transactions;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [transactions, filter, currentUids, currentNameLower]);
+  }, [transactions, filter, currentUids]);
 
   const refreshAll = () => {
     void refetchSettlement();
@@ -610,62 +564,13 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
     showToast.success('Export Ready', `Downloaded ${format.toUpperCase()} settlement export.`);
   };
 
-  const getBreakdownExpenses = (tx: TripSettlementTx): IExpense[] => {
-    const linkedIds = Array.isArray(tx.settledExpenseIds) ? tx.settledExpenseIds : [];
-    if (linkedIds.length > 0) {
-      const idSet = new Set(linkedIds.map(String));
-      const matched = allExpenses.filter((exp) => idSet.has(String(exp._id || exp.id || '')));
-      if (matched.length > 0) return matched;
-    }
-
-    const fromIds = new Set(getParticipantCandidateIds(tx.from));
-    const toIds = new Set(getParticipantCandidateIds(tx.to));
-    const fromNameLower = (tx.fromName || '').trim().toLowerCase();
-    const toNameLower = (tx.toName || '').trim().toLowerCase();
-    const isConfirmed = reviewedSettlementStatus(tx.status) === 'confirmed';
-
-    const matchesPerson = (
-      rawParty: unknown,
-      targetIds: Set<string>,
-      targetNameLower: string,
-    ): boolean => {
-      const partyIds = getParticipantCandidateIds(rawParty);
-      if (partyIds.some((id) => targetIds.has(id))) return true;
-      if (typeof rawParty === 'object' && rawParty !== null) {
-        const obj = rawParty as ParticipantRef;
-        if (obj.displayName && targetNameLower && obj.displayName.trim().toLowerCase() === targetNameLower) {
-          return true;
-        }
-      }
-      return partyIds.some((id) => {
-        const mappedName = memberNameLookup.get(id);
-        return Boolean(mappedName && targetNameLower && mappedName === targetNameLower);
-      });
-    };
-
-    const directMatches = allExpenses.filter((exp) => {
-      const isPayerTo = matchesPerson(exp.paidBy, toIds, toNameLower);
-      const isDebtorFrom = (exp.splits || []).some(
-        (s) =>
-          matchesPerson(s.userId, fromIds, fromNameLower) &&
-          (isConfirmed ? s.isPaid : !s.isPaid),
-      );
-      return isPayerTo && isDebtorFrom;
-    });
-
-    if (directMatches.length > 0) return directMatches;
-
-    // Fallback when DebtSimplifier merged transitive chains (A -> B -> C becomes A -> C)
-    if (!isConfirmed) {
-      return allExpenses.filter((exp) =>
-        (exp.splits || []).some(
-          (s) => !s.isPaid && matchesPerson(s.userId, fromIds, fromNameLower),
-        ),
-      );
-    }
-
-    return [];
-  };
+  const getBreakdown = (tx: TripSettlementTx) => verifiedContributionRows(claimReviewCurrent ? tx.settledExpenseIds : undefined, allExpenses);
+  const currentBreakdownTxn = breakdownModalTxn ? transactions.find(tx => tx._id === breakdownModalTxn._id) : undefined;
+  const breakdownNotice = (total: number | null, loaded: number) =>
+    total === null ? 'The server has not provided verified expense links for this transfer.'
+      : total === 0 ? 'No expense links recorded for this transfer.'
+      : loaded < total ? `${loaded} of ${total} linked expenses loaded. Some linked details are unavailable.`
+      : null;
 
   const renderTransferActions = (
     tx: TripSettlementTx,
@@ -770,7 +675,7 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
         ) : null}
 
         {/* Confirmed settlements are strictly locked — never expose Revert after confirmation */}
-        {isExactSettlementParticipant(tx,currentUids) &&
+        {isExactReversalActor(tx,currentUids) &&
         (status === 'initiated' || status === 'disputed') ? (
           <>
             <Button
@@ -834,13 +739,8 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
     const fromName = tx.fromName || 'Debtor';
     const toName = tx.toName || 'Recipient';
     const expanded = expandedTxnId === tx._id;
-    const breakdown = getBreakdownExpenses(tx);
-    const linkedCount =
-      breakdown.length > 0
-        ? breakdown.length
-        : Array.isArray(tx.settledExpenseIds)
-          ? tx.settledExpenseIds.length
-          : 0;
+    const { rows: breakdown, total: linkedCount } = getBreakdown(tx);
+    const notice = breakdownNotice(linkedCount, breakdown.length);
     const statusLabel = formatStatusLabel(status, role);
 
     return (
@@ -879,7 +779,7 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
                 >
                   {expanded
                     ? 'Hide linked'
-                    : `${linkedCount} linked ${linkedCount === 1 ? 'expense' : 'expenses'}`}
+                    : contributionLabel(linkedCount)}
                 </button>
               </div>
             </div>
@@ -917,12 +817,8 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
               backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
             }}
           >
-            {breakdown.length === 0 ? (
-              <Typography variant="caption" color="textSecondary">
-                {tx.explanation || 'Computed from net multi-expense group balance.'}
-              </Typography>
-            ) : (
-              breakdown.map((exp) => (
+            {notice && <Typography variant="caption" color="textSecondary">{notice}</Typography>}
+            {breakdown.map((exp) => (
                 <button
                   key={exp._id || exp.id}
                   type="button"
@@ -936,8 +832,7 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
                     {formatCurrency(exp.amountBase ?? exp.amount ?? 0, baseCurrency)}
                   </span>
                 </button>
-              ))
-            )}
+              ))}
           </div>
         ) : null}
       </Card>
@@ -1206,13 +1101,7 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
                 const status = reviewedSettlementStatus(tx.status);
                 const fromName = tx.fromName || 'Debtor';
                 const toName = tx.toName || 'Recipient';
-                const breakdown = getBreakdownExpenses(tx);
-                const linkedCount =
-                  breakdown.length > 0
-                    ? breakdown.length
-                    : Array.isArray(tx.settledExpenseIds)
-                      ? tx.settledExpenseIds.length
-                      : 0;
+                const { total: linkedCount } = getBreakdown(tx);
 
                 return (
                   <TableRow key={tx._id}>
@@ -1271,7 +1160,7 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
                         className="text-xs font-semibold underline cursor-pointer"
                         style={{ color: 'var(--token-semantic-colors-accent)' }}
                       >
-                        {linkedCount} linked {linkedCount === 1 ? 'expense' : 'expenses'}
+                        {contributionLabel(linkedCount)}
                       </button>
                     </TableCell>
                     <TableCell className="text-right font-bold tabular-nums">
@@ -1294,28 +1183,23 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
 
       {/* Linked Expenses Breakdown Modal */}
       <Modal
-        isOpen={Boolean(breakdownModalTxn)}
+        isOpen={Boolean(currentBreakdownTxn)}
         onClose={() => setBreakdownModalTxn(null)}
         title={
-          breakdownModalTxn
-            ? `${breakdownModalTxn.fromName || 'Debtor'} → ${breakdownModalTxn.toName || 'Recipient'}`
+          currentBreakdownTxn
+            ? `${currentBreakdownTxn.fromName || 'Debtor'} → ${currentBreakdownTxn.toName || 'Recipient'}`
             : 'Linked Expenses'
         }
-        description="Expenses contributing to this settlement transfer."
+        description="Server-verified expense links for this transfer."
         size="md"
       >
-        {breakdownModalTxn ? (
+        {currentBreakdownTxn ? (
           <div className="space-y-3">
             {(() => {
-              const items = getBreakdownExpenses(breakdownModalTxn);
-              if (items.length === 0) {
-                return (
-                  <Typography variant="bodySm" color="textSecondary">
-                    Computed from net multi-expense balances across trip members.
-                  </Typography>
-                );
-              }
-              return items.map((exp) => (
+              const { rows: items, total } = getBreakdown(currentBreakdownTxn);
+              const notice = breakdownNotice(total, items.length);
+              return <>{notice && <Typography variant="bodySm" color="textSecondary">{notice}</Typography>}
+                {items.map((exp) => (
                 <Card
                   key={exp._id || exp.id}
                   variant="outlined"
@@ -1338,7 +1222,7 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
                     {formatCurrency(exp.amountBase ?? exp.amount ?? 0, baseCurrency)}
                   </Typography>
                 </Card>
-              ));
+              ))}</>;
             })()}
           </div>
         ) : null}
@@ -1560,9 +1444,9 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
                 linkedTx?.toName ||
                 entry.metadata?.toName ||
                 'Member';
-              const displayAmount = Number(
-                entry.amount ?? entry.amountBase ?? linkedTx?.amountBase ?? 0,
-              );
+              // History records its own immutable amount. The current transfer
+              // balance is not evidence of what an old installment represented.
+              const displayAmount = exactSettlementHistoryAmount(entry.amount ?? entry.amountBase);
               const timestamp = entry.timestamp || entry.createdAt;
               const isLegacy = Boolean(entry.isLegacyPreserved || entry.metadata?.isLegacyPreserved);
               const detailNote =
@@ -1584,7 +1468,7 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
                       ) : null}
                     </div>
                     <Typography variant="body" weight="bold" color="textPrimary" className="tabular-nums">
-                      {formatCurrency(displayAmount, baseCurrency)}
+                      {displayAmount === null ? 'Amount unavailable' : formatCurrency(displayAmount, baseCurrency)}
                     </Typography>
                   </div>
                   <Typography variant="caption" color="textSecondary">

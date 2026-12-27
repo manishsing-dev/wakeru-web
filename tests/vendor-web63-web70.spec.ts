@@ -489,6 +489,121 @@ test('guided draft requires Business Phone and focuses the inline error', async 
   expect(writes).toBe(2);
 });
 
+test('guided listing recovery does not create from a failed directory or silently select another draft', async ({ page }) => {
+  let unavailable = true;
+  let writes = 0;
+  const rows = [
+    { id: 'hotel_draft', businessName: 'Fixture Hotel', category: 'stay', city: 'Panaji', regionCode: 'IN', status: 'draft' },
+    { id: 'photo_draft', businessName: 'Fixture Photographer', category: 'photographer', city: 'Panaji', regionCode: 'IN', status: 'draft' },
+  ];
+  await page.route(/\/api\/v1\/vendor\/businesses(?:\?.*)?$/, route => {
+    if (route.request().method() === 'POST') {
+      writes++;
+      return route.fulfill({ status: 409, json: { success: false, message: 'Unexpected fixture write' } });
+    }
+    return unavailable ? fail(route) : route.fulfill({ json: { success: true, data: rows, pagination: { page: 1, limit: 20, total: 2, totalPages: 1 } } });
+  });
+  await page.goto('/vendor/onboarding?step=4');
+  await expect(page.getByText('Could not verify saved listings')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create Draft & Continue' })).toHaveCount(0);
+  unavailable = false;
+  await page.getByRole('button', { name: 'Try Again' }).click();
+  const next = page.getByRole('button', { name: 'Continue to KYC' });
+  const hotel = page.getByRole('button', { name: /Fixture Hotel/ });
+  const photo = page.getByRole('button', { name: /Fixture Photographer/ });
+  await expect(hotel).toHaveAttribute('aria-pressed', 'false');
+  await expect(photo).toHaveAttribute('aria-pressed', 'false');
+  await expect(next).toBeDisabled();
+  await photo.click();
+  await expect(photo).toHaveAttribute('aria-pressed', 'true');
+  await expect(hotel).toHaveAttribute('aria-pressed', 'false');
+  await next.click();
+  await expect(page).toHaveURL(/step=5&businessId=photo_draft/);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Identity & Verification (KYC)' })).toBeVisible();
+  expect(writes).toBe(0);
+});
+
+test('ambiguous guided draft receipt blocks both submit buttons and points to saved listings', async ({ page }) => {
+  let writes = 0;
+  await page.route('**/api/v1/master/bootstrap**', route => ok(route, {
+    regionCode: 'IN', categories: [], amenities: [], destinations: [], blueprints: [], priceUnits: [],
+    businessCategories: [{ slug: 'photographer', name: 'Event photography', isActive: true }],
+  }));
+  await page.route(/\/api\/v1\/vendor\/businesses(?:\?.*)?$/, route => {
+    if (route.request().method() === 'POST') { writes++; return fail(route); }
+    return route.fulfill({ json: { success: true, data: [], pagination: { page: 1, limit: 20, total: 0, totalPages: 0 } } });
+  });
+  await page.goto('/vendor/onboarding?step=4');
+  await page.getByLabel('Business / Listing Name').fill('Fixture uncertain draft');
+  await page.locator('#onboarding-category').selectOption('photographer');
+  const city = page.getByPlaceholder(/^City$/);
+  if (await city.isVisible()) await city.fill('Panaji');
+  else {
+    await page.getByRole('combobox', { name: 'State / Region' }).selectOption('GA');
+    await page.getByRole('combobox', { name: /City/ }).selectOption({ label: 'Panaji' });
+  }
+  await page.getByRole('textbox', { name: /Business Phone/ }).fill('9000000001');
+  await page.getByRole('button', { name: 'Save draft & exit' }).click();
+  await expect(page.getByText('The creation response was not confirmed. Check your saved listings first.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save draft & exit' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Create Draft & Continue' })).toBeDisabled();
+  expect(writes).toBe(1);
+  await expect(page.getByLabel('Business / Listing Name')).toHaveValue('Fixture uncertain draft');
+  await page.getByRole('button', { name: 'Check saved listings' }).click();
+  await expect(page).toHaveURL(/\/vendor\/businesses$/);
+  expect(writes).toBe(1);
+});
+
+test('guided draft receipt survives reload; changed payload is blocked and exact key is replayed', async ({page}) => {
+  const keys:string[]=[];
+  let committed=0;
+  await page.route('**/api/v1/vendor/session',route=>ok(route,{
+    hasVendorAccount:true,vendor:{id:'ven_qa',regionCode:'IN',businessName:'Fixture Vendor'},role:'vendor',authenticated:true,draftReceiptsVersion:1,
+  }));
+  await page.route('**/api/v1/master/bootstrap**', route => ok(route, {
+    regionCode:'IN',categories:[],amenities:[],destinations:[],blueprints:[],priceUnits:[],
+    businessCategories:[{slug:'photographer',name:'Event photography',isActive:true}],
+  }));
+  await page.route(/\/api\/v1\/vendor\/businesses(?:\?.*)?$/,route=>{
+    if(route.request().method()==='POST'){
+      const key=route.request().headers()['idempotency-key'];
+      keys.push(key);
+      expect(key).toMatch(/^[0-9a-f-]{36}$/i);
+      if(keys.length===1){committed++;return fail(route);}
+      expect(key).toBe(keys[0]);
+      expect(route.request().postDataJSON()).toMatchObject({businessName:'Fixture recoverable draft',category:'photographer'});
+      return route.fulfill({json:{success:true,data:{id:'receipt_draft',vendorId:'ven_qa',regionCode:'IN',businessName:'Fixture recoverable draft',category:'photographer',status:'draft',verificationStatus:'pending'},draftRequestKey:key,replayed:true}});
+    }
+    return route.fulfill({json:{success:true,data:[],pagination:{page:1,limit:20,total:0,totalPages:0}}});
+  });
+  const fill=async(name:string)=>{
+    await page.getByLabel('Business / Listing Name').fill(name);
+    await page.locator('#onboarding-category').selectOption('photographer');
+    const city=page.getByPlaceholder(/^City$/);
+    if(await city.isVisible())await city.fill('Panaji');
+    else{
+      await page.getByRole('combobox',{name:'State / Region'}).selectOption('GA');
+      await page.getByRole('combobox',{name:/City/}).selectOption({label:'Panaji'});
+    }
+    await page.getByRole('textbox',{name:/Business Phone/}).fill('9000000001');
+    await page.getByRole('button',{name:'Save draft & exit'}).click();
+  };
+  await page.goto('/vendor/onboarding?step=4');
+  await fill('Fixture recoverable draft');
+  await expect(page.getByText('The creation response was not confirmed. Check your saved listings first.')).toBeVisible();
+  expect(keys).toHaveLength(1);
+  await page.reload();
+  await fill('Fixture different draft');
+  await expect(page.getByText('The creation response was not confirmed. Check your saved listings first.')).toBeVisible();
+  expect(keys).toHaveLength(1);
+  await page.reload();
+  await fill('Fixture recoverable draft');
+  await expect(page).toHaveURL(/\/vendor$/);
+  expect(keys).toEqual([keys[0],keys[0]]);
+  expect(committed).toBe(1);
+});
+
 test('community wallpaper stays visible behind both template tabs and preview labels render once', async ({ page }) => {
   const blueprint = {
     id: 'template_fixture', slug: 'goa-fixture', title: 'Goa Fixture', creatorUserId: 'usr_vendor_qa',

@@ -215,11 +215,19 @@ test('admin KYC inspection hides stale or foreign rows and requires an exact pri
     writes++;
     return route.fulfill({json:{success:false}});
   });
+  let directDecisionWrites=0;
+  await page.route('**/api/v1/admin/businesses/*/verify',route=>{
+    directDecisionWrites++;
+    return route.fulfill({json:{success:false}});
+  });
   await page.goto('/admin/businesses');
-  await page.getByRole('row',{name:/Coastal Villa/}).getByRole('button',{name:'Inspect'}).click();
+  const currentRow=page.getByRole('row',{name:/Coastal Villa/});
+  await expect(currentRow.getByRole('button',{name:'Approve',exact:true})).toHaveCount(0);
+  await currentRow.getByRole('button',{name:'Review KYC'}).click();
   const dialog=page.getByRole('dialog');
-  await dialog.getByRole('tab',{name:'KYC Logs'}).click();
   await expect(dialog.getByText(/Synthetic current review note/)).toBeVisible();
+  expect(directDecisionWrites).toBe(0);
+  await expect(dialog.getByLabel('I verified the listing location evidence')).not.toBeChecked();
   const view=dialog.getByRole('button',{name:'View File'});
   const verify=dialog.getByRole('button',{name:'Verify Doc'});
   await expect(verify).toBeDisabled();

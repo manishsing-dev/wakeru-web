@@ -18,6 +18,19 @@ export function isExactSettlementParticipant(transaction:unknown,actorIds:Readon
   return Boolean(tx&&[tx.from,tx.to].some(id=>typeof id==='string'&&actorIds.has(id)));
 }
 
+/** A claim withdrawal belongs solely to the payer. A claim-free dispute
+ * can still be cleared by either exact participant. Unknown claim state is
+ * not authority for a recipient to clear a dispute; the payer may see a disabled review action. */
+export function isExactReversalActor(transaction:unknown,actorIds:ReadonlySet<string>):boolean {
+  const tx=record(transaction);
+  if(!tx || !isExactSettlementParticipant(tx,actorIds))return false;
+  const status=typeof tx.status==='string'?tx.status.toLowerCase():'';
+  const claimId=reviewedClaimId(tx);
+  if(status!=='initiated'&&status!=='disputed')return false;
+  if(typeof tx.from==='string'&&actorIds.has(tx.from))return true;
+  return status==='disputed'&&claimId===null;
+}
+
 export interface ReversalReview {
   tripId:string;
   transactionId:string;
@@ -32,7 +45,7 @@ export function reviewSettlementReversal(
   snapshotTripId:unknown,
 ):ReversalReview|null {
   const tx=record(transaction);
-  if (!tx || !tripId || snapshotTripId!==tripId || !isExactSettlementParticipant(tx,actorIds)) return null;
+  if (!tx || !tripId || snapshotTripId!==tripId || !isExactReversalActor(tx,actorIds)) return null;
   const id=tx._id;
   const version=tx.version;
   const status=typeof tx.status==='string'?tx.status.toLowerCase():'';

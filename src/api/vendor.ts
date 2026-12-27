@@ -90,6 +90,7 @@ export const localVendorApi = {
         vendor: VendorProfile | null;
         token?: string | null;
         vendorRegistrationEnabled?: boolean;
+        draftReceiptsVersion?: number;
       };
     }>('/vendor/session',options),
 
@@ -158,9 +159,9 @@ export const localVendorApi = {
 
   createBusiness: (
     data: Partial<Business> & Record<string, unknown>,
-    options?: Pick<RequestOptions, 'regionCode' | 'skipRetry' | 'skipAuthRefresh'>,
+    options?: Pick<RequestOptions, 'regionCode' | 'skipRetry' | 'skipAuthRefresh' | 'idempotencyKey'>,
   ) =>
-    apiClient.post<{ success: boolean; data: Business }>(
+    apiClient.post<{ success: boolean; data: Business; draftRequestKey?: string; replayed?: boolean }>(
       '/vendor/businesses',
       data,
       options,
@@ -529,14 +530,14 @@ export const localVendorApi = {
 
   getReservations: async (
     businessId: string,
-    params?: { status?: string; page?: number; limit?: number },
+    params?: { status?: string; page?: number; limit?: number; arrivalFromUtc?: string; arrivalThroughUtc?: string },
     options?:Pick<RequestOptions,'signal'|'regionCode'>,
   ) => {
     const res = await apiClient.get<{
       success: boolean;
       data:
         | Reservation[]
-        | { reservations: Reservation[]; pagination?: Record<string, unknown> };
+        | { reservations: Reservation[]; pagination?: Record<string, unknown>; arrivalFilter?: {fromUtc?:unknown;throughUtc?:unknown;timezone?:unknown} };
       pagination?: Record<string, unknown>;
     }>(
       `/vendor/businesses/${businessId}/reservations`,
@@ -544,8 +545,12 @@ export const localVendorApi = {
     );
     if(options){
       const data=res.data,items=Array.isArray(data)?data:data?.reservations,meta=Array.isArray(data)?res.pagination:data?.pagination??res.pagination;
+      if(params?.arrivalFromUtc||params?.arrivalThroughUtc){
+        const proof=Array.isArray(data)?undefined:data?.arrivalFilter;
+        if(!params.arrivalFromUtc||!params.arrivalThroughUtc||proof?.fromUtc!==params.arrivalFromUtc||proof?.throughUtc!==params.arrivalThroughUtc||proof?.timezone!=='UTC')throw Error('Current server cannot verify the UTC arrival filter.');
+      }
       const requestedPage=params?.page??1,requestedLimit=params?.limit??20;
-      if(res.success!==true||!Array.isArray(items)||!meta||!Number.isSafeInteger(meta.total)||!Number.isSafeInteger(meta.page)||!Number.isSafeInteger(meta.limit)||meta.page!==requestedPage||meta.limit!==requestedLimit||Number(meta.total)<items.length||items.length>requestedLimit||!Number.isSafeInteger(meta.totalPages)||(Number(meta.total)===0?!(meta.totalPages===0||meta.totalPages===1):meta.totalPages!==Math.ceil(Number(meta.total)/requestedLimit)))throw Error('Current reservation page unavailable');
+      if(res.success!==true||!Array.isArray(items)||!meta||!Number.isSafeInteger(meta.total)||!Number.isSafeInteger(meta.page)||!Number.isSafeInteger(meta.limit)||meta.page!==requestedPage||meta.limit!==requestedLimit||Number(meta.total)<0||items.length!==Math.min(requestedLimit,Math.max(0,Number(meta.total)-(requestedPage-1)*requestedLimit))||!Number.isSafeInteger(meta.totalPages)||(Number(meta.total)===0?!(meta.totalPages===0||meta.totalPages===1):meta.totalPages!==Math.ceil(Number(meta.total)/requestedLimit)))throw Error('Current reservation page unavailable');
     }
     const validated = validateContract(
       VendorReservationsEnvelopeSchema,

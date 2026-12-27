@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { QueryClient } from '@tanstack/react-query';
-import { confirmsReviewedReversal, isExactSettlementParticipant, reviewSettlementReversal, reviewedClaimId, reversalReceipt } from '../../src/lib/settlementClaimReview.ts';
+import { confirmsReviewedReversal, isExactReversalActor, isExactSettlementParticipant, reviewSettlementReversal, reviewedClaimId, reversalReceipt } from '../../src/lib/settlementClaimReview.ts';
 import { applyClaimWithdrawals, applyCommittedClaimWithdrawal, knownClaimWithdrawals } from '../../src/lib/settlementClaimNotifications.ts';
 import { setActiveQueryScope } from '../../src/lib/queryScope.ts';
 
@@ -28,6 +28,19 @@ test('WAK13 exact current reviewed claim and version only; legacy null explicit,
   }
   assert.deepEqual(reviewSettlementReversal({...tx,status:'disputed',claimId:null},actorIds,'trip','trip'),{...reviewed,claimId:null});
   assert.equal(reviewedClaimId({version:7}),undefined);
+});
+test('WAK-UPI-01 only the exact payer may withdraw a reported claim',()=>{
+  const receiver=new Set(['recipient']);
+  const observer=new Set(['admin']);
+  assert.equal(isExactReversalActor(tx,actorIds),true);
+  for(const actor of [receiver,observer]){
+    assert.equal(isExactReversalActor(tx,actor),false);
+    assert.equal(reviewSettlementReversal(tx,actor,'trip','trip'),null);
+    assert.equal(reviewSettlementReversal({...tx,status:'disputed'},actor,'trip','trip'),null);
+  }
+  assert.equal(reviewSettlementReversal({...tx,status:'initiated',claimId:null},receiver,'trip','trip'),null);
+  assert.equal(reviewSettlementReversal({...tx,status:'disputed',claimId:null},receiver,'trip','trip')?.claimId,null);
+  assert.equal(isExactReversalActor({...tx,status:'disputed',claimId:undefined},receiver),false);
 });
 test('WAK13 response must explicitly identify same closed claim and pending committed transaction',()=>{
   const data={closedClaimId:'claim_A',transaction:{_id:'txn',status:'PENDING'},settlement:{tripId:'trip'}};

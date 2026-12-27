@@ -1,3 +1,4 @@
+import {reservationMatchesFilter,type VendorReservationFilter} from '@/lib/vendorReservationProof';
 import { useCallback, useMemo } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from './queryKeys';
@@ -6,6 +7,7 @@ import { localMasterApi, localServicesApi } from '@/api/master';
 import { localVendorApi } from '@/api/vendor';
 import { APIError, type RegionCode } from '@/api/client';
 import { verifiedCreatedDraft, verifiedListingDetail } from '@/lib/vendorDraftFlow';
+import { beginDraftAttempt, completeDraftAttempt, draftReceiptContext, releaseDefinitivelyRejectedDraft } from '@/lib/vendorDraftReceipt';
 import { collectVerifiedLeads, verifiedInboxConversations, verifiedListingChoices } from '@/lib/verifiedVendorLeads';
 import { exactKycSubmission, validPrivateKycUpload, verifiedAdminKycRows, verifiedVendorKycRead } from '@/lib/privateKycProof';
 import { localAdminApi } from '@/api/admin';
@@ -1290,13 +1292,40 @@ export function useCreateVendorBusiness() {
       if (session.success !== true || !scope || !sameClaimScope(active, getActiveQueryScope())) {
         throw new APIError(403, 'DRAFT_SCOPE_UNAVAILABLE', 'Verify the current partner account and region before creating a listing.');
       }
-      const res = await localVendorApi.createBusiness(data, {
-        regionCode: scope.region, skipRetry: true, skipAuthRefresh: true,
-      });
-      if (!sameClaimScope(active, getActiveQueryScope()) || !verifiedCreatedDraft(res, scope, data)) {
-        throw new APIError(0, 'DRAFT_CREATE_UNCONFIRMED', 'The draft result could not be verified. Check your saved listings before creating another one.');
+      let context:Awaited<ReturnType<typeof draftReceiptContext>>;
+      try {
+        context=await draftReceiptContext({userId:active.userId,vendorId:scope.vendorId,region:scope.region},data);
+        if(typeof navigator==='undefined'||!navigator.locks||typeof localStorage==='undefined')throw Error('Secure cross-tab draft recovery unavailable.');
+      }catch(err){
+        throw new APIError(0,'DRAFT_CREATE_UNCONFIRMED',err instanceof Error?err.message:'Secure draft receipt unavailable.');
       }
-      return res;
+      return navigator.locks.request(context.slot,async()=>{
+        if(!sameClaimScope(active,getActiveQueryScope()))throw new APIError(403,'DRAFT_SCOPE_UNAVAILABLE','Verify the current partner account and region before creating a listing.');
+        const supported=session.data.draftReceiptsVersion===1;
+        let attempt;
+        try{attempt=beginDraftAttempt(context,supported,localStorage);}
+        catch(err){throw new APIError(409,'DRAFT_CREATE_UNCONFIRMED',err instanceof Error?err.message:'Saved draft receipt unavailable.');}
+        let res;
+        try{
+          res=await localVendorApi.createBusiness(data,{
+            regionCode:scope.region,skipRetry:true,skipAuthRefresh:true,
+            ...(supported?{idempotencyKey:attempt.key}:{}),
+          });
+        }catch(err){
+          // Only first-attempt definitive validation rejection allows editing.
+          // After uncertain or replayed requests retain the same key.
+          try{releaseDefinitivelyRejectedDraft(attempt,err,localStorage);}
+          catch{throw new APIError(0,'DRAFT_CREATE_UNCONFIRMED','Draft receipt could not be verified. Check your saved listings.');}
+          throw err;
+        }
+        if (!sameClaimScope(active,getActiveQueryScope()) || !verifiedCreatedDraft(res,scope,data) ||
+            (supported && res.draftRequestKey!==attempt.key)) {
+          throw new APIError(0,'DRAFT_CREATE_UNCONFIRMED','The draft result could not be verified. Check your saved listings before creating another one.');
+        }
+        try{completeDraftAttempt(attempt,localStorage);}
+        catch{throw new APIError(0,'DRAFT_CREATE_UNCONFIRMED','Draft receipt could not be saved. Check your saved listings.');}
+        return res;
+      });
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.local.vendorBusinesses });
@@ -2889,12 +2918,12 @@ export function useUpdateVendorOffer() {
   });
 }
 
-export function useVendorReservationPage(businessId:string,page:number,limit:number,scope:VendorFinanceScope){
-  return useVendorFinanceRead(['local','vendor','reservations',businessId,page,limit],async(verified,signal)=>{
-    const res=await localVendorApi.getReservations(businessId,{page,limit},{signal,regionCode:verified.region});
+export function useVendorReservationPage(businessId:string,page:number,limit:number,scope:VendorFinanceScope,filter:VendorReservationFilter={}){
+  return useVendorFinanceRead(['local','vendor','reservations',businessId,page,limit,filter.status??null,filter.arrivalFromUtc??null,filter.arrivalThroughUtc??null],async(verified,signal)=>{
+    const res=await localVendorApi.getReservations(businessId,{page,limit,...filter},{signal,regionCode:verified.region});
     if(res.success!==true||!Array.isArray(res.data))throw Error('Current reservations unavailable');
     const items=res.data.map(value=>safeVendorReservation(value,businessId,verified.region));
-    if(items.some(value=>value===null))throw Error('Reservation business or region unavailable');
+    if(items.some(value=>value===null)||new Set(items.map(value=>value?.id)).size!==items.length||items.some(value=>value&&!reservationMatchesFilter(value,filter)))throw Error('Reservation page scope or filter proof unavailable');
     return {items:items as SafeVendorReservation[],pagination:res.pagination};
   },true,scope);
 }

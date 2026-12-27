@@ -4,17 +4,19 @@ const TRIP='fixture-claim-trip',PATH='/settlements/'+TRIP,API='/api/v1/settlemen
 const OWNER={id:'fixture-claim-owner',_id:'fixture-claim-owner',name:'Fixture Owner',displayName:'Fixture Owner',email:'fixture@example.test',role:'user',activeMode:'customer',preferences:{theme:'light',defaultCurrency:'INR',language:'en',timezone:'UTC'}};
 const recipient='fixture-recipient';
 const uuid=/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
-type Tx={_id:string;id:string;from:string;to:string;fromName:string;toName:string;amountBase:number;status:string;claimId?:string|null;version?:number;claimedAmountBase?:number};
+type Tx={_id:string;id:string;from:string;to:string;fromName:string;toName:string;amountBase:number;status:string;claimId?:string|null;version?:number;claimedAmountBase?:number;settledExpenseIds?:string[]};
 const makeTx=(id:string,name:string,amount:number,status:string,claimId?:string|null,version?:number):Tx=>({_id:id,id,from:OWNER.id,to:recipient,fromName:OWNER.displayName,toName:name,amountBase:amount,status,...(claimId!==undefined?{claimId}:{}),...(version!==undefined?{version}:{}),...(status==='initiated'?{claimedAmountBase:amount}:{})});
-async function fixture(context:BrowserContext){
+async function fixture(context:BrowserContext, includeIncoming=false, contributions=false){
   let active=makeTx('txn-reviewed','Reviewed Recipient',100,'initiated','claim_old',7);
   let legacy=makeTx('txn-legacy','Legacy Recipient',60,'disputed',null,3);
+  if(contributions)legacy={...legacy,settledExpenseIds:['fixture-exact-link','fixture-missing-link']};
   const extras=[
     makeTx('txn-missing','Missing Claim Recipient',55,'initiated',undefined,2),
     makeTx('txn-version','Missing Version Recipient',50,'initiated','claim_missing_version',undefined),
     makeTx('txn-confirmed','Confirmed Recipient',40,'confirmed',null,9),
     {...makeTx('txn-spoof','Different Actor Recipient',30,'initiated','claim_observer',1),from:'different-canonical-id',to:'other-recipient'},
   ];
+  if(includeIncoming)extras.push({...makeTx('txn-incoming','Fixture Owner',35,'initiated','claim_incoming',5),from:recipient,to:OWNER.id,fromName:'Incoming Fixture Payer'});
   const settlement=()=>({_id:'fixture-settlement',tripId:TRIP,baseCurrency:'INR',currency:'INR',transactions:[active,legacy,...extras],totalSettlementVolume:335,isFullySettled:false,isStale:false});
   const state={
     mode:'normal' as 'normal'|'malformed'|'uncertain',
@@ -63,9 +65,18 @@ async function fixture(context:BrowserContext){
     if(method!=='GET'){state.unexpectedWrites.push(method+' '+path);return route.fulfill({status:405,json:{success:false,message:'Synthetic fixture only'}});}
     if(path===API)return ok({settlement:settlement()});
     if(path===API+'/summary')return ok({tripId:TRIP,memberBalances:[]});
-    if(path===API+'/history')return ok({history:[]});
+    if(path===API+'/history')return ok({history:contributions?[
+      {_id:'history-partial',action:'payment_reverted',transactionId:'txn-reviewed',actorName:'Fixture User',amount:15, timestamp:'2026-12-26T10:00:00Z'},
+      {_id:'history-unknown',action:'payment_reverted',transactionId:'txn-reviewed',actorName:'Fixture User',timestamp:'2026-12-26T11:00:00Z'}
+    ]:[]});
     if(path==='/api/v1/trips/'+TRIP)return ok({trip:{_id:TRIP,id:TRIP,title:'Fixture Claim Journey',baseCurrency:'INR',members:[{userId:OWNER.id,displayName:OWNER.displayName,role:'owner'},{userId:recipient,displayName:'Fixture Recipient',role:'member'}],stops:[]}});
-    if(path.includes('/expenses/trip/'))return ok({expenses:[],pagination:{page:1,totalPages:1,total:0}});
+    if(path.includes('/expenses/trip/')){
+      const rows=contributions?[
+        {_id:'fixture-exact-link',id:'fixture-exact-link',title:'Verified synthetic expense',tripId:TRIP,amountBase:60,amountLocal:60,category:'transport',paidBy:recipient,splits:[]},
+        {_id:'fixture-unrelated',id:'fixture-unrelated',title:'Unrelated synthetic expense canary',tripId:TRIP,amountBase:20,amountLocal:20,category:'transport',paidBy:recipient,splits:[]}
+      ]:[];
+      return ok({expenses:rows,pagination:{page:1,totalPages:1,total:rows.length}});
+    }
     if(path==='/api/v1/notifications'){state.noticeReads++;return ok(notifications());}
     if(path==='/api/v1/notifications/unread-count')return ok({unreadCount:notifications().unreadCount});
     if(path==='/api/v1/notifications/stats')return ok({stats:{}});
@@ -73,6 +84,34 @@ async function fixture(context:BrowserContext){
   });
   return state;
 }
+
+test('WAK-36 exact settlement participant and contribution links never guess from display names', async ({context,page,baseURL}) => {
+  test.skip(baseURL!==LOCAL,'Synthetic loopback only');
+  const state=await fixture(context,false,true);
+  await page.goto(PATH);
+  const spoof=page.getByRole('row').filter({hasText:'Different Actor Recipient'});
+  await expect(spoof.getByText('Group transfer',{exact:true})).toBeVisible();
+  await expect(spoof.getByText('You pay',{exact:true})).toHaveCount(0);
+  const reviewed=page.getByRole('row').filter({hasText:'Reviewed Recipient'});
+  await expect(reviewed.getByText('You pay',{exact:true})).toBeVisible();
+  await reviewed.getByRole('button',{name:'Expense links unavailable'}).click();
+  await expect(page.getByRole('dialog').getByText('The server has not provided verified expense links for this transfer.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  const linked=page.getByRole('row').filter({hasText:'Legacy Recipient'});
+  await linked.getByRole('button',{name:'2 linked expenses'}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByText('Verified synthetic expense')).toBeVisible();
+  await expect(dialog.getByText('1 of 2 linked expenses loaded. Some linked details are unavailable.')).toBeVisible();
+  await expect(dialog.getByText('Unrelated synthetic expense canary')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'History',exact:true}).click();
+  await expect(page.getByRole('dialog').getByText('Amount unavailable')).toBeVisible();
+  await expect(page.getByRole('dialog').getByText(/₹\s*15\.00/)).toBeVisible();
+  await expect(page.getByRole('dialog').getByText(/₹\s*100\.00/)).toHaveCount(0);
+
+  expect(state.writes).toEqual([]);
+  expect(state.unexpectedWrites).toEqual([]);
+});
 
 test('WAK-13 stale reviewed reversal cannot withdraw replacement, malformed/uncertain outcomes do not close, exact UUID receipt and stale notice gate',async({context,page,baseURL})=>{
   test.skip(baseURL!==LOCAL,'Synthetic loopback only');
@@ -158,6 +197,18 @@ test('WAK-13 stale reviewed reversal cannot withdraw replacement, malformed/unce
   await expect(page).toHaveURL(new RegExp(PATH+'/?$'));
   expect(state.notificationActions).toHaveLength(1);
   expect(state.unexpectedWrites).toEqual([]);
+});
+
+test('WAK-UPI-01 receiver can confirm or reject but cannot withdraw in table',async({context,page,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Synthetic loopback only');
+  const state=await fixture(context,true);
+  await page.goto(PATH);
+  const incoming=page.getByRole('row').filter({hasText:'Incoming Fixture Payer'});
+  await expect(incoming.getByRole('button',{name:'Confirm',exact:true})).toBeEnabled();
+  await expect(incoming.getByRole('button',{name:'Reject',exact:true})).toBeEnabled();
+  await expect(incoming.getByRole('button',{name:/Withdraw|Revert/})).toHaveCount(0);
+  expect(state.writes).toHaveLength(0);
+  expect(state.unexpectedWrites).toHaveLength(0);
 });
 
 test('WAK-13 explicit legacy null is a reviewed transfer reset, not a named withdrawn claim',async({context,page,baseURL})=>{

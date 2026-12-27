@@ -7,7 +7,7 @@ import {localVendorApi} from '@/api/vendor';
 import {useVendorFinanceSession,useVendorReservationDetail,useVendorReservationPage} from '@/hooks/useLocal';
 import {getActiveQueryScope} from '@/lib/queryScope';
 import type {VendorFinanceScope} from '@/lib/vendorFinanceScope';
-import {safeVendorReservation,sameReservationReview,isEligibleVendorCompletion,verifiedVendorCompletion,confirmsVendorCompletion,type SafeVendorReservation} from '@/lib/vendorReservationProof';
+import {safeVendorReservation,sameReservationReview,isEligibleVendorCompletion,verifiedVendorCompletion,confirmsVendorCompletion,type SafeVendorReservation,VENDOR_RESERVATION_STATUSES,type VendorReservationFilter,type VendorReservationStatus,validReservationUtcRange} from '@/lib/vendorReservationProof';
 import {Card,CardContent} from '@/design-system/components/Card';
 import {PageHeader} from '@/design-system/components/CompactShellPrimitives';
 import {Table,TableHeader,TableRow,TableHead,TableBody,TableCell} from '@/design-system/components/Table';
@@ -29,7 +29,7 @@ function getReservationBadgeVariant(status:string):BadgeVariant{
 function displayAmount(value:SafeVendorReservation):string{
   return value.amountMinor!==null&&value.currency?formatMinorCurrency(value.amountMinor,value.currency):'Amount unavailable';
 }
-function displayDate(value:string|null):string{return value?new Date(value).toLocaleDateString():'Date unavailable';}
+function displayDate(value:string|null):string{return value?new Date(value).toISOString().slice(0,10):'Date unavailable';}
 
 export default function VendorReservationsPage({params,searchParams}:{params:Promise<{id:string}>;searchParams:Promise<{reservationId?:string|string[]}>}){
   const {id}=use(params);
@@ -46,11 +46,25 @@ function ScopedVendorReservationsPage({businessId,scope,initialReservationId}:{b
   useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const scopeCurrent=()=>{const active=getActiveQueryScope();return mounted.current&&active.userId===scope.userId&&active.region===scope.region;};
   const [page,setPage]=useState(1);
+  const [filter,setFilter]=useState<VendorReservationFilter>({});
+  const [arrivalFrom,setArrivalFrom]=useState('');
+  const [arrivalThrough,setArrivalThrough]=useState('');
+  const [filterError,setFilterError]=useState<string|null>(null);
   const [selectedReservationId,setSelectedReservationId]=useState<string|null>(initialReservationId);
   const [completingId,setCompletingId]=useState<string|null>(null);
   const [uncertain,setUncertain]=useState<string[]>([]);
   const [actionError,setActionError]=useState<string|null>(null);
-  const list=useVendorReservationPage(businessId,page,RESERVATIONS_PAGE_SIZE,scope);
+  const list=useVendorReservationPage(businessId,page,RESERVATIONS_PAGE_SIZE,scope,filter);
+  const applyFilter=(value:VendorReservationFilter)=>{
+    if(actionLock.current)return;
+    setFilter(value);setPage(1);setSelectedReservationId(null);setActionError(null);setFilterError(null);
+  };
+  const applyArrival=()=>{
+    if(!arrivalFrom&&!arrivalThrough){applyFilter(filter.status?{status:filter.status}:{});return;}
+    if(!validReservationUtcRange(arrivalFrom,arrivalThrough)){setFilterError('Enter a valid UTC arrival range with the start on or before the end.');return;}
+    applyFilter({...filter,arrivalFromUtc:arrivalFrom,arrivalThroughUtc:arrivalThrough});
+  };
+  const filtered=Boolean(filter.status||filter.arrivalFromUtc);
   const detail=useVendorReservationDetail(businessId,selectedReservationId,scope);
   const reservations=list.data?.items??[];
   const pagination=list.data?.pagination;
@@ -116,16 +130,37 @@ function ScopedVendorReservationsPage({businessId,scope,initialReservationId}:{b
     <div className="mx-auto max-w-7xl space-y-4">
       <PageHeader pattern eyebrow="Check-In Records" title="Reservations & Check-In" subtitle="Review reservation references and check-in status. Access credentials require verified issuance." backLabel="Businesses" onBack={()=>router.push('/vendor')}/>
       <BusinessNavTabs businessId={businessId} activeTab="reservations"/>
+      <Card><CardContent className="flex flex-wrap items-end gap-3 p-4">
+        <label className="flex min-w-40 flex-col gap-1 text-xs text-secondary">Reservation status
+          <select aria-label="Reservation status" className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-primary" disabled={Boolean(completingId)} value={filter.status??''} onChange={event=>{
+            const status=event.target.value as VendorReservationStatus|'';
+            if(status&&!VENDOR_RESERVATION_STATUSES.includes(status))return;
+            applyFilter({...filter,status:status||undefined});
+          }}>
+            <option value="">All statuses</option><option value="confirmed">Confirmed</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option><option value="no_show">No show</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-secondary">Arrival from (UTC)
+          <input aria-label="Arrival from (UTC)" type="date" className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-primary" value={arrivalFrom} disabled={Boolean(completingId)} onChange={event=>setArrivalFrom(event.target.value)}/>
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-secondary">Arrival through (UTC)
+          <input aria-label="Arrival through (UTC)" type="date" className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-primary" value={arrivalThrough} disabled={Boolean(completingId)} onChange={event=>setArrivalThrough(event.target.value)}/>
+        </label>
+        <Button size="sm" disabled={Boolean(completingId)} onClick={applyArrival}>Apply arrival range</Button>
+        <Button size="sm" variant="outline" disabled={Boolean(completingId)} onClick={()=>{setArrivalFrom('');setArrivalThrough('');applyFilter({});}}>Clear filters</Button>
+        <p className="w-full text-xs text-secondary">Dates use UTC. Listing-local Today and Upcoming require a verified listing time zone.</p>
+        {filterError?<p role="alert" className="w-full text-xs text-error">{filterError}</p>:null}
+      </CardContent></Card>
       {actionError?<p role="alert" className="rounded-lg border border-feedback-error bg-feedback-error px-3 py-2 text-xs text-error">{actionError}</p>:null}
       {list.isLoading||list.isFetching?<Card className="animate-pulse h-48 bg-surface-muted"/>:list.isError||!list.data?(
         <RetryErrorState title="Could not load reservations" message="Current reservation records are unavailable." onRetry={()=>void list.refetch()}/>
       ):reservations.length===0?(
-        <Card><CardContent className="text-center py-20 space-y-3"><h3 className="text-lg font-bold text-primary">No reservations on this page</h3><p className="text-xs text-secondary max-w-sm mx-auto">Confirmed reservation records appear after booking requests are accepted.</p></CardContent></Card>
+        <Card><CardContent className="text-center py-20 space-y-3"><h3 className="text-lg font-bold text-primary">{filtered?"No matching reservations":"No reservations on this page"}</h3><p className="text-xs text-secondary max-w-sm mx-auto">{filtered?"Clear filters to see other reservation records.":"Confirmed reservation records appear after booking requests are accepted."}</p></CardContent></Card>
       ):(
         <div className="space-y-2">
           <Card className="overflow-hidden">
             <Table>
-              <TableHeader><TableRow><TableHead>Reference &amp; Service</TableHead><TableHead>Dates &amp; Amount</TableHead><TableHead>Access credentials</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Reference &amp; Service</TableHead><TableHead>Arrival (UTC) &amp; Amount</TableHead><TableHead>Access credentials</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
               <TableBody>{reservations.map(res=>(
                 <TableRow key={res.id}>
                   <TableCell><div className="font-mono font-bold text-xs text-primary">{res.bookingReference? `Reservation ref: ${res.bookingReference}`:'Reference unavailable'}</div><div className="text-xs text-secondary mt-0.5">{res.serviceName||'Service unavailable'}</div></TableCell>

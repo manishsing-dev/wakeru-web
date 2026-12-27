@@ -115,10 +115,10 @@ function AdminBusinessesWorkspace({scope,region}:{scope:QueryScope;region:Region
     setAuditChecks({});
     setViewedDocs([]);
   },[]);
-  const openInspection = useCallback((id:string) => {
+  const openInspection = useCallback((id:string,section:InspectSection='overview') => {
     resetInspection();
     setInspectId(id);
-    setInspectSection('overview');
+    setInspectSection(section);
   },[resetInspection]);
   const closeInspection = () => { resetInspection(); setInspectId(null); };
   const changeInspection = (section:InspectSection) => { resetInspection(); setInspectSection(section); };
@@ -360,25 +360,11 @@ function AdminBusinessesWorkspace({scope,region}:{scope:QueryScope;region:Region
     }
   };
 
-  const handleApproveBiz = useCallback(
-    (businessId: string) => {
-      showConfirmDialog({title:'Approve listing verification?',message:'Confirm that the selected listing and its submitted documents have been reviewed. Approval does not by itself confirm current booking availability.',confirmLabel:'Approve verification',cancelLabel:'Review again',onConfirm:()=>{
-      if(verifyBusiness.isPending)return;
-      verifyBusiness.mutate(
-        { id: businessId, status: 'VERIFIED' },
-        {
-          onSuccess: () => {
-            showToast.success('Verification decision saved', 'Review refreshed listing status before confirming public availability.');
-            void businessesQuery.refetch();
-            void overviewQuery.refetch();
-            if (inspectId === businessId) void detailQuery.refetch();
-          },
-          onError:(err)=>showToast.fromError(err,'Verification not confirmed'),
-        },
-      );}});
-    },
-    [verifyBusiness, businessesQuery, overviewQuery, inspectId, detailQuery],
-  );
+  // The queue is not evidence of a current reviewed location or document.
+  // Direct approval would bypass the exact KYC audit's explicit checks.
+  const handleReviewBiz = useCallback((businessId:string) => {
+    openInspection(businessId,'verifications');
+  },[openInspection]);
 
   const handleRejectBiz = (e: React.FormEvent) => {
     e.preventDefault();
@@ -515,10 +501,9 @@ function AdminBusinessesWorkspace({scope,region}:{scope:QueryScope;region:Region
                 <Button
                   size="sm"
                   variant="primary"
-                  isLoading={verifyBusiness.isPending}
-                  onClick={() => handleApproveBiz(biz.id)}
+                  onClick={() => handleReviewBiz(biz.id)}
                 >
-                  Approve
+                  Review KYC
                 </Button>
               ) : null}
               {st !== 'REJECTED' ? (
@@ -535,7 +520,7 @@ function AdminBusinessesWorkspace({scope,region}:{scope:QueryScope;region:Region
         },
       },
     ],
-    [verifyBusiness.isPending, handleApproveBiz, openInspection],
+    [handleReviewBiz, openInspection],
   );
 
   const vendorColumns = useMemo<ResponsiveColumn<VendorProfile>[]>(
@@ -813,9 +798,9 @@ function AdminBusinessesWorkspace({scope,region}:{scope:QueryScope;region:Region
                       <Button
                         size="sm"
                         variant="primary"
-                        onClick={() => handleApproveBiz(biz.id)}
+                        onClick={() => handleReviewBiz(biz.id)}
                       >
-                        Approve
+                        Review KYC
                       </Button>
                     ) : null}
                     {st !== 'REJECTED' ? (

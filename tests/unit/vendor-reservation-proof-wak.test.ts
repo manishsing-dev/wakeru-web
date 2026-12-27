@@ -31,3 +31,19 @@ test('WAK vendor completion requires exact reviewed reservation and fresh termin
   assert.equal(verifiedVendorCompletion({success:true},review),null);
   assert.equal(confirmsVendorCompletion(review,review),false);
 });
+
+test('UTC arrival filter includes both boundary days and excludes invalid dates, wrong status and unknown arrivals',async()=>{
+  const {validReservationUtcRange,reservationMatchesFilter}=await import('../../src/lib/vendorReservationProof.ts');
+  const row={id:'r',businessId:'biz',regionCode:'IN',serviceId:'svc',bookingRequestId:'br',status:'CONFIRMED'};
+  const filter={status:'confirmed' as const,arrivalFromUtc:'2026-12-28',arrivalThroughUtc:'2026-12-28'};
+  const valid=(startAt:string,status='confirmed')=>safeVendorReservation({...row,startAt,status},'biz','IN')!;
+  assert.equal(validReservationUtcRange('2026-02-30','2026-03-01'),false);
+  assert.equal(validReservationUtcRange('2026-12-29','2026-12-28'),false);
+  assert.equal(validReservationUtcRange('2026-12-28','2026-12-28'),true);
+  assert.equal(reservationMatchesFilter(valid('2026-12-28T00:00:00Z'),filter),true);
+  assert.equal(reservationMatchesFilter(valid('2026-12-28T23:59:59.999Z'),filter),true);
+  assert.equal(reservationMatchesFilter(valid('2026-12-29T00:00:00Z'),filter),false);
+  assert.equal(reservationMatchesFilter(valid('2026-12-27T23:59:59.999Z'),filter),false);
+  assert.equal(reservationMatchesFilter(valid('2026-12-28T18:30:00Z','completed'),filter),false);
+  assert.equal(reservationMatchesFilter(safeVendorReservation(row,'biz','IN')!,filter),false);
+});

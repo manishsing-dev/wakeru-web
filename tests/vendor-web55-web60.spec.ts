@@ -553,3 +553,51 @@ test('vendor inbox requires an exact listing for lead activity and hides foreign
   await page.getByRole('button',{name:'Retry lead activity'}).click();
   await expect(page.getByText('No Lead Interactions Yet')).toBeVisible();
 });
+
+test('WAK-VENDOR-RES-001: server-paged status and explicit UTC arrival range, reset and fail-closed proof',async({page,baseURL})=>{
+  test.skip(baseURL!=='http://localhost:3220','Synthetic loopback only');
+  await authenticateAsVendor(page,baseURL!);
+  const rows=Array.from({length:35},(_,i)=>({id:'reservation-'+i,businessId:'biz_qa',regionCode:'IN',serviceId:'svc-1',bookingRequestId:'booking-'+i,bookingReference:'QA-REF-'+String(i).padStart(2,'0'),serviceName:'Synthetic Stay '+i,status:i<27?'confirmed':'completed',startAt:i<25?'2026-12-28T10:00:00Z':'2026-12-29T10:00:00Z',priceSnapshotMinor:1000,currency:'INR'}));
+  const requests:Array<{page:number;status:string|null;from:string|null;through:string|null}>=[];
+  let omitProof=false,wrongStatus=false,writes=0;
+  await page.route('**/api/v1/vendor/businesses/biz_qa/reservations**',route=>{
+    const q=new URL(route.request().url()).searchParams;
+    const p=Number(q.get('page')||1),limit=Number(q.get('limit')||20),status=q.get('status'),from=q.get('arrivalFromUtc'),through=q.get('arrivalThroughUtc');
+    requests.push({page:p,status,from,through});
+    const matched=rows.filter(r=>(!status||r.status===status)&&(!from||r.startAt.slice(0,10)>=from)&&(!through||r.startAt.slice(0,10)<=through));
+    const slice=matched.slice((p-1)*limit,p*limit);
+    if(wrongStatus&&slice.length)slice[0]={...slice[0],status:'completed'};
+    return route.fulfill({json:{success:true,data:{reservations:slice,pagination:{page:p,limit,total:matched.length,totalPages:Math.ceil(matched.length/limit)},...(from&&through&&!omitProof?{arrivalFilter:{fromUtc:from,throughUtc:through,timezone:'UTC'}}:{})}}});
+  });
+  await page.route('**/api/v1/vendor/reservations/**',route=>{if(route.request().method()!=='GET')writes++;return route.fulfill({status:403,json:{success:false}})});
+  await page.goto('/vendor/businesses/biz_qa/reservations');
+  await expect(page.getByText('Showing 1–20 of 35 reservations')).toBeVisible();
+  await page.getByLabel('Reservation status').selectOption('confirmed');
+  await expect(page.getByText('Showing 1–20 of 27 reservations')).toBeVisible();
+  await page.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(page.getByText('Showing 21–27 of 27 reservations')).toBeVisible();
+  await expect(page.getByText('Reservation ref: QA-REF-26',{exact:true})).toBeVisible();
+  await page.getByLabel('Arrival from (UTC)').fill('2026-12-28');
+  await page.getByLabel('Arrival through (UTC)').fill('2026-12-28');
+  await page.getByRole('button',{name:'Apply arrival range'}).click();
+  await expect(page.getByText('Showing 1–20 of 25 reservations')).toBeVisible();
+  await page.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(page.getByText('Showing 21–25 of 25 reservations')).toBeVisible();
+  expect(requests).toContainEqual({page:2,status:'confirmed',from:'2026-12-28',through:'2026-12-28'});
+  await page.getByLabel('Reservation status').selectOption('completed');
+  await expect(page.getByText('No matching reservations',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Clear filters'}).click();
+  await expect(page.getByText('Showing 1–20 of 35 reservations')).toBeVisible();
+  omitProof=true;
+  await page.getByLabel('Arrival from (UTC)').fill('2026-12-29');
+  await page.getByLabel('Arrival through (UTC)').fill('2026-12-29');
+  await page.getByRole('button',{name:'Apply arrival range'}).click();
+  await expect(page.getByText('Could not load reservations',{exact:true})).toBeVisible();
+  await expect(page.locator('main')).not.toContainText('QA-REF-25');
+  omitProof=false;await page.getByRole('button',{name:'Clear filters'}).click();
+  await expect(page.getByText('Showing 1–20 of 35 reservations')).toBeVisible();
+  wrongStatus=true;await page.getByLabel('Reservation status').selectOption('confirmed');
+  // Wait for current status fetch; never display a nonmatching reservation.
+  await expect(page.getByText('Could not load reservations',{exact:true})).toBeVisible();
+  expect(writes).toBe(0);
+});

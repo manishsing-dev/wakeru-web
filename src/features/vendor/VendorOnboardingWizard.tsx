@@ -93,7 +93,7 @@ export function VendorOnboardingWizard() {
     isLoading: orgLoading,
     refetch: refetchOrg,
   } = useVendorOrganization(hasVendor);
-  const { data: bizPage } = useVendorBusinessesSummary(
+  const { data: bizPage, isLoading: bizLoading, isFetching: bizFetching, isError: bizError, refetch: refetchBusinesses } = useVendorBusinessesSummary(
     { page: 1, limit: 20 },
     hasVendor,
   );
@@ -160,8 +160,8 @@ export function VendorOnboardingWizard() {
   const businesses = useMemo(() => bizPage?.items ?? [], [bizPage?.items]);
   const activeBusiness = useMemo(
     () =>
-      selectedBusinessId ? businesses.find((b)=>b.id===selectedBusinessId)??null : businesses[0]??null,
-    [businesses, selectedBusinessId],
+      selectedBusinessId ? businesses.find((b)=>b.id===selectedBusinessId)??null : bizPage?.pagination.total === 1 ? businesses[0]??null : null,
+    [businesses, selectedBusinessId, bizPage?.pagination.total],
   );
   const activeBusinessId = activeBusiness?.id || '';
 
@@ -410,6 +410,10 @@ export function VendorOnboardingWizard() {
   const handleCreateListing = async (e: React.FormEvent) => {
     e.preventDefault();
     setStepError(null);
+    if (!bizPage || bizError || bizFetching) {
+      setStepError('Verify your saved listings before creating another draft.');
+      return;
+    }
     if (businessName.trim().length < 2) {
       setStepError('Listing name must be at least 2 characters.');
       return;
@@ -854,7 +858,9 @@ export function VendorOnboardingWizard() {
             ) : null}
           </div>
 
-          {businesses.length > 0 && !showNewListingForm ? (
+          {bizLoading ? <Skeleton height={120} /> : bizError || !bizPage ? (
+            <RetryErrorState title="Could not verify saved listings" message="Retry loading your listings before creating or continuing a draft." onRetry={() => void refetchBusinesses()} />
+          ) : businesses.length > 0 && !showNewListingForm ? (
             <div className="space-y-3">
               {businesses.map((biz) => {
                 const selected = biz.id === activeBusinessId;
@@ -863,6 +869,7 @@ export function VendorOnboardingWizard() {
                     key={biz.id}
                     type="button"
                     onClick={() => setSelectedBusinessId(biz.id)}
+                    aria-pressed={selected}
                     className="flex w-full items-center justify-between rounded-xl border p-3 text-left transition-colors"
                     style={{
                       borderColor: selected
@@ -885,11 +892,13 @@ export function VendorOnboardingWizard() {
                   </button>
                 );
               })}
+              {!activeBusinessId && <p role="status" className="text-sm text-secondary">Select the listing you want to continue.</p>}
+              {bizPage.pagination.total > businesses.length && <Button type="button" variant="outline" size="sm" onClick={() => router.push('/vendor/businesses')}>View all saved listings</Button>}
               <div className="flex justify-between pt-2">
                 <Button type="button" variant="outline" size="sm" onClick={() => goToStep(3)}>
                   Back
                 </Button>
-                <Button type="button" variant="primary" size="sm" onClick={() => goToStep(5)}>
+                <Button type="button" variant="primary" size="sm" disabled={!activeBusinessId || bizFetching} onClick={() => goToStep(5)}>
                   Continue to KYC
                 </Button>
               </div>
@@ -991,10 +1000,10 @@ export function VendorOnboardingWizard() {
                 <Button type="button" variant="outline" size="sm" onClick={() => goToStep(3)}>
                   Back
                 </Button>
-                <Button type="submit" value="exit" variant="outline" disabled={createBusiness.isPending}>
+                <Button type="submit" value="exit" variant="outline" disabled={createBusiness.isPending || draftUnknown || bizFetching}>
                   Save draft &amp; exit
                 </Button>
-                <Button type="submit" variant="primary" isLoading={createBusiness.isPending} disabled={draftUnknown}>
+                <Button type="submit" variant="primary" isLoading={createBusiness.isPending} disabled={draftUnknown || bizFetching}>
                   Create Draft &amp; Continue
                 </Button>
               </div>
@@ -1051,7 +1060,7 @@ export function VendorOnboardingWizard() {
 
           {!activeBusinessId ? (
             <p className="text-xs text-secondary">
-              Create your first listing in Step 4 to view its category-specific document checklist.
+              Select or create a listing in Step 4 to view its category-specific document checklist.
             </p>
           ) : verifLoading ? (
             <Skeleton height={80} />
