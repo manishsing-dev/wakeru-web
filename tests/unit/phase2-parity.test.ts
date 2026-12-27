@@ -460,7 +460,7 @@ test('generic vendor COMPLETE never uses booking ID as a reservation or falls ba
   await assert.rejects(vendorApi.reviewBookingRequest('booking-only','complete'),(error:unknown)=>(error as {code?:string}).code==='RESERVATION_COMPLETION_REQUIRES_RESERVATION');
   assert.equal(requests.length,0);
   await localVendorApi.updateBookingRequestStatus('booking-only','DECLINED');
-  assert.deepEqual(requests.map(r=>[r.method,r.url,JSON.parse(r.body)]),[['PATCH','/api/v1/vendor/booking-requests/booking-only',{action:'decline',status:'DECLINED'}]]);
+  assert.deepEqual(requests.map(r=>[r.method,r.url,JSON.parse(r.body)]),[['PATCH','/api/v1/vendor/booking-requests/booking-only',{action:'decline'}]]);
 });
 
 test('scoped dashboard summary strict actual envelope and explicit no-retry vendor booking action',async()=>{
@@ -482,7 +482,7 @@ test('scoped dashboard summary strict actual envelope and explicit no-retry vend
   assert.deepEqual(calls.map(c=>c.region),['US','US']);
   calls.length=0;mode='mutation-failure';
   const key='7a54a9d2-772c-415c-abe6-c56c7604f5aa';
-  await assert.rejects(localVendorApi.updateBookingRequestStatus('request','ACCEPTED',undefined,{regionCode:'US',skipRetry:true,skipAuthRefresh:true,idempotencyKey:key}),/Synthetic booking outcome unknown/);
+  await assert.rejects(localVendorApi.updateBookingRequestStatus('request','ACCEPTED',undefined,{regionCode:'US',skipRetry:true,skipAuthRefresh:true,idempotencyKey:key},{expectedStatus:'pending',expectedVersion:4}),/Synthetic booking outcome unknown/);
   assert.equal(calls.length,1);
-  assert.deepEqual(calls[0],{method:'PATCH',region:'US',key,body:JSON.stringify({action:'accept',status:'ACCEPTED'})});
+  assert.deepEqual(calls[0],{method:'PATCH',region:'US',key,body:JSON.stringify({action:'accept',expectedStatus:'pending',expectedVersion:4})});
 });
