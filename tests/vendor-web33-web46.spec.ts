@@ -212,6 +212,7 @@ test('WEB-37, WEB-39, WEB-45, WEB-46: booking inbox server pagination, error sta
     bookingReference: `WK-${String(idx).padStart(2, '0')}`,
     travelerName: `QA Guest ${idx}`,
     businessName: 'Coastal Villa',
+    businessId:'biz_qa',serviceId:'svc_qa',regionCode:'IN',business:{id:'biz_qa',businessName:'Coastal Villa'},
     status: 'REQUESTED',
     guestCount: 2,
     currency: 'JPY',
@@ -243,7 +244,7 @@ test('WEB-37, WEB-39, WEB-45, WEB-46: booking inbox server pagination, error sta
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ success: true, data: rows[0] }),
+      body: JSON.stringify({ success: true, data: {...rows[0],business:{...rows[0].business,vendorId:'ven_qa',regionCode:'IN'}} }),
     });
   });
 
@@ -623,4 +624,85 @@ test('WAK vendor dashboard withholds legacy INR zero and renders only current re
   state='denied';await page.reload();await absent();
   state='foreign';await page.reload();await absent();
   state='absent';await page.reload();await absent();
+});
+
+test('WAK global booking completion reviews exact fresh reservation, keeps past active separate, and never writes from inbox',async({page,baseURL})=>{
+  await page.clock.setFixedTime(new Date('2026-12-27T12:00:00Z'));
+  const writes:string[]=[];
+  await page.route('**/api/v1/**',route=>{
+    const req=route.request();
+    if(!['GET','HEAD','OPTIONS'].includes(req.method())){
+      writes.push(req.method()+' '+new URL(req.url()).pathname);
+      return route.fulfill({status:405,json:{success:false,message:'Synthetic no mutation permitted'}});
+    }
+    return route.fallback();
+  });
+  await authenticateAsVendor(page,baseURL!);
+  const reservation={id:'reservation-live',bookingRequestId:'booking-live',businessId:'biz_qa',serviceId:'svc_qa',regionCode:'IN',status:'confirmed',bookingReference:'REF-LIVE-RESERVATION',serviceName:'Fixture Stay',priceSnapshotMinor:1500,currency:'JPY',startAt:'2026-12-25T10:00:00Z',endAt:'2026-12-26T10:00:00Z'};
+  const booking={id:'booking-live',businessId:'biz_qa',serviceId:'svc_qa',regionCode:'IN',bookingReference:'REF-LIVE-BOOKING',travelerName:'Fixture Awaiting Guest',businessName:'Fixture Venue',status:'accepted',priceSnapshotMinor:1500,currency:'JPY',bookingDate:'2026-12-25',startAt:'2026-12-25T10:00:00Z',endAt:'2026-12-26T10:00:00Z',createdAt:'2026-12-20T00:00:00Z',business:{id:'biz_qa',businessName:'Fixture Venue'},reservation};
+  const completed={...booking,id:'booking-completed',travelerName:'Fixture Completed Guest',bookingReference:'REF-COMPLETED-BOOKING',status:'completed',completedAt:'2026-12-26T11:00:00Z',reservation:{...reservation,id:'reservation-completed',bookingRequestId:'booking-completed',status:'completed',completedAt:'2026-12-26T11:00:00Z'}};
+  let detailMode:'denied'|'valid'|'wrong-owner'='denied';
+  let reservationMode:'valid'|'mismatch'='valid';
+  let detailReads=0,reservationReads=0,wrongListRegion=false;
+  await page.route('**/api/v1/vendor/booking-requests?**',route=>{
+    const url=new URL(route.request().url()),group=url.searchParams.get('statusGroup');
+    const items=group==='past'?[booking,completed].map(row=>wrongListRegion?{...row,regionCode:'US'}:row):[];
+    return route.fulfill({json:{success:true,data:items,requests:items,pagination:{page:1,limit:20,total:items.length,totalPages:1},counts:{new:0,upcoming:0,past:2}}});
+  });
+  await page.route('**/api/v1/vendor/booking-requests/booking-live',route=>{
+    if(route.request().method()!=='GET'){writes.push(route.request().method()+' booking-live');return route.fulfill({status:405,json:{success:false}});}
+    detailReads++;
+    if(detailMode==='denied')return route.fulfill({status:403,json:{success:false,message:'Synthetic owner denied'}});
+    return route.fulfill({json:{success:true,data:{...booking,business:{...booking.business,vendorId:detailMode==='wrong-owner'?'other-vendor':'ven_qa',regionCode:'IN'}}}});
+  });
+  await page.route('**/api/v1/vendor/reservations/reservation-live',route=>{
+    if(route.request().method()!=='GET'){writes.push(route.request().method()+' reservation-live');return route.fulfill({status:405,json:{success:false}});}
+    reservationReads++;
+    return route.fulfill({json:{success:true,data:reservationMode==='mismatch'?{...reservation,bookingRequestId:'other-booking'}:reservation}});
+  });
+  await page.route('**/api/v1/vendor/businesses/biz_qa/reservations**',route=>route.fulfill({json:{success:true,data:{reservations:[reservation],pagination:{page:1,limit:20,total:1,totalPages:1}}}}));
+  await page.goto('/vendor/bookings');
+  await page.getByRole('tab',{name:/Past · 2/}).click();
+  const awaiting=page.getByRole('row').filter({hasText:'Fixture Awaiting Guest'});
+  const finished=page.getByRole('row').filter({hasText:'Fixture Completed Guest'});
+  await expect(awaiting.getByText('Accepted Awaiting Completion',{exact:true})).toBeVisible();
+  await expect(finished.getByText('Completed',{exact:true})).toBeVisible();
+  await awaiting.getByText('Fixture Awaiting Guest').click();
+  let drawer=page.getByRole('dialog');
+  await expect(drawer.getByText('Booking details unavailable',{exact:true})).toBeVisible();
+  await expect(drawer.getByText('Fixture Awaiting Guest',{exact:true})).toHaveCount(0);
+  await expect(drawer.getByRole('button',{name:/Review reservation|Mark Completed/})).toHaveCount(0);
+  detailMode='valid';
+  await drawer.getByRole('button',{name:/Try Again/i}).click();
+  await expect(drawer.getByRole('button',{name:'Review reservation',exact:true})).toBeVisible();
+  await expect(drawer.getByRole('button',{name:'Mark Completed',exact:true})).toHaveCount(0);
+  // Actual ownership changes after the rendered detail. A fresh GET must
+  // reject before any reservation request or navigation.
+  detailMode='wrong-owner';
+  await drawer.getByRole('button',{name:'Review reservation',exact:true}).click();
+  await expect(page.getByText('Reservation review unavailable',{exact:true})).toBeVisible();
+  await expect(drawer.getByText('Booking details unavailable',{exact:true})).toBeVisible();
+  expect(reservationReads).toBe(0);
+  detailMode='valid';
+  await drawer.getByRole('button',{name:/Try Again/i}).click();
+  await expect(drawer.getByRole('button',{name:'Review reservation',exact:true})).toBeVisible();
+  reservationMode='mismatch';
+  await drawer.getByRole('button',{name:'Review reservation',exact:true}).click();
+  await expect.poll(()=>reservationReads).toBe(1);
+  await expect(drawer.getByRole('button',{name:'Review reservation',exact:true})).toBeEnabled();
+  expect(new URL(page.url()).pathname).toBe('/vendor/bookings');
+  reservationMode='valid';
+  await drawer.getByRole('button',{name:'Review reservation',exact:true}).click();
+  await expect(page).toHaveURL(/\/vendor\/businesses\/biz_qa\/reservations\?reservationId=reservation-live/);
+  drawer=page.getByRole('dialog');
+  await expect(drawer.getByText('REF-LIVE-RESERVATION',{exact:true})).toBeVisible();
+  await expect(drawer.getByRole('button',{name:'Check-In Complete',exact:true})).toBeEnabled();
+  expect(detailReads).toBeGreaterThanOrEqual(5);
+  expect(reservationReads).toBeGreaterThanOrEqual(3);
+  wrongListRegion=true;
+  await page.goto('/vendor/bookings');
+  await page.getByRole('tab',{name:/Past · 2/}).click();
+  await expect(page.getByText('Could not load booking requests',{exact:true})).toBeVisible();
+  await expect(page.getByText('Fixture Awaiting Guest',{exact:true})).toHaveCount(0);
+  expect(writes).toEqual([]);
 });

@@ -451,3 +451,14 @@ test('ROAD-202: localVendorApi and localServicesApi cover all 21 Phase 2 Vendor 
     ],
   );
 });
+
+test('generic vendor COMPLETE never uses booking ID as a reservation or falls back to another mutation',async()=>{
+  installBrowserEnv();
+  const requests=mockFetchRecorder();
+  const {localVendorApi,vendorApi}=loadTsModule<typeof import('../../src/api/vendor')>('src/api/vendor.ts');
+  await assert.rejects(localVendorApi.updateBookingRequestStatus('booking-only','COMPLETED'),(error:unknown)=>(error as {code?:string;status?:number}).code==='RESERVATION_COMPLETION_REQUIRES_RESERVATION'&&(error as {status?:number}).status===409);
+  await assert.rejects(vendorApi.reviewBookingRequest('booking-only','complete'),(error:unknown)=>(error as {code?:string}).code==='RESERVATION_COMPLETION_REQUIRES_RESERVATION');
+  assert.equal(requests.length,0);
+  await localVendorApi.updateBookingRequestStatus('booking-only','DECLINED');
+  assert.deepEqual(requests.map(r=>[r.method,r.url,JSON.parse(r.body)]),[['PATCH','/api/v1/vendor/booking-requests/booking-only',{action:'decline',status:'DECLINED'}]]);
+});

@@ -31,20 +31,22 @@ function displayAmount(value:SafeVendorReservation):string{
 }
 function displayDate(value:string|null):string{return value?new Date(value).toLocaleDateString():'Date unavailable';}
 
-export default function VendorReservationsPage({params}:{params:Promise<{id:string}>}){
+export default function VendorReservationsPage({params,searchParams}:{params:Promise<{id:string}>;searchParams:Promise<{reservationId?:string|string[]}>}){
   const {id}=use(params);
+  const requested=use(searchParams).reservationId;
+  const initialReservationId=typeof requested==='string'&&/^[A-Za-z0-9_-]{1,160}$/.test(requested)?requested:null;
   const session=useVendorFinanceSession();
   if(session.isLoading)return <Skeleton height={240}/>;
   if(!session.scope)return <RetryErrorState title="Vendor reservation access unavailable" message="Verify the current vendor account and region." isRetrying={session.isFetching} onRetry={()=>void session.refetch()}/>;
-  return <ScopedVendorReservationsPage key={JSON.stringify([session.scope,id])} businessId={id} scope={session.scope}/>;
+  return <ScopedVendorReservationsPage key={JSON.stringify([session.scope,id,initialReservationId])} businessId={id} scope={session.scope} initialReservationId={initialReservationId}/>;
 }
-function ScopedVendorReservationsPage({businessId,scope}:{businessId:string;scope:VendorFinanceScope}){
+function ScopedVendorReservationsPage({businessId,scope,initialReservationId}:{businessId:string;scope:VendorFinanceScope;initialReservationId:string|null}){
   const router=useRouter();
   const mounted=useRef(false),actionLock=useRef(false);
   useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const scopeCurrent=()=>{const active=getActiveQueryScope();return mounted.current&&active.userId===scope.userId&&active.region===scope.region;};
   const [page,setPage]=useState(1);
-  const [selectedReservationId,setSelectedReservationId]=useState<string|null>(null);
+  const [selectedReservationId,setSelectedReservationId]=useState<string|null>(initialReservationId);
   const [completingId,setCompletingId]=useState<string|null>(null);
   const [uncertain,setUncertain]=useState<string[]>([]);
   const [actionError,setActionError]=useState<string|null>(null);

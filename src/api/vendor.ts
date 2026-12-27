@@ -471,7 +471,7 @@ export const localVendorApi = {
     search?: string;
     page?: number;
     limit?: number;
-  }) =>
+  },options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{
       success: boolean;
       data: BookingRequest[];
@@ -487,7 +487,7 @@ export const localVendorApi = {
         upcoming: number;
         past: number;
       };
-    }>('/vendor/booking-requests', { params }),
+    }>('/vendor/booking-requests', { params,...options }),
 
   getBookingRequests: (
     businessId: string,
@@ -502,36 +502,28 @@ export const localVendorApi = {
       params ? { params } : undefined,
     ),
 
-  getBookingRequestDetail: (requestId: string) =>
+  getBookingRequestDetail: (requestId: string,options?:Pick<RequestOptions,'signal'|'regionCode'>) =>
     apiClient.get<{ success: boolean; data: BookingRequest }>(
-      `/vendor/booking-requests/${requestId}`,
+      `/vendor/booking-requests/${requestId}`,options,
     ),
 
   updateBookingRequestStatus: (
     requestId: string,
     status: VendorStatusActionInput,
     reason?: string,
+    options?:Pick<RequestOptions,'regionCode'>,
   ) => {
     const payload = buildVendorStatusUpdatePayload(status, reason);
     if (payload.action === 'complete') {
-      return apiClient
-        .patch<{ success: boolean; data: BookingRequest | Reservation }>(
-          `/vendor/reservations/${requestId}/complete`,
-        )
-        .catch(() =>
-          apiClient.patch<{ success: boolean; data: BookingRequest }>(
-            `/vendor/booking-requests/${requestId}`,
-            {
-              action: 'complete',
-              status: 'COMPLETED',
-            },
-          ),
-        );
+      // A booking request ID is not a reservation ID. Never guess, and never
+      // fall back to a second mutation when a completion outcome is unknown.
+      return Promise.reject(new APIError(409,'RESERVATION_COMPLETION_REQUIRES_RESERVATION',
+        'Review the exact current reservation before completing it.'));
     }
 
     return apiClient.patch<{ success: boolean; data: BookingRequest }>(
       `/vendor/booking-requests/${requestId}`,
-      payload,
+      payload,options,
     );
   },
 

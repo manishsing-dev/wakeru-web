@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  useCompleteReservation,
+  useVendorFinanceSession,
   useUpdateBookingRequestStatus,
   useVendorBookingDetail,
   useVendorBookingRequestsPaged,
@@ -11,6 +11,10 @@ import {
 import { useDebouncedValue } from '@/hooks/useDebounce';
 import { BusinessDetailDrawer } from '@/features/vendor/BusinessDetailDrawer';
 import { getVendorBookingDisplayStatus } from '@/lib/bookingHelpers';
+import { localVendorApi } from '@/api/vendor';
+import { getActiveQueryScope } from '@/lib/queryScope';
+import type { VendorFinanceScope } from '@/lib/vendorFinanceScope';
+import { currentVendorBookingReservation, reviewVendorBookingReservation, sameVendorBookingReservationReview } from '@/lib/vendorBookingReview';
 import { formatDate, formatDateRange, formatMinorCurrency, getInitials } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 import type { BookingRequest } from '@/types/local.types';
@@ -86,6 +90,12 @@ function formatDetailValue(value: unknown): string {
 }
 
 export default function VendorBookingsPage() {
+  const session=useVendorFinanceSession();
+  if(session.isLoading)return <Skeleton height={240}/>;
+  if(!session.scope)return <RetryErrorState title="Vendor booking access unavailable" message="Verify the current vendor account and region." isRetrying={session.isFetching} onRetry={()=>void session.refetch()}/>;
+  return <ScopedVendorBookingsPage key={JSON.stringify(session.scope)} scope={session.scope}/>;
+}
+function ScopedVendorBookingsPage({scope}:{scope:VendorFinanceScope}) {
   const router = useRouter();
   const [tab, setTab] = useState<BookingInboxTab>('NEW');
   const [search, setSearch] = useState('');
@@ -94,6 +104,11 @@ export default function VendorBookingsPage() {
   const [declineRequestId, setDeclineRequestId] = useState<string | null>(null);
   const [declineReason, setDeclineReason] = useState('');
   const [declineError, setDeclineError] = useState<string | null>(null);
+  const [reviewingReservation,setReviewingReservation]=useState(false);
+  const mounted=useRef(false),selectedIdRef=useRef<string|null>(null),reviewController=useRef<AbortController|null>(null);
+  useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;reviewController.current?.abort();};},[]);
+  useLayoutEffect(()=>{selectedIdRef.current=selectedBookingId;return ()=>reviewController.current?.abort();},[selectedBookingId]);
+  const scopeCurrent=()=>{const active=getActiveQueryScope();return mounted.current&&active.userId===scope.userId&&active.region===scope.region;};
   const debouncedSearch = useDebouncedValue(search.trim(), 250);
 
   const statusGroup =
@@ -109,7 +124,7 @@ export default function VendorBookingsPage() {
     search: debouncedSearch || undefined,
     page,
     limit: PAGE_SIZE,
-    enabled: true,
+    enabled: true,scope,
   });
   const bookings = bookingsPage?.items ?? [];
   const pagination = bookingsPage?.pagination;
@@ -117,15 +132,14 @@ export default function VendorBookingsPage() {
 
   const detailQuery = useVendorBookingDetail(
     selectedBookingId || undefined,
-    Boolean(selectedBookingId),
+    Boolean(selectedBookingId),scope,
   );
-  const updateStatus = useUpdateBookingRequestStatus();
-  const completeReservation = useCompleteReservation();
+  const updateStatus = useUpdateBookingRequestStatus(scope);
 
   const counts = {
-    new: serverCounts?.new ?? (tab === 'NEW' && !debouncedSearch ? pagination?.total ?? bookings.length : 0),
-    upcoming: serverCounts?.upcoming ?? (tab === 'ACCEPTED' && !debouncedSearch ? pagination?.total ?? bookings.length : 0),
-    past: serverCounts?.past ?? (tab === 'PAST' && !debouncedSearch ? pagination?.total ?? bookings.length : 0),
+    new: serverCounts?.new ?? (tab === 'NEW' && !debouncedSearch ? pagination?.total : undefined),
+    upcoming: serverCounts?.upcoming ?? (tab === 'ACCEPTED' && !debouncedSearch ? pagination?.total : undefined),
+    past: serverCounts?.past ?? (tab === 'PAST' && !debouncedSearch ? pagination?.total : undefined),
   };
 
   const totalItems = pagination?.total ?? bookings.length;
@@ -133,8 +147,7 @@ export default function VendorBookingsPage() {
   const currentPage = Math.min(page, totalPages);
   const pagedBookings = bookings;
 
-  const selectedSummary = bookings.find((booking) => booking.id === selectedBookingId);
-  const selectedBooking = detailQuery.data ?? selectedSummary;
+  const selectedBooking = !detailQuery.isError&&!detailQuery.isFetching&&detailQuery.data?.id===selectedBookingId?detailQuery.data:null;
 
   const breakdown = selectedBooking?.priceBreakdown;
   const breakdownCurrency = breakdown?.currency || selectedBooking?.currency || 'INR';
@@ -205,6 +218,7 @@ export default function VendorBookingsPage() {
     : [];
 
   const handleAction = (requestId: string, status: 'ACCEPTED' | 'DECLINED') => {
+    if(!scopeCurrent()||selectedBooking?.id!==requestId)return;
     if (status === 'DECLINED') {
       setDeclineReason('');
       setDeclineError(null);
@@ -216,11 +230,13 @@ export default function VendorBookingsPage() {
       { requestId, status: 'ACCEPTED' },
       {
         onSuccess: () => {
+          if(!scopeCurrent())return;
           showToast.success('Accepted', 'Booking approved cleanly.');
           setSelectedBookingId(null);
           void refetch();
         },
         onError: (err: unknown) => {
+          if(!scopeCurrent())return;
           showToast.error(
             'Could not accept booking',
             err instanceof Error ? err.message : 'Please try again.',
@@ -232,7 +248,7 @@ export default function VendorBookingsPage() {
 
   const handleConfirmDecline = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!declineRequestId) return;
+    if (!declineRequestId||!scopeCurrent()) return;
     setDeclineError(null);
     const trimmedReason = declineReason.trim();
     updateStatus.mutate(
@@ -243,6 +259,7 @@ export default function VendorBookingsPage() {
       },
       {
         onSuccess: () => {
+          if(!scopeCurrent())return;
           showToast.info('Declined', 'Booking request declined.');
           setDeclineRequestId(null);
           setDeclineReason('');
@@ -251,6 +268,7 @@ export default function VendorBookingsPage() {
           void refetch();
         },
         onError: (err: unknown) => {
+          if(!scopeCurrent())return;
           const message =
             err instanceof Error && err.message
               ? err.message
@@ -262,24 +280,45 @@ export default function VendorBookingsPage() {
     );
   };
 
-  const handleMarkCompleted = (reservationId: string) => {
-    completeReservation.mutate(reservationId, {
-      onSuccess: () => {
-        showToast.success('Completed', 'Reservation marked as completed.');
-        setSelectedBookingId(null);
-        void refetch();
-      },
-    });
+  const handleReviewReservation = async (booking:BookingRequest) => {
+    if(!scopeCurrent()||reviewController.current||selectedBooking?.id!==booking.id)return;
+    const review=reviewVendorBookingReservation({success:true,data:booking},scope,booking.id);
+    if(!review){showToast.warning('Reservation review unavailable','The current reservation could not be verified.');return;}
+    const controller=new AbortController();
+    reviewController.current=controller;setReviewingReservation(true);
+    const current=()=>scopeCurrent()&&!controller.signal.aborted&&selectedIdRef.current===booking.id;
+    const options={signal:controller.signal,regionCode:scope.region};
+    try{
+      // Fresh owned booking and independent reservation read; never complete
+      // a reservation using an inbox summary or booking request ID.
+      const live=await localVendorApi.getBookingRequestDetail(booking.id,options);
+      if(!current())return;
+      const fresh=reviewVendorBookingReservation(live,scope,booking.id);
+      if(!sameVendorBookingReservationReview(review,fresh)){
+        showToast.warning('Reservation review unavailable','The current booking or reservation changed. Refresh and review it.');
+        void detailQuery.refetch();return;
+      }
+      const read=await localVendorApi.getReservationDetail(review.reservation.id,options);
+      if(!current())return;
+      const reservation=currentVendorBookingReservation(read,review);
+      if(!reservation){showToast.warning('Reservation review unavailable','The exact current reservation could not be verified.');return;}
+      const query=new URLSearchParams({reservationId:reservation.id});
+      router.push(`/vendor/businesses/${encodeURIComponent(reservation.businessId)}/reservations?${query.toString()}`);
+    }catch(error){
+      if(current())showToast.fromError(error,'Reservation review unavailable');
+    }finally{
+      if(reviewController.current===controller){
+        reviewController.current=null;
+        if(mounted.current)setReviewingReservation(false);
+      }
+    }
   };
 
   const renderBookingActions = (booking: BookingRequest) => {
     const status = String(booking.status || 'REQUESTED').toUpperCase();
     const isPending = status === 'REQUESTED' || status === 'PENDING';
-    const reservationId = booking.reservation?.id;
-    const reservationStatus = String(booking.reservation?.status || '').toUpperCase();
-    const canComplete =
-      Boolean(reservationId) &&
-      (status === 'ACCEPTED' || status === 'CONFIRMED' || reservationStatus === 'CONFIRMED');
+    const reservationReview=reviewVendorBookingReservation({success:true,data:booking},scope,booking.id);
+    const canReview=status==='ACCEPTED'||status==='CONFIRMED';
 
     return (
       <div className="flex flex-wrap gap-2">
@@ -297,16 +336,12 @@ export default function VendorBookingsPage() {
         >
           Message
         </Button>
-        {canComplete && reservationId ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            isLoading={completeReservation.isPending}
-            onClick={() => handleMarkCompleted(reservationId)}
-          >
-            Mark Completed
+        {reservationReview ? (
+          <Button variant="secondary" size="sm" isLoading={reviewingReservation} disabled={reviewingReservation}
+            onClick={()=>void handleReviewReservation(booking)}>
+            Review reservation
           </Button>
-        ) : null}
+        ) : canReview ? <span className="text-xs text-muted">Current reservation unavailable for completion.</span> : null}
         {isPending ? (
           <>
             <Button
@@ -335,17 +370,17 @@ export default function VendorBookingsPage() {
     () => [
       {
         label: 'New Requests',
-        value: counts.new,
-        tone: counts.new > 0 ? 'warning' : 'neutral',
+        value: counts.new??'—',
+        tone: (counts.new??0) > 0 ? 'warning' : 'neutral',
       },
       {
         label: 'Upcoming',
-        value: counts.upcoming,
+        value: counts.upcoming??'—',
         tone: 'success',
       },
       {
         label: 'Archived',
-        value: counts.past,
+        value: counts.past??'—',
         tone: 'neutral',
       },
     ],
@@ -461,9 +496,9 @@ export default function VendorBookingsPage() {
 
       <ScrollableTabs<BookingInboxTab>
         tabs={[
-          { key: 'NEW', label: `New · ${counts.new}` },
-          { key: 'ACCEPTED', label: `Upcoming · ${counts.upcoming}` },
-          { key: 'PAST', label: `Past · ${counts.past}` },
+          { key: 'NEW', label: `New · ${counts.new??'—'}` },
+          { key: 'ACCEPTED', label: `Upcoming · ${counts.upcoming??'—'}` },
+          { key: 'PAST', label: `Past · ${counts.past??'—'}` },
         ]}
         activeKey={tab}
         onChange={(nextTab) => {
@@ -537,6 +572,12 @@ export default function VendorBookingsPage() {
       />
       )}
 
+      {selectedBookingId&&!selectedBooking?(
+        <BusinessDetailDrawer eyebrow="Booking details" title="Current booking details" subtitle="Verify current record" onClose={()=>setSelectedBookingId(null)}
+          footer={<Button variant="outline" size="sm" onClick={()=>setSelectedBookingId(null)}>Close</Button>}>
+          {detailQuery.isLoading||detailQuery.isFetching?<Skeleton height={160}/>:<RetryErrorState title="Booking details unavailable" message="The current booking or vendor scope could not be verified." isRetrying={detailQuery.isFetching} onRetry={()=>void detailQuery.refetch()}/>}
+        </BusinessDetailDrawer>
+      ):null}
       {selectedBooking ? (
         <BusinessDetailDrawer
           eyebrow="Booking details"

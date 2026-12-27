@@ -10,6 +10,7 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { useRegionStore } from '@/stores/region.store';
 import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
 import { safeVendorReservation,type SafeVendorReservation } from '@/lib/vendorReservationProof';
+import { currentVendorBookingDetail,currentVendorBookingListRow } from '@/lib/vendorBookingReview';
 import { vendorFinanceScope,ownedVendorRow,ownedVendorRows,ownedVendorPayoutSettings,type VendorFinanceScope } from '@/lib/vendorFinanceScope';
 import { sameClaimScope } from '@/lib/settlementClaimNotifications';
 import { liveReservationVoucher } from '@/lib/reservationVoucherProof';
@@ -1120,16 +1121,13 @@ export function useVendorLeads(businessId?: string, enabled = true) {
   });
 }
 
-export function useVendorBookingDetail(requestId?: string, enabled = true) {
-  return useQuery({
-    queryKey: ['local', 'vendor', 'bookingDetail', requestId || ''],
-    queryFn: async () => {
-      if (!requestId) return null;
-      const res = await localVendorApi.getBookingRequestDetail(requestId);
-      return res?.data ?? null;
-    },
-    enabled: Boolean(requestId) && enabled,
-  });
+export function useVendorBookingDetail(requestId?: string, enabled = true,scope?:VendorFinanceScope) {
+  return useVendorFinanceRead(['local','vendor','bookingDetail',requestId||''],async(verified,signal)=>{
+    if(!requestId)throw Error('Booking details unavailable');
+    const res=await localVendorApi.getBookingRequestDetail(requestId,{signal,regionCode:verified.region});
+    if(!currentVendorBookingDetail(res,verified,requestId))throw Error('Current booking ownership unavailable');
+    return res.data;
+  },Boolean(requestId)&&enabled,scope);
 }
 
 export function useVendorBookingRequests(businessId?: string, enabled = true) {
@@ -1293,52 +1291,36 @@ export function useVendorBookingRequestsPaged(options?: {
   page?: number;
   limit?: number;
   enabled?: boolean;
+  scope?:VendorFinanceScope;
 }) {
   const statusGroup = options?.statusGroup || 'all';
   const page = options?.page || 1;
   const limit = options?.limit || 20;
   const search = options?.search?.trim() || '';
-  return useQuery({
-    queryKey: [
-      'vendor',
-      'all-inbound-bookings',
-      'paged',
-      statusGroup,
-      page,
-      limit,
-      search,
-    ],
-    queryFn: async () => {
-      const res = await localVendorApi.getAllBookingRequests({
-        statusGroup,
-        page,
-        limit,
-        ...(search ? { search } : {}),
-      });
-      const items = extractArray<BookingRequest>(res, ['requests', 'bookings']);
-      const pagination = res?.pagination ?? {
-        page,
-        limit,
-        total: items.length,
-        totalPages: Math.max(1, Math.ceil(items.length / limit)),
-      };
-      return {
-        items,
-        pagination: {
-          ...pagination,
-          totalPages: Math.max(1, pagination.totalPages || Math.ceil((pagination.total ?? items.length) / limit)),
-        },
-        counts: res?.counts,
-      };
-    },
-    enabled: options?.enabled !== false,
-    placeholderData: keepPreviousData,
-    staleTime: 15 * 1000,
-  });
+  return useVendorFinanceRead(['vendor','all-inbound-bookings','paged',statusGroup,page,limit,search],async(verified,signal)=>{
+    const res=await localVendorApi.getAllBookingRequests({statusGroup,page,limit,...(search?{search}:{})},{signal,regionCode:verified.region});
+    const items=Array.isArray(res.data)?res.data:Array.isArray(res.requests)?res.requests:null;
+    const pagination=res.pagination;
+    if(res.success!==true||!items||!items.every(item=>currentVendorBookingListRow(item,verified))||!pagination||
+      pagination.page!==page||pagination.limit!==limit||!Number.isSafeInteger(pagination.total)||pagination.total<0||
+      !Number.isSafeInteger(pagination.totalPages)||pagination.totalPages!==Math.max(1,Math.ceil(pagination.total/limit))||items.length>limit||items.length>pagination.total)
+      throw Error('Current booking inbox scope or pagination unavailable');
+    const counts=res.counts;
+    return {items,pagination:{...pagination,totalPages:Math.max(1,pagination.totalPages)},
+      counts:counts&&[counts.new,counts.upcoming,counts.past].every(value=>Number.isSafeInteger(value)&&value>=0)?counts:undefined};
+  },options?.enabled!==false,options?.scope);
 }
 
-export function useUpdateBookingRequestStatus() {
+export function useUpdateBookingRequestStatus(scope?:VendorFinanceScope) {
   const queryClient = useQueryClient();
+  const current=()=>!scope||sameClaimScope(scope,getActiveQueryScope());
+  const matchingScope=(query:{queryKey:readonly unknown[]})=>{
+    if(!scope)return true;
+    const tail=query.queryKey.at(-1) as Partial<VendorFinanceScope>|undefined;
+    return Boolean(tail&&tail.userId===scope.userId&&tail.region===scope.region&&tail.vendorId===scope.vendorId);
+  };
+  const inboundFilter={queryKey:['vendor','all-inbound-bookings'],predicate:matchingScope};
+  const vendorFilter={queryKey:['local','vendor'],predicate:(query:{queryKey:readonly unknown[]})=>query.queryKey[2]!=='finance-session'&&matchingScope(query)};
   return useMutation({
     mutationFn: ({
       requestId,
@@ -1348,27 +1330,21 @@ export function useUpdateBookingRequestStatus() {
       requestId: string;
       status: VendorStatusActionInput;
       rejectionReason?: string;
-    }) =>
-      localVendorApi.updateBookingRequestStatus(
-        requestId,
-        status,
-        rejectionReason,
-      ),
+    }) => {
+      if(!current())throw Error('Current vendor booking account changed');
+      return localVendorApi.updateBookingRequestStatus(requestId,status,rejectionReason,scope?{regionCode:scope.region}:undefined);
+    },
     onMutate: async ({ requestId, status, rejectionReason }) => {
-      await queryClient.cancelQueries({
-        queryKey: ['vendor', 'all-inbound-bookings'],
-      });
-      await queryClient.cancelQueries({ queryKey: ['local', 'vendor'] });
+      if(status.toUpperCase()==='COMPLETED'||!current())return;
+      await queryClient.cancelQueries(inboundFilter);
+      await queryClient.cancelQueries(vendorFilter);
+      if(!current())return;
 
-      const previousAllInbound = queryClient.getQueriesData({
-        queryKey: ['vendor', 'all-inbound-bookings'],
-      });
-      const previousVendor = queryClient.getQueriesData({
-        queryKey: ['local', 'vendor'],
-      });
+      const previousAllInbound=queryClient.getQueriesData(inboundFilter);
+      const previousVendor=queryClient.getQueriesData(vendorFilter);
 
       queryClient.setQueriesData(
-        { queryKey: ['vendor', 'all-inbound-bookings'] },
+        inboundFilter,
         (old) => {
           if (
             old &&
@@ -1395,7 +1371,7 @@ export function useUpdateBookingRequestStatus() {
           );
         },
       );
-      queryClient.setQueriesData({ queryKey: ['local', 'vendor'] }, (old) => {
+      queryClient.setQueriesData(vendorFilter, (old) => {
         if (!Array.isArray(old)) return old;
         return applyOptimisticBookingStatusUpdate(
           old,
@@ -1419,11 +1395,10 @@ export function useUpdateBookingRequestStatus() {
         });
       }
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ['local', 'vendor'] });
-      void queryClient.invalidateQueries({
-        queryKey: ['vendor', 'all-inbound-bookings'],
-      });
+    onSettled: (_data,_error,variables) => {
+      if(!current()||variables.status.toUpperCase()==='COMPLETED')return;
+      void queryClient.invalidateQueries(vendorFilter);
+      void queryClient.invalidateQueries(inboundFilter);
       void queryClient.invalidateQueries({
         queryKey: queryKeys.local.travelerBookings,
       });
@@ -1437,22 +1412,6 @@ export function useUpdateBookingRequestStatus() {
   });
 }
 
-export function useCompleteReservation() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (reservationId: string) =>
-      localVendorApi.completeReservation(reservationId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['local', 'vendor'] });
-      void queryClient.invalidateQueries({
-        queryKey: ['vendor', 'all-inbound-bookings'],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.local.travelerBookings,
-      });
-    },
-  });
-}
 
 export function useReplyToReview() {
   const queryClient = useQueryClient();
