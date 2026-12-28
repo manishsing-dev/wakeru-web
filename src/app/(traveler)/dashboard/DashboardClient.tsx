@@ -297,25 +297,24 @@ export function DashboardClient() {
     }
   };
 
-  const hasCachedSummary = Boolean(
-    dashboardQuery.data?.balances || dashboardQuery.data?.quickStats,
+  // The account-scoped query only exposes a successful current response. Keep
+  // navigation usable while it loads, without treating missing data as zero.
+  const dashboardUnavailable = !dashboardQuery.data;
+  const dashboardFailed = dashboardQuery.isError && !dashboardQuery.isFetching && !refreshing;
+  const hasVerifiedBalance = Boolean(
+    balances && typeof balances.baseCurrency === 'string' && /^[A-Z]{3}$/.test(balances.baseCurrency) &&
+    [balances.totalOwed, balances.totalLent, balances.netBalance].every(
+      amount => typeof amount === 'number' && Number.isFinite(amount),
+    ),
   );
-  const criticalPending =
-    dashboardQuery.isPending || dashboardQuery.isLoading;
-  if ((!isHydrated || criticalPending) && !refreshing && !hasCachedSummary) {
-    return (
-      <div className="space-y-5">
-        <Skeleton height={124} />
-        <Skeleton height={128} />
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <Skeleton height={224} className="lg:col-span-7" />
-          <Skeleton height={224} className="lg:col-span-5" />
-        </div>
-        <Skeleton height={132} />
-        <Skeleton height={240} />
-      </div>
-    );
-  }
+  const hasVerifiedCurrencyGroups = Boolean(
+    Array.isArray(balances?.byCurrency) && balances.byCurrency.length > 0 &&
+    balances.byCurrency.every(group => typeof group.baseCurrency === 'string' &&
+      /^[A-Z]{3}$/.test(group.baseCurrency) &&
+      [group.totalOwed, group.totalLent, group.netBalance].every(
+        amount => typeof amount === 'number' && Number.isFinite(amount),
+      )),
+  );
 
   const tripsToDisplay = activeTrips.length > 0 ? activeTrips : recentlyCompleted;
 
@@ -400,7 +399,42 @@ export function DashboardClient() {
         </div>
       </section>
 
-      {journey.isNewUser ? (
+      {dashboardUnavailable ? (
+        <section className="space-y-4" aria-labelledby="dashboard-readiness-heading">
+          <Card variant="outlined" padding="md">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div role={dashboardFailed ? 'alert' : 'status'} aria-live="polite">
+                <Typography id="dashboard-readiness-heading" variant="subtitle" weight="bold">
+                  {dashboardFailed ? 'Dashboard temporarily unavailable' : 'Loading your dashboard'}
+                </Typography>
+                <Typography variant="bodySm" color="textSecondary">
+                  {dashboardFailed
+                    ? 'Your trips and financial totals could not be verified. You can retry or continue to another page.'
+                    : 'Checking your trips and balances. You can still navigate while this loads.'}
+                </Typography>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => router.push('/trips')}>My trips</Button>
+                {dashboardFailed ? (
+                  <Button variant="primary" size="sm" onClick={() => void handleRefresh()} isLoading={refreshing}>
+                    Retry dashboard
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          </Card>
+          {!dashboardFailed ? (
+            <div aria-hidden="true" className="space-y-4">
+              <Skeleton height={128} />
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                <Skeleton height={224} className="lg:col-span-7" />
+                <Skeleton height={224} className="lg:col-span-5" />
+              </div>
+              <Skeleton height={132} />
+            </div>
+          ) : null}
+        </section>
+      ) : journey.isNewUser ? (
         <div className="space-y-5">
           {journey.joinedTrip ? (
             <JoinedTripBanner
@@ -514,14 +548,20 @@ export function DashboardClient() {
           {/* Financial Summary (7 cols) + Quick Actions 2x2 Grid (5 cols) */}
           <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
             <div className="lg:col-span-7">
-              {mixed ? <CurrencyBalances groups={balances?.byCurrency ?? []} /> : <ExecutiveBalanceCard
+              {mixed && hasVerifiedCurrencyGroups ? <CurrencyBalances groups={balances?.byCurrency ?? []} /> : !mixed && hasVerifiedBalance ? <ExecutiveBalanceCard
                 netBalance={netBalance}
                 totalOwed={totalOwed}
                 totalLent={totalLent}
                 currency={baseCurrency}
                 onPressExplain={() => setShowBreakdownModal(true)}
                 className="h-full"
-              />}
+              /> : (
+                <Card variant="outlined" padding="md" className="h-full" role="status">
+                  <Typography variant="subtitle" weight="bold">Balances unavailable</Typography>
+                  <Typography variant="bodySm" color="textSecondary">Current totals could not be verified. Retry before using these figures.</Typography>
+                  <Button variant="outline" size="sm" className="mt-3" onClick={() => void handleRefresh()} isLoading={refreshing}>Retry balances</Button>
+                </Card>
+              )}
             </div>
 
             <Card
@@ -1020,7 +1060,7 @@ export function DashboardClient() {
       )}
 
       <BalanceBreakdownModal
-        visible={!mixed && showBreakdownModal}
+        visible={!dashboardUnavailable && !mixed && hasVerifiedBalance && showBreakdownModal}
         onClose={() => setShowBreakdownModal(false)}
         currency={baseCurrency}
       />
