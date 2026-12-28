@@ -1,0 +1,56 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: var(--token-semantic-sizes-touch-target-min);
+  padding-inline: var(--token-primitive-spacing-3);
+  font-size: var(--token-primitive-font-size-xs);
+  border-radius: var(--token-semantic-radii-control);
+  outline-color: var(--token-semantic-colors-focus-ring);
+  transition: color var(--token-semantic-motion-duration-fast), background-color var(--token-semantic-motion-duration-fast), transform 120ms;
+}
+.button:focus-visible { outline: 2px solid var(--token-semantic-colors-focus-ring); outline-offset: 2px; }
+.button:active:not(:disabled) { transform: scale(.98); }
+.button:disabled { opacity: var(--token-semantic-opacity-disabled); cursor: not-allowed; box-shadow: none; }
+.primary {
+  background: var(--token-component-colors-button-primary-background);
+  color: var(--token-component-colors-button-primary-text);
+  border: var(--token-semantic-borders-default) solid transparent;
+  box-shadow: var(--token-semantic-shadows-raised);
+}
+.outline {
+  background: transparent;
+  color: var(--token-semantic-colors-text-primary);
+  border: var(--token-semantic-borders-default) solid var(--token-semantic-colors-border-strong);
+}
+.spinner {
+  display: inline-block;
+  width: var(--token-semantic-sizes-icon-sm);
+  height: var(--token-semantic-sizes-icon-sm);
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: consent-spin 1s linear infinite;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  border-radius: 9999px;
+  font-weight: 600;
+  padding-inline: var(--token-primitive-spacing-2);
+  padding-block: var(--token-primitive-spacing-0-5);
+  font-size: var(--token-semantic-typography-2xs-size);
+  background: var(--token-semantic-colors-surface-sunken);
+  color: var(--token-semantic-colors-text-secondary);
+  border: var(--token-semantic-borders-default) solid var(--token-semantic-colors-border-default);
+}
+@keyframes consent-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .button { transition: none; }
+  .button:active:not(:disabled) { transform: none; }
+  .spinner { animation: none; border-top-color: currentColor; }
+}

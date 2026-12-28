@@ -1,5 +1,3 @@
-import { publicEnv } from '@/env/public';
-
 export interface CodedAuthError extends Error {
   code?: string;
 }
@@ -11,11 +9,14 @@ export function createCodedAuthError(message: string, code?: string): CodedAuthE
   return err;
 }
 
+// This is only a synchronous presence check, never an identity or authorization check.
+// Full public-env and Firebase config validation still runs in the lazy SDK module.
+// Keep the shared provider from importing the schema validator on anonymous landing pages.
 export function isFirebaseConfigured(): boolean {
   return Boolean(
-    publicEnv.NEXT_PUBLIC_FIREBASE_API_KEY &&
-      publicEnv.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN &&
-      publicEnv.NEXT_PUBLIC_FIREBASE_PROJECT_ID &&
-      publicEnv.NEXT_PUBLIC_FIREBASE_APP_ID,
+    process.env.NEXT_PUBLIC_FIREBASE_API_KEY &&
+      process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN &&
+      process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID &&
+      process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
   );
 }

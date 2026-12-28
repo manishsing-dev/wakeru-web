@@ -13,9 +13,26 @@ import {
   writeAnonymousConsent,
   type ConsentToggleState,
 } from '@/lib/consent';
-import { AppIcon } from '@/design-system/components/AppIcon';
-import { Badge } from '@/design-system/components/Badge';
-import { Button } from '@/design-system/components/Button';
+import { ShieldCheck, ChevronDown } from 'lucide-react';
+import styles from './ConsentBanner.module.css';
+
+// Only this root-level banner needs the lightweight token-matched controls.
+// Using native buttons avoids loading the entire animation runtime on public pages.
+function ConsentButton({children, variant, disabled, isLoading, onClick}: {
+  children: React.ReactNode;
+  variant: 'primary' | 'outline';
+  disabled?: boolean;
+  isLoading?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className={`${styles.button} ${styles[variant]}`}
+      disabled={disabled || isLoading} aria-busy={isLoading || undefined} onClick={onClick}>
+      {isLoading && <span aria-hidden="true" className={styles.spinner} />}
+      <span>{children}</span>
+    </button>
+  );
+}
 
 type PendingBannerAction = 'accept' | 'reject' | null;
 
@@ -104,7 +121,7 @@ function ScopedConsentBanner() {
             color: 'var(--token-semantic-colors-text-primary)',
           }}
         >
-          <AppIcon name="shield-check" size={14} />
+          <ShieldCheck size={14} strokeWidth={2} aria-hidden="true" />
           Privacy choices
         </button>
       </div>
@@ -162,7 +179,7 @@ function ScopedConsentBanner() {
                 color: 'var(--token-semantic-colors-interaction-primary-default)',
               }}
             >
-              <AppIcon name="shield-check" size={17} />
+              <ShieldCheck size={17} strokeWidth={2} aria-hidden="true" />
             </span>
 
             <div className="min-w-0 flex-1 space-y-0.5 sm:space-y-1">
@@ -178,7 +195,7 @@ function ScopedConsentBanner() {
                     Your privacy under India&apos;s DPDP Act
                   </p>
                   <span className="hidden sm:inline-flex">
-                    <Badge variant="neutral" size="sm" label="Optional Off by Default" />
+                    <span className={styles.badge}>Optional Off by Default</span>
                   </span>
                 </div>
                 <button
@@ -192,7 +209,7 @@ function ScopedConsentBanner() {
                     color: 'var(--token-semantic-colors-text-secondary)',
                   }}
                 >
-                  <AppIcon name="chevron-down" size={13} />
+                  <ChevronDown size={13} strokeWidth={2} aria-hidden="true" />
                 </button>
               </div>
 
@@ -221,11 +238,10 @@ function ScopedConsentBanner() {
           {isLoggedIn && consentError && !serverConsent ? (
             <div className="flex flex-wrap items-center gap-2">
               <p role="status" className="text-xs">Could not load your account privacy choices.</p>
-              <Button size="sm" variant="outline" onClick={() => void refetch()}>Try again</Button>
+              <ConsentButton variant="outline" onClick={() => void refetch()}>Try again</ConsentButton>
             </div>
           ) : <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
+            <ConsentButton
               variant="outline"
               disabled={isBusy}
               isLoading={pendingAction === 'reject'}
@@ -234,17 +250,15 @@ function ScopedConsentBanner() {
               }
             >
               Reject non-essential
-            </Button>
-            <Button
-              size="sm"
+            </ConsentButton>
+            <ConsentButton
               variant="outline"
               disabled={isBusy}
               onClick={() => router.push('/settings/privacy')}
             >
               Customize
-            </Button>
-            <Button
-              size="sm"
+            </ConsentButton>
+            <ConsentButton
               variant="primary"
               disabled={isBusy}
               isLoading={pendingAction === 'accept'}
@@ -253,7 +267,7 @@ function ScopedConsentBanner() {
               }
             >
               Accept all
-            </Button>
+            </ConsentButton>
           </div>}
         </div>
       </aside>

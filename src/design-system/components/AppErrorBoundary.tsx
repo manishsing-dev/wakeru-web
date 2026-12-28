@@ -1,8 +1,8 @@
 'use client';
 
-import React, { Component, type ErrorInfo, type ReactNode } from 'react';
-import { RetryErrorState } from './Feedback';
-import { Container } from './Layout';
+import React, { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react';
+
+const ErrorPanel = lazy(() => import('./AppErrorPanel'));
 
 interface Props {
   children: ReactNode;
@@ -34,16 +34,9 @@ export class AppErrorBoundary extends Component<Props, State> {
   render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <Container className="py-12">
-          <RetryErrorState
-            title="Something went wrong"
-            message={
-              this.state.error?.message ||
-              'An unexpected display error occurred. Please retry.'
-            }
-            onRetry={this.handleRetry}
-          />
-        </Container>
+        <Suspense fallback={<div role="alert" className="p-6"><p>Something went wrong.</p><button type="button" onClick={this.handleRetry}>Try again</button></div>}>
+          <ErrorPanel message={this.state.error?.message || 'An unexpected display error occurred. Please retry.'} onRetry={this.handleRetry} />
+        </Suspense>
       );
     }
 

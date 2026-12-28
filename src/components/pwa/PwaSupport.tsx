@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import { AppIcon } from '@/design-system/components/AppIcon';
+import { Download } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -247,7 +247,7 @@ export function PwaInstallButton({
             className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
           />
         ) : (
-          <AppIcon name="download" size={compact ? 14 : 15} />
+          <Download size={compact ? 14 : 15} strokeWidth={2} aria-hidden="true" />
         )}
         <span className="whitespace-nowrap">
           {isBusy ? 'Installing…' : compact ? 'Install' : 'Install App'}

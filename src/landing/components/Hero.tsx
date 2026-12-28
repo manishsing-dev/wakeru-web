@@ -40,6 +40,7 @@ export default function Hero() {
       <div className={styles.showcase}>
         <div className={styles.landscape}>
           <ThemeBackdrop surface="landing" theme={seasonalTheme} defaultLandingImageSrc="/heroImg.png"
+            defaultLandingAvifSrcSet="/heroImg-480.avif 480w, /heroImg-768.avif 768w, /heroImg-1100.avif 1100w, /heroImg-1672.avif 1672w"
             defaultLandingWebpSrcSet="/heroImg-480.webp 480w, /heroImg-768.webp 768w, /heroImg-1100.webp 1100w, /heroImg-1672.webp 1672w"
             defaultLandingImageSizes="(max-width: 900px) calc(100vw - 36px), (max-width: 1440px) 48vw, 700px"/>
           <div className={styles.landscapeCaption}>

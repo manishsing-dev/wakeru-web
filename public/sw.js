@@ -1,15 +1,16 @@
 /* Public-only offline shell. Authenticated HTML, API requests, and RSC never enter this cache. */
-const CACHE_VERSION = 'wakeru-public-shell-v4';
+const CACHE_VERSION = 'wakeru-public-shell-v5';
 const LEGACY_PREFIX = 'tripsplit-pwa-';
 const SHELL_PREFIX = 'wakeru-public-shell-';
 const OPTIONAL_PUBLIC_ASSETS = [
   '/manifest.webmanifest', '/favicon.ico', '/icons/icon-192.png', '/icons/icon-512.png',
   '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png', '/icons/icon.svg',
+  '/heroImg-480.avif', '/heroImg-768.avif', '/heroImg-1100.avif', '/heroImg-1672.avif',
   '/heroImg-480.webp', '/heroImg-768.webp', '/heroImg-1100.webp', '/heroImg-1672.webp',
   '/landing-cta-480.webp', '/landing-cta-768.webp', '/landing-cta-1260.webp',
 ];
 // Avoid downloading desktop-sized art again on a low-end phone.
-const PRECACHE_PUBLIC_ASSETS = OPTIONAL_PUBLIC_ASSETS.filter(path => !/-(?:1100|1260|1672)\.webp$/.test(path) && path !== '/landing-cta-768.webp');
+const PRECACHE_PUBLIC_ASSETS = OPTIONAL_PUBLIC_ASSETS.filter(path => !/-(?:1100|1260|1672)\.(?:webp|avif)$/.test(path) && path !== '/landing-cta-768.webp');
 const PUBLIC_STATIC_LIMIT = 80;
 const MAX_SHELL_HTML = 2_000_000;
 
@@ -139,7 +140,8 @@ self.addEventListener('fetch', event => {
       } catch { /* Cache access is optional. */ }
       try { return await fetch(request); } catch (error) {
         // Same decorative artwork at a smaller resolution is preferable offline.
-        const fallback = /^\/heroImg-\d+\.webp$/.test(url.pathname) ? '/heroImg-768.webp'
+        const fallback = /^\/heroImg-\d+\.avif$/.test(url.pathname) ? '/heroImg-768.avif'
+          : /^\/heroImg-\d+\.webp$/.test(url.pathname) ? '/heroImg-768.webp'
           : /^\/landing-cta-\d+\.webp$/.test(url.pathname) ? '/landing-cta-480.webp' : null;
         if (fallback) {
           try {

@@ -25,6 +25,8 @@ export interface ThemeBackdropProps {
   defaultLandingImageSrc?: string;
   /** Optional responsive WebP source; original img remains the format fallback. */
   defaultLandingWebpSrcSet?: string;
+  /** Optional AVIF source with WebP and original image fallbacks. */
+  defaultLandingAvifSrcSet?: string;
   defaultLandingImageSizes?: string;
   className?: string;
 }
@@ -261,6 +263,7 @@ export function ThemeBackdrop({
   isDarkSurface,
   defaultLandingImageSrc = '/image.png',
   defaultLandingWebpSrcSet,
+  defaultLandingAvifSrcSet,
   defaultLandingImageSizes,
   className = '',
 }: ThemeBackdropProps) {
@@ -294,6 +297,9 @@ export function ThemeBackdrop({
           className={`pointer-events-none absolute -inset-y-10 inset-x-0 overflow-hidden will-change-transform ${className}`}
         >
           <picture className="block h-full w-full">
+            {defaultLandingAvifSrcSet && (
+              <source type="image/avif" srcSet={defaultLandingAvifSrcSet} sizes={defaultLandingImageSizes} />
+            )}
             {defaultLandingWebpSrcSet && (
               <source type="image/webp" srcSet={defaultLandingWebpSrcSet} sizes={defaultLandingImageSizes} />
             )}
