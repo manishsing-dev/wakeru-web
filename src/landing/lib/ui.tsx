@@ -26,16 +26,18 @@ export function useInView<T extends HTMLElement>(threshold = 0.18, once = true) 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    let unsubscribe: (() => void) | undefined;
-    unsubscribe = observeLandingVisibility(el, threshold, visible => {
+    // The fallback can notify synchronously when IntersectionObserver is unavailable.
+    // Install a no-op until the real cleanup function has been returned.
+    const subscription = { unsubscribe: () => {} };
+    subscription.unsubscribe = observeLandingVisibility(el, threshold, visible => {
       if (visible) {
         setOn(true);
-        if (once) unsubscribe?.();
+        if (once) subscription.unsubscribe();
       } else if (!once) {
         setOn(false);
       }
     });
-    return unsubscribe;
+    return subscription.unsubscribe;
   }, [threshold, once]);
   return { ref, on };
 }
