@@ -541,10 +541,10 @@ test('Vendor onboarding wizard guides partner from account activation through br
   // Step 5 -> Tiered KYC copy + Skip
   await expect(page.getByText('1. Free Draft Listing')).toBeVisible();
   await expect(page.getByText(/Masked Aadhaar/i)).toBeVisible();
-  await page.getByRole('button', { name: 'Skip for Now & Continue' }).click();
+  await page.getByRole('button', { name: 'Review launch requirements' }).click();
 
   // Step 6 -> Launch summary
-  await expect(page.getByRole('heading', { name: 'Payout Setup & Launch Summary' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Set Up Payouts' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Finish & Go to Vendor Hub' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Review launch requirements' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Review listing payment policy' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Return to Vendor Hub' })).toBeVisible();
 });

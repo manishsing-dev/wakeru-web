@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties } from "react";
 
+import { observeLandingVisibility } from "./visibility";
+
 /* ---------- helpers ---------- */
 export const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
 
@@ -24,19 +26,16 @@ export function useInView<T extends HTMLElement>(threshold = 0.18, once = true) 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting) {
-          setOn(true);
-          if (once) io.disconnect();
-        } else if (!once) {
-          setOn(false);
-        }
-      },
-      { threshold }
-    );
-    io.observe(el);
-    return () => io.disconnect();
+    let unsubscribe: (() => void) | undefined;
+    unsubscribe = observeLandingVisibility(el, threshold, visible => {
+      if (visible) {
+        setOn(true);
+        if (once) unsubscribe?.();
+      } else if (!once) {
+        setOn(false);
+      }
+    });
+    return unsubscribe;
   }, [threshold, once]);
   return { ref, on };
 }

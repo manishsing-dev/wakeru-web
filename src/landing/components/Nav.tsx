@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Logo, IconMenu, IconCross, IconArrow, IconInstagram, IconXSocial, IconLinkedIn } from "../lib/icons";
 
 const LINKS = [
@@ -16,6 +16,9 @@ export default function Nav() {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const [pastHero, setPastHero] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const onScroll = () => {
@@ -28,9 +31,28 @@ export default function Nav() {
   }, []);
 
   useEffect(() => {
-    document.body.style.overflow = open ? "hidden" : "";
+    if (!open) return;
+    const opener = menuButton.current;
+    const oldOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButton.current?.focus();
+    const desktop = window.matchMedia("(min-width: 1280px)");
+    const closeOnDesktop = () => {if (desktop.matches) setOpen(false);};
+    desktop.addEventListener("change", closeOnDesktop);
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {event.preventDefault();setOpen(false);return;}
+      if (event.key !== "Tab" || !drawer.current) return;
+      const items = Array.from(drawer.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'));
+      const first = items[0], last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {event.preventDefault();last?.focus();}
+      else if (!event.shiftKey && document.activeElement === last) {event.preventDefault();first?.focus();}
+    };
+    document.addEventListener("keydown", keyboard);
     return () => {
-      document.body.style.overflow = "";
+      document.body.style.overflow = oldOverflow;
+      desktop.removeEventListener("change", closeOnDesktop);
+      document.removeEventListener("keydown", keyboard);
+      if (!desktop.matches) opener?.focus();
     };
   }, [open]);
 
@@ -56,7 +78,7 @@ export default function Nav() {
             </span>
           </a>
 
-          <ul className="hidden lg:flex items-center gap-1">
+          <ul className="hidden xl:flex items-center gap-1">
             {LINKS.map((l) => (
               <li key={l.href}>
                 <a
@@ -69,7 +91,7 @@ export default function Nav() {
             ))}
           </ul>
 
-          <div className="hidden lg:flex items-center gap-3">
+          <div className="hidden xl:flex items-center gap-3">
             <a
               href="/login"
               className="text-[0.9rem] font-semibold text-ink/80 hover:text-ink px-3 py-2 transition-colors"
@@ -86,10 +108,12 @@ export default function Nav() {
           </div>
 
           <button
-            className="lg:hidden p-2.5 text-ink rounded-xl hover:bg-ink/5 transition-colors"
+            className="xl:hidden p-2.5 text-ink rounded-xl hover:bg-ink/5 transition-colors"
+            ref={menuButton}
             onClick={() => setOpen(true)}
             aria-label="Open menu"
             aria-expanded={open}
+            aria-controls="landing-mobile-menu"
           >
             <IconMenu size={24} />
           </button>
@@ -97,14 +121,15 @@ export default function Nav() {
       </header>
 
       {/* mobile drawer */}
-      <div
-        className={`fixed inset-0 z-[70] lg:hidden transition-all duration-500 ${
+      {open ? <div
+        className={`fixed inset-0 z-[70] xl:hidden transition-all duration-500 ${
           open ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
         }`}
       >
         <div className="absolute inset-0 bg-ink/35 backdrop-blur-sm" onClick={() => setOpen(false)} />
         <div
-          className={`absolute inset-y-0 right-0 w-[86%] max-w-sm bg-paper border-l border-ink/10 p-7 flex flex-col transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          id="landing-mobile-menu" ref={drawer} role="dialog" aria-modal="true" aria-label="Navigation menu"
+          className={`absolute inset-y-0 right-0 w-[86%] max-w-sm bg-paper border-l border-ink/10 p-7 flex flex-col overflow-y-auto transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
             open ? "translate-x-0" : "translate-x-full"
           }`}
         >
@@ -112,6 +137,7 @@ export default function Nav() {
             <span className="font-mono text-[11px] uppercase tracking-[0.22em] text-coral">Menu</span>
             <button
               className="p-2.5 -mr-2 text-ink rounded-xl hover:bg-ink/5 transition-colors"
+              ref={closeButton}
               onClick={() => setOpen(false)}
               aria-label="Close menu"
             >
@@ -155,16 +181,18 @@ export default function Nav() {
             </div>
           </div>
         </div>
-      </div>
+      </div> : null}
 
       {/* sticky mobile CTA */}
       <div
-        className={`fixed bottom-4 inset-x-4 z-[60] lg:hidden transition-all duration-500 ${
+        aria-hidden={!pastHero || open}
+        className={`fixed bottom-4 inset-x-4 z-[60] xl:hidden transition-all duration-500 ${
           pastHero && !open ? "translate-y-0 opacity-100" : "translate-y-24 opacity-0 pointer-events-none"
         }`}
       >
         <a
           href="/dashboard"
+          tabIndex={pastHero && !open ? 0 : -1}
           className="flex items-center justify-between gap-3 rounded-full bg-paper/95 backdrop-blur-xl border border-ink/10 px-5 py-3 shadow-[0_18px_50px_-12px_rgb(16_27_43/0.2)]"
         >
           <span className="flex items-center gap-2.5">

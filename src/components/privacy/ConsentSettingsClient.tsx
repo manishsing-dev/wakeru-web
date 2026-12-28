@@ -126,8 +126,13 @@ function CategorySwitch({
 }
 
 export function ConsentSettingsClient() {
+  const { user, isAuthenticated } = useAuth();
+  return <ScopedConsentSettingsClient key={isAuthenticated && user?._id ? user._id : 'anonymous'} />;
+}
+
+function ScopedConsentSettingsClient() {
   const router = useRouter();
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, logout, loading: authLoading } = useAuth();
   const isLoggedIn = Boolean(isAuthenticated && user);
 
   const {
@@ -214,7 +219,7 @@ export function ConsentSettingsClient() {
       null,
   );
 
-  const isBusy = isSaving || pendingAction !== null;
+  const isBusy = authLoading || isSaving || pendingAction !== null;
   const canConfirmDelete = deleteConfirmText.trim().toUpperCase() === 'DELETE';
 
   const handleToggle = (key: OptionalConsentKey, next: boolean) => {
@@ -230,7 +235,6 @@ export function ConsentSettingsClient() {
   ) => {
     if (isBusy) return;
     setPendingAction(action);
-    writeAnonymousConsent(values, 'settings');
 
     if (isLoggedIn) {
       try {
@@ -251,11 +255,16 @@ export function ConsentSettingsClient() {
       return;
     }
 
+    if (!writeAnonymousConsent(values, 'settings')) {
+      setPendingAction(null);
+      showToast.error('Preferences not saved', 'Your browser blocked storage. Please retry.');
+      return;
+    }
     setDraftOverrides(null);
     setPendingAction(null);
     showToast.success(
       'Preferences Saved Locally',
-      'Stored in this browser. Sign in anytime to sync choices across your Wakeru account.',
+      'Saved for this browser. Signed-in accounts have their own privacy choices.',
     );
   };
 

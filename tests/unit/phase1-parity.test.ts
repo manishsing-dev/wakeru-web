@@ -30,7 +30,7 @@ function loadTsModule<T>(relPathFromRoot: string): T {
 
   const localRequire = (specifier: string) => {
     const resolveBase = (base: string) => {
-      for (const candidate of [`${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')]) {
+      for (const candidate of [...(/\.tsx?$/.test(base) ? [base] : []), `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')]) {
         if (fs.existsSync(candidate)) {
           return loadTsModule<Record<string, unknown>>(
             path.relative(process.cwd(), candidate),
@@ -148,7 +148,10 @@ test('Phase 1A & 1B: tripsApi exposes TravelPlan readiness & trip invite/member 
       getUpcomingFlights: (tripId: string) => Promise<unknown>;
       getExpiringDocuments: (tripId: string) => Promise<unknown>;
       validateActivation: (tripId: string) => Promise<unknown>;
-      deleteItineraryDay: (tripId: string, dayId: string) => Promise<unknown>;
+      generateItinerary: (tripId: string, expectedVersion: number) => Promise<unknown>;
+      addItineraryDay: (tripId: string, data: { expectedVersion: number; day: string }) => Promise<unknown>;
+      updateItineraryDay: (tripId: string, dayId: string, data: { expectedVersion: number; notes: string }) => Promise<unknown>;
+      deleteItineraryDay: (tripId: string, dayId: string, expectedVersion: number) => Promise<unknown>;
     };
   }>('src/api/trips.ts');
 
@@ -158,7 +161,10 @@ test('Phase 1A & 1B: tripsApi exposes TravelPlan readiness & trip invite/member 
   await tripsApi.getUpcomingFlights('trip-1');
   await tripsApi.getExpiringDocuments('trip-1');
   await tripsApi.validateActivation('trip-1');
-  await tripsApi.deleteItineraryDay('trip-1', 'day-9');
+  await tripsApi.generateItinerary('trip-1', 12);
+  await tripsApi.addItineraryDay('trip-1', { expectedVersion: 12, day: 'Day 2' });
+  await tripsApi.updateItineraryDay('trip-1', 'day-9', { expectedVersion: 12, notes: 'Reviewed' });
+  await tripsApi.deleteItineraryDay('trip-1', 'day-9', 12);
 
   assert.deepEqual(
     requests.map((r) => `${r.method} ${r.url}`),
@@ -169,9 +175,13 @@ test('Phase 1A & 1B: tripsApi exposes TravelPlan readiness & trip invite/member 
       'GET /api/v1/trips/trip-1/plan/flights/upcoming',
       'GET /api/v1/trips/trip-1/plan/documents/expiring',
       'GET /api/v1/trips/trip-1/plan/validate-activation',
-      'DELETE /api/v1/trips/trip-1/plan/itinerary/day-9',
+      'POST /api/v1/trips/trip-1/plan/itinerary/generate',
+      'POST /api/v1/trips/trip-1/plan/itinerary',
+      'PATCH /api/v1/trips/trip-1/plan/itinerary/day-9',
+      'DELETE /api/v1/trips/trip-1/plan/itinerary/day-9?expectedVersion=12',
     ],
   );
+  assert.deepEqual(requests.slice(-4, -1).map(r => JSON.parse(r.body)), [{ expectedVersion: 12 }, { expectedVersion: 12, day: 'Day 2' }, { expectedVersion: 12, notes: 'Reviewed' }]);
 });
 
 test('Phase 1C: settlementsApi sends dispute reason, retry, settle-selected, and CSV/JSON exports', async () => {

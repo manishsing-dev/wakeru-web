@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { vendorApi } from '@/api/vendor';
 import {
   useUpdateVendorOffer,
+  useVendorBusinessDetail,
   useVendorOfferDetail,
 } from '@/hooks/useLocal';
 import type { BusinessOffer } from '@/types/api';
@@ -19,7 +20,66 @@ import { Input } from '@/design-system/components/Input';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
 import { formatCurrency, formatDate } from '@/lib/formatters';
+import {verifiedScopedListingZone} from '@/lib/listingTimeZone';
+import {getActiveQueryScope,type QueryScope} from '@/lib/queryScope';
+import {useAuth} from '@/features/auth/AuthContext';
+import {useRegionStore} from '@/stores/region.store';
+import {Skeleton} from '@/design-system/components/Feedback';
 import { showToast } from '@/stores/toast.store';
+import {
+  formatOfferInstant, newOfferSchedule, offerScheduleFromRecord, offerWindowState,
+  validateOfferWindow, type OfferScheduleForm,
+} from '@/lib/vendorOfferSchedule';
+
+function OfferScheduleFields({ form, setForm, now, creating = false, status = 'active',zone }: {
+  form: OfferScheduleForm;
+  setForm: (form: OfferScheduleForm) => void;
+  now: number;
+  creating?: boolean;
+  status?: string;
+  zone:string|null;
+}) {
+  const validation = validateOfferWindow(form, { now, creating,timeZone:zone??'UTC' });
+  const checked = 'error' in validation ? null : validation;
+  return (
+    <fieldset className="rounded-lg border border-default p-3 space-y-3">
+      <legend className="px-1 text-xs font-bold text-primary">Offer timing</legend>
+      <p className="text-xs text-secondary">{zone?`Times use the listing's verified zone, ${zone}. The preview shows the exact UTC instant too.`:'Listing timezone is unavailable. Dates and times below are UTC, not your device’s local time.'}</p>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <label className="flex flex-col gap-1 text-xs font-semibold text-secondary">
+          Start timing
+          <select className="h-10 rounded-control border border-default bg-surface px-3 text-primary"
+            value={form.startMode}
+            onChange={e => setForm({ ...form, startMode: e.target.value as OfferScheduleForm['startMode'] })}>
+            <option value="now">{creating ? 'Publish now' : 'No start restriction'}</option>
+            <option value="scheduled">Set a start time ({zone??'UTC'})</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-semibold text-secondary">
+          Expiry timing
+          <select className="h-10 rounded-control border border-default bg-surface px-3 text-primary"
+            value={form.endMode}
+            onChange={e => setForm({ ...form, endMode: e.target.value as OfferScheduleForm['endMode'] })}>
+            <option value="never">No expiry</option>
+            <option value="scheduled">Set an end time ({zone??'UTC'})</option>
+          </select>
+        </label>
+        {form.startMode === 'scheduled' && <Input label={`Starts (${zone??'UTC'})`} type="datetime-local" step="0.001"
+          value={form.startUtc} onChange={e => setForm({ ...form, startUtc: e.target.value })} required />}
+        {form.endMode === 'scheduled' && <Input label={`Ends (${zone??'UTC'})`} type="datetime-local" step="0.001"
+          value={form.endUtc} onChange={e => setForm({ ...form, endUtc: e.target.value })} required />}
+      </div>
+      {'error' in validation ? <p role="alert" className="text-xs text-error">{validation.error}</p> : null}
+      {checked && <div aria-label="Offer schedule preview" className="rounded-control bg-surface-muted p-3 space-y-1 text-xs text-secondary">
+        <p className="font-bold text-primary">Schedule preview · {offerWindowState({ status, ...checked }, now)}</p>
+        <p>Starts: {formatOfferInstant(checked.startAt, creating ? 'When published' : 'No start restriction',zone??'UTC')}</p>
+        <p>Ends: {formatOfferInstant(checked.endAt, 'No expiry',zone??'UTC')}</p>
+        <p>Actual traveler visibility also depends on listing eligibility and publication status.</p>
+      </div>}
+    </fieldset>
+  );
+}
+
 
 function validateOfferDiscount(
   discountType: string,
@@ -56,6 +116,16 @@ function getDiscountLabel(offer: BusinessOffer) {
 export default function OffersPage({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const id = resolvedParams.id;
+  const {user,isAuthenticated}=useAuth();
+  const region=useRegionStore(state=>state.regionCode);
+  const scope=getActiveQueryScope();
+  const listing=useVendorBusinessDetail(id);
+  if(!isAuthenticated||user?._id!==scope.userId||scope.region!==region||listing.isLoading)return <Skeleton height={240}/>;
+  const zone=verifiedScopedListingZone(listing.data,id,region);
+  return <ScopedOffers key={JSON.stringify([id,scope,zone])} id={id} zone={zone} scope={scope}/>;
+}
+function ScopedOffers({id,zone,scope}:{id:string;zone:string|null;scope:QueryScope}){
+  const scopeCurrent=()=>{const active=getActiveQueryScope();return active.userId===scope.userId&&active.region===scope.region;};
   const router = useRouter();
 
   const [offers, setOffers] = useState<BusinessOffer[]>([]);
@@ -68,6 +138,15 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
   const [discountType, setDiscountType] = useState('PERCENTAGE');
   const [discountValue, setDiscountValue] = useState('15');
   const [isCreating, setIsCreating] = useState(false);
+  const [schedule, setSchedule] = useState<OfferScheduleForm>(()=>newOfferSchedule(zone??'UTC'));
+  const [editSchedule, setEditSchedule] = useState<OfferScheduleForm>(()=>newOfferSchedule(zone??'UTC'));
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const createWindow = validateOfferWindow(schedule, { now, creating: true,timeZone:zone??'UTC' });
+  const editWindow = validateOfferWindow(editSchedule, { now,timeZone:zone??'UTC' });
   const [showForm, setShowForm] = useState(false);
   const [editingOffer, setEditingOffer] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -120,7 +199,7 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
 
   const handleCreateOffer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim()||!scopeCurrent()||isCreating) return;
 
     const discountCheck = createDiscount;
     if (discountCheck.error || discountCheck.value === undefined) {
@@ -128,6 +207,11 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
       return;
     }
 
+    const window = validateOfferWindow(schedule, { creating: true,timeZone:zone??'UTC' });
+    if ('error' in window) {
+      setError(window.error);
+      return;
+    }
     setIsCreating(true);
     setError(null);
     try {
@@ -137,13 +221,19 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
         discountType,
         discountValue: discountCheck.value,
         status: 'active',
+        ...(zone?{expectedListingTimeZone:zone}:{}),
+        ...(window.startAt ? { startAt: window.startAt } : {}),
+        ...(window.endAt ? { endAt: window.endAt } : {}),
       });
       setTitle('');
       setDescription('');
       setDiscountValue('15');
+      setSchedule(newOfferSchedule(zone??'UTC'));
       setShowForm(false);
       await reloadOffers();
-      showToast.success('Offer created', 'The offer is now available to travelers.');
+      showToast.success('Offer created', window.startAt
+        ? 'The offer has a scheduled start.'
+        : 'The offer has been saved. Traveler visibility depends on listing eligibility.');
     } catch (error) {
       console.error(error);
       setError(error instanceof Error ? error.message : 'Could not create offer.');
@@ -279,12 +369,13 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                 />
               </div>
 
+              <OfferScheduleFields form={schedule} setForm={setSchedule} creating now={now} zone={zone}/>
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="outline" onClick={() => setShowForm(false)}>
                   Cancel
                 </Button>
-                <Button type="submit" variant="primary" disabled={isCreating || Boolean(createDiscount.error)}>
-                  {isCreating ? 'Publishing...' : 'Publish Offer'}
+                <Button type="submit" variant="primary" disabled={isCreating || Boolean(createDiscount.error) || 'error' in createWindow}>
+                  {isCreating ? 'Saving...' : schedule.startMode === 'scheduled' ? 'Schedule Offer' : 'Publish Offer'}
                 </Button>
               </div>
             </form>
@@ -346,8 +437,8 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                     {getDiscountLabel(offer)}
                   </TableCell>
                   <TableCell className="!px-3 !py-2.5">
-                    <Badge variant={offer.status === 'active' ? 'success' : offer.status === 'expired' ? 'danger' : 'neutral'} size="sm">
-                      {offer.status}
+                    <Badge variant={offerWindowState(offer, now) === 'Active' ? 'success' : offerWindowState(offer, now) === 'Expired' ? 'danger' : 'neutral'} size="sm">
+                      {offerWindowState(offer, now)}
                     </Badge>
                   </TableCell>
                   <TableCell className="!px-2 !py-2.5">
@@ -379,8 +470,8 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
             setSelectedOfferId(null);
           }}
           headerActions={
-            <Badge variant={selectedOffer.status === 'active' ? 'success' : selectedOffer.status === 'expired' ? 'danger' : 'neutral'}>
-              {selectedOffer.status}
+            <Badge variant={offerWindowState(selectedOffer, now) === 'Active' ? 'success' : offerWindowState(selectedOffer, now) === 'Expired' ? 'danger' : 'neutral'}>
+              {offerWindowState(selectedOffer, now)}
             </Badge>
           }
           footer={
@@ -403,6 +494,7 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                   setEditDescription(selectedOffer.description || '');
                   setEditDiscountType(selectedOffer.discountType || 'PERCENTAGE');
                   setEditDiscountValue(String(selectedOffer.discountValue ?? ''));
+                  setEditSchedule(offerScheduleFromRecord(selectedOffer,zone??'UTC'));
                   setEditError(null);
                   setEditingOffer((v) => !v);
                 }}
@@ -427,6 +519,7 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
               noValidate
               onSubmit={(e) => {
                 e.preventDefault();
+                if(!scopeCurrent()||updateOfferMutation.isPending)return;
                 if (!editTitle.trim() || editTitle.trim().length < 2) {
                   setEditError('Offer headline must be at least 2 characters.');
                   return;
@@ -434,6 +527,11 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                 const discountCheck = editDiscount;
                 if (discountCheck.error || discountCheck.value === undefined) {
                   setEditError(discountCheck.error || 'Enter a valid discount value.');
+                  return;
+                }
+                const window = validateOfferWindow(editSchedule,{timeZone:zone??'UTC'});
+                if ('error' in window) {
+                  setEditError(window.error);
                   return;
                 }
                 setEditError(null);
@@ -446,6 +544,9 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                       description: editDescription.trim(),
                       discountType: editDiscountType,
                       discountValue: discountCheck.value,
+                      ...(zone?{expectedListingTimeZone:zone}:{}),
+                      startAt: window.startAt,
+                      endAt: window.endAt,
                     },
                   },
                   {
@@ -527,13 +628,14 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
                 value={editDescription}
                 onChangeText={setEditDescription}
               />
+              <OfferScheduleFields form={editSchedule} setForm={setEditSchedule} now={now} status={selectedOffer.status} zone={zone}/>
               <div className="flex justify-end gap-2">
                 <Button
                   type="submit"
                   variant="primary"
                   size="sm"
                   loading={updateOfferMutation.isPending}
-                  disabled={Boolean(editDiscount.error)}
+                  disabled={Boolean(editDiscount.error) || 'error' in editWindow}
                 >
                   Save Offer
                 </Button>
@@ -568,12 +670,12 @@ export default function OffersPage({ params }: { params: Promise<{ id: string }>
             </section>
             <dl className="grid grid-cols-2 gap-2">
               <div className="rounded-lg border p-3" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
-                <dt className="text-[10px] uppercase tracking-wide text-tertiary">Starts</dt>
-                <dd className="mt-1 text-xs font-semibold text-primary">{formatDate(selectedOffer.startAt)}</dd>
+                <dt className="text-[10px] uppercase tracking-wide text-tertiary">Starts ({zone??'UTC'})</dt>
+                <dd className="mt-1 text-xs font-semibold text-primary">{formatOfferInstant(selectedOffer.startAt, 'No start restriction',zone??'UTC')}</dd>
               </div>
               <div className="rounded-lg border p-3" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
-                <dt className="text-[10px] uppercase tracking-wide text-tertiary">Ends</dt>
-                <dd className="mt-1 text-xs font-semibold text-primary">{formatDate(selectedOffer.endAt)}</dd>
+                <dt className="text-[10px] uppercase tracking-wide text-tertiary">Ends ({zone??'UTC'})</dt>
+                <dd className="mt-1 text-xs font-semibold text-primary">{formatOfferInstant(selectedOffer.endAt, 'No expiry',zone??'UTC')}</dd>
               </div>
             </dl>
           </div>

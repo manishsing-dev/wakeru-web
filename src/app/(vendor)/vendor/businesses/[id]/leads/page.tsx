@@ -1,6 +1,6 @@
 'use client';
 
-import React, { use, useMemo, useState } from 'react';
+import React, { use, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { vendorApi } from '@/api/vendor';
 import { APIError, type RegionCode } from '@/api/client';
@@ -8,8 +8,8 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { useRegionStore } from '@/stores/region.store';
 import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
 import { sameClaimScope } from '@/lib/settlementClaimNotifications';
-import { useVendorLeads } from '@/hooks/useLocal';
-import { contactEmail, internationalContactPhone, leadInquiry, verifiedLeadUpdate, type NormalizedLeadStatus } from '@/lib/verifiedVendorLeads';
+import { useVendorBusinessDetail,useVendorLeads } from '@/hooks/useLocal';
+import { contactEmail, internationalContactPhone, leadInquiry, verifiedLeadUpdate, verifiedLeadFollowUpUpdate, validLeadFollowUpDate, matchesLeadFollowUp, activeLeadFollowUpStatus, type LeadFollowUpFilter, type NormalizedLeadStatus } from '@/lib/verifiedVendorLeads';
 import type { BusinessLead } from '@/types/api';
 import { BusinessDetailDrawer } from '@/features/vendor/BusinessDetailDrawer';
 import { RetryErrorState } from '@/design-system/components/Feedback';
@@ -21,6 +21,8 @@ import { Card, CardContent } from '@/design-system/components/Card';
 import { PageHeader } from '@/design-system/components/CompactShellPrimitives';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/design-system/components/Table';
 import { formatDate } from '@/lib/formatters';
+import {verifiedScopedListingZone} from '@/lib/listingTimeZone';
+import {civilDateAt} from '@/lib/listingCivilTime';
 import { showToast } from '@/stores/toast.store';
 
 type Lead = BusinessLead;
@@ -81,13 +83,16 @@ export default function LeadsPage({ params }: { params: Promise<{ id: string }> 
   const { user, isAuthenticated } = useAuth();
   const region = useRegionStore(state => state.regionCode);
   const scope = getActiveQueryScope();
+  const listing=useVendorBusinessDetail(id);
   if (!isAuthenticated || user?._id !== scope.userId || region !== scope.region) {
     return <Card className="p-8 text-sm" role="status">Checking vendor account and region…</Card>;
   }
-  return <LeadWorkspace key={JSON.stringify([id, scope.userId, scope.region])} id={id} scope={scope} region={region} />;
+  if(listing.isLoading)return <Card className="p-8 text-sm" role="status">Checking listing calendar…</Card>;
+  const zone=verifiedScopedListingZone(listing.data,id,region);
+  return <LeadWorkspace key={JSON.stringify([id, scope.userId, scope.region,zone])} id={id} scope={scope} region={region} zone={zone} />;
 }
 
-function LeadWorkspace({ id, scope, region }: { id: string; scope: QueryScope; region: RegionCode }) {
+function LeadWorkspace({ id, scope, region,zone }: { id: string; scope: QueryScope; region: RegionCode;zone:string|null }) {
   const router = useRouter();
   const leadQuery = useVendorLeads(id);
   const leads = useMemo(() => leadQuery.data ?? [], [leadQuery.data]);
@@ -99,9 +104,18 @@ function LeadWorkspace({ id, scope, region }: { id: string; scope: QueryScope; r
   const [actionError, setActionError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | NormalizedLeadStatus>('all');
   const [search, setSearch] = useState('');
+  const [followUpFilter, setFollowUpFilter] = useState<LeadFollowUpFilter>('all');
+  const [calendarDay, setCalendarDay] = useState(() => civilDateAt(Date.now(),zone??'UTC')??'');
+  useEffect(() => {
+    const timer = setInterval(() => setCalendarDay(civilDateAt(Date.now(),zone??'UTC')??''), 30_000);
+    return () => clearInterval(timer);
+  }, [zone]);
+  const hasFollowUpProof = verified && leads.every(lead => lead.followUpDate !== undefined);
+
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const [updatingLeadId, setUpdatingLeadId] = useState<string | null>(null);
+  const actionLock = useRef(false);
 
   const counts = useMemo(() => {
     return leads.reduce<Record<string, number>>((result, lead) => {
@@ -121,21 +135,22 @@ function LeadWorkspace({ id, scope, region }: { id: string; scope: QueryScope; r
         !term ||
         [getLeadName(lead), lead.travelerEmail, lead.travelerPhone, getInquiry(lead), lead.travelerHash]
           .some((value) => value?.toLowerCase().includes(term));
-      return matchesStatus && matchesSearch;
+      return matchesStatus && matchesSearch && matchesLeadFollowUp(lead, followUpFilter, calendarDay);
     });
-  }, [leads, search, statusFilter]);
+  }, [leads, search, statusFilter, followUpFilter, calendarDay]);
 
   const totalPages = Math.max(1, Math.ceil(filteredLeads.length / LEADS_PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
   const pageStart = (safePage - 1) * LEADS_PAGE_SIZE;
   const pagedLeads = filteredLeads.slice(pageStart, pageStart + LEADS_PAGE_SIZE);
-  const selectedLead = filteredLeads.find((lead) => lead.id === selectedLeadId);
+  const selectedLead = followUpFilter !== 'all' && !hasFollowUpProof ? undefined : filteredLeads.find((lead) => lead.id === selectedLeadId);
   const activeCount = (counts.contacted || 0) + (counts.interested || 0);
   const totalCount = leadQuery.total ?? 0;
 
   const handleUpdateStatus = async (lead: Lead, nextStatus: NormalizedLeadStatus) => {
-    if (!verified || updatingLeadId || !sameClaimScope(scope, getActiveQueryScope()) ||
+    if (!verified || actionLock.current || updatingLeadId || !sameClaimScope(scope, getActiveQueryScope()) ||
         !leads.some(item => item.id === lead.id && item.businessId === id && item.status === lead.status)) return;
+    actionLock.current = true;
     setUpdatingLeadId(lead.id);
     setActionError(null);
     try {
@@ -161,9 +176,45 @@ function LeadWorkspace({ id, scope, region }: { id: string; scope: QueryScope; r
         await leadQuery.refetch();
       }
     } finally {
+      actionLock.current = false;
       setUpdatingLeadId(null);
     }
   };
+
+  const handleUpdateFollowUp = async (lead: Lead, nextDate: string | null) => {
+    if (!verified || actionLock.current || updatingLeadId || !sameClaimScope(scope, getActiveQueryScope()) ||
+        !activeLeadFollowUpStatus(lead.status) || lead.followUpDate === undefined ||
+        !validLeadFollowUpDate(nextDate) || !leads.some(item => item.id === lead.id && item.businessId === id &&
+        item.status === lead.status && item.followUpDate === lead.followUpDate)) return;
+    actionLock.current = true;
+    setUpdatingLeadId(lead.id);
+    setActionError(null);
+    try {
+      const response = await vendorApi.updateLeadFollowUpDate(id, lead.id, nextDate, lead.followUpDate, {regionCode: region},zone??undefined);
+      if (!sameClaimScope(scope, getActiveQueryScope())) return;
+      verifiedLeadFollowUpUpdate(response, id, lead.id, nextDate, region);
+      const refreshed = await leadQuery.refetch();
+      if (!sameClaimScope(scope, getActiveQueryScope())) return;
+      if (!refreshed.isSuccess || !refreshed.data?.items.some(item =>
+          item.id === lead.id && item.businessId === id && activeLeadFollowUpStatus(item.status) && item.followUpDate === nextDate)) {
+        throw Error('The follow-up date could not be verified. Refresh before retrying.');
+      }
+      showToast.success('Follow-up updated', nextDate ? 'Internal follow-up date saved.' : 'Follow-up date cleared.');
+    } catch (updateError) {
+      if (!sameClaimScope(scope, getActiveQueryScope())) return;
+      const message = updateError instanceof Error ? updateError.message : 'Please refresh the inquiry.';
+      setActionError(message);
+      showToast.error('Could not confirm follow-up', message);
+      // Never replay or retain an editable stale date after a conflict, denial
+      // or uncertain update. The server owns persistence and current scope.
+      setSelectedLeadId(null);
+      await leadQuery.refetch();
+    } finally {
+      actionLock.current = false;
+      setUpdatingLeadId(null);
+    }
+  };
+
 
   const selectedPhone = internationalContactPhone(selectedLead?.travelerPhone);
   const selectedEmail = contactEmail(selectedLead?.travelerEmail);
@@ -273,6 +324,18 @@ function LeadWorkspace({ id, scope, region }: { id: string; scope: QueryScope; r
         </label>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-default p-3">
+        <label htmlFor="inquiry-follow-up-filter" className="text-xs font-semibold text-secondary">Follow-up date ({zone??'UTC'})</label>
+        <select id="inquiry-follow-up-filter" value={followUpFilter} disabled={!hasFollowUpProof && followUpFilter === 'all'}
+          onChange={event => { setFollowUpFilter(event.target.value as LeadFollowUpFilter); setCurrentPage(1); setSelectedLeadId(null); }}
+          className="min-h-9 rounded-md border border-default bg-surface px-2 text-xs text-primary">
+          <option value="all">All dates</option><option value="today">Due today ({zone??'UTC'})</option><option value="overdue">Overdue ({zone??'UTC'})</option>
+        </select>
+        <span className="text-xs text-secondary">
+          {verified && !hasFollowUpProof ? 'Follow-up dates unavailable on this server.' : zone?`Internal reminders only. Today: ${calendarDay} in ${zone}.`:'Internal reminders only. Listing zone unavailable; date comparisons use explicit UTC.'}
+        </span>
+      </div>
+
       {loading ? (
         <Card className="h-52 animate-pulse bg-surface-muted" />
       ) : error ? (
@@ -282,11 +345,13 @@ function LeadWorkspace({ id, scope, region }: { id: string; scope: QueryScope; r
           retryLabel="Retry inquiries"
           onRetry={() => void leadQuery.refetch()}
         />
+      ) : followUpFilter !== 'all' && !hasFollowUpProof ? (
+        <RetryErrorState title="Follow-up dates unavailable" message="The current server has not verified follow-up dates. Clear the date filter or retry inquiries." retryLabel="Retry inquiries" onRetry={() => void leadQuery.refetch()} />
       ) : filteredLeads.length === 0 ? (
         <Card variant="outlined">
           <CardContent className="py-10 text-center">
             <h2 className="text-sm font-bold text-primary">
-              {search ? 'No matching inquiries' : statusFilter === 'all' ? 'No inquiries yet' : 'No inquiries in this status'}
+              {search || followUpFilter !== 'all' ? 'No matching inquiries' : statusFilter === 'all' ? 'No inquiries yet' : 'No inquiries in this status'}
             </h2>
             <p className="mt-1 text-xs text-secondary">
               {search
@@ -305,6 +370,7 @@ function LeadWorkspace({ id, scope, region }: { id: string; scope: QueryScope; r
                 <TableHead className="!h-10 !px-4 !py-2 text-[10px] uppercase tracking-wider">Channel</TableHead>
                 <TableHead className="!h-10 !px-4 !py-2 text-[10px] uppercase tracking-wider">Received</TableHead>
                 <TableHead className="!h-10 !px-4 !py-2 text-[10px] uppercase tracking-wider">Status</TableHead>
+                <TableHead className="!h-10 !px-4 !py-2 text-[10px] uppercase tracking-wider">Follow-up ({zone??'UTC'})</TableHead>
                 <TableHead className="!h-9 !px-2 !py-2">
                   <span className="sr-only">View details</span>
                 </TableHead>
@@ -356,6 +422,10 @@ function LeadWorkspace({ id, scope, region }: { id: string; scope: QueryScope; r
                       <Badge variant={getStatusVariant(normalizedStatus)} size="sm">
                         {normalizedStatus}
                       </Badge>
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap !px-4 !py-3 text-xs text-secondary">
+                      {!activeLeadFollowUpStatus(lead.status) ? '—' : lead.followUpDate === undefined ? 'Unavailable' : lead.followUpDate ?? 'Not scheduled'}
+                      {matchesLeadFollowUp(lead,'overdue',calendarDay) ? <span className="ml-2 font-semibold text-error">Overdue</span> : matchesLeadFollowUp(lead,'today',calendarDay) ? <span className="ml-2 font-semibold">Due today</span> : null}
                     </TableCell>
                     <TableCell className="!px-2 !py-2.5">
                       <AppIcon name="chevron-right" size={14} color="var(--token-semantic-colors-text-tertiary)" />
@@ -505,6 +575,11 @@ function LeadWorkspace({ id, scope, region }: { id: string; scope: QueryScope; r
               </div>
             </section>
 
+            {activeLeadFollowUpStatus(selectedLead.status) && selectedLead.followUpDate !== undefined ? (
+              <FollowUpEditor key={selectedLead.id + ':' + selectedLead.followUpDate} lead={selectedLead} zone={zone}
+                disabled={Boolean(updatingLeadId)} onSave={date => void handleUpdateFollowUp(selectedLead,date)} />
+            ) : null}
+
             <section>
               <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-tertiary">Full inquiry</h3>
               <p
@@ -541,5 +616,25 @@ function LeadWorkspace({ id, scope, region }: { id: string; scope: QueryScope; r
         </BusinessDetailDrawer>
       ) : null}
     </div>
+  );
+}
+
+function FollowUpEditor({lead, disabled, onSave,zone}: {lead: Lead; disabled: boolean; onSave:(date:string|null)=>void;zone:string|null}) {
+  const [date,setDate]=useState(lead.followUpDate ?? '');
+  const value=date || null;
+  const valid=validLeadFollowUpDate(value);
+  return (
+    <section className="space-y-2 rounded-xl border border-default p-3">
+      <h3 className="text-[10px] font-bold uppercase tracking-wider text-tertiary">Internal follow-up</h3>
+      <label className="block text-xs text-secondary" htmlFor="inquiry-follow-up-date">Next follow-up date ({zone??'UTC'})</label>
+      <input id="inquiry-follow-up-date" type="date" value={date} onChange={e=>setDate(e.target.value)} disabled={disabled}
+        className="min-h-10 w-full rounded-lg border border-default bg-surface px-3 py-2 text-sm text-primary" />
+      {!valid ? <p role="alert" className="text-xs text-error">Enter a valid calendar date.</p> : null}
+      <p className="text-xs text-secondary">A day-based task marker. Saving does not notify or contact the guest.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="primary" disabled={disabled || !valid || value === lead.followUpDate || value === null} onClick={()=>onSave(value)}>Save follow-up date</Button>
+        <Button size="sm" variant="outline" disabled={disabled || !lead.followUpDate} onClick={()=>onSave(null)}>Clear follow-up date</Button>
+      </div>
+    </section>
   );
 }

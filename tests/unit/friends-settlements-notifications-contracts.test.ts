@@ -5,6 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import ts from 'typescript';
+import { reviewNotificationDestination } from '../../src/lib/notificationReview.ts';
 
 const nodeRequire = createRequire(import.meta.url);
 const moduleCache = new Map<string, unknown>();
@@ -30,7 +31,7 @@ function loadTsWithAliases<T>(relPathFromRoot: string): T {
 
   const localRequire = (specifier: string) => {
     const resolveBase = (base: string) => {
-      for (const candidate of [`${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')]) {
+      for (const candidate of [...(/\.tsx?$/.test(base) ? [base] : []), `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')]) {
         if (fs.existsSync(candidate)) {
           return loadTsWithAliases<Record<string, unknown>>(
             path.relative(process.cwd(), candidate),
@@ -218,11 +219,20 @@ test('Notifications hook does not swallow errors silently and NotificationsClien
   const routes = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/trustedUpdateLink.ts'), 'utf-8');
   assert.equal(routes.includes('/settlements/${settleMatch[1]}'), true);
   assert.equal(routes.includes('/expenses/${expenseMatch[1]}'), true);
-  assert.equal(clientSource.includes("'accept_friend'"), true);
-  assert.equal(clientSource.includes("'decline_friend'"), true);
-  assert.equal(clientSource.includes("normalizedAction === 'confirm_payment'"), true);
-  assert.equal(clientSource.includes("normalizedAction === 'mark_paid'"), true);
-  assert.equal(clientSource.includes('friendsApi.respondToTripInvite'), true);
+  // Requests are now reviewed in their dedicated, currently authorized workspace.
+  assert.equal(reviewNotificationDestination({type:'FRIEND_REQUEST',isActionable:true,data:{requestId:'req'}}), '/friends');
+  assert.equal(reviewNotificationDestination({type:'TRIP_INVITATION',isActionable:true,data:{invitationId:'inv',tripId:'trip'}}), '/invitations');
+  assert.equal(reviewNotificationDestination({type:'TRIP_JOIN_REQUEST',isActionable:true,data:{requestId:'req',tripId:'trip'}}), '/requests');
+  assert.equal(clientSource.includes('router.push(route)'), true);
+  const friends = fs.readFileSync(path.resolve(process.cwd(),'src/app/(traveler)/friends/FriendsClient.tsx'),'utf-8');
+  assert.equal(friends.includes('friendsService.acceptRequest'), true);
+  assert.equal(friends.includes('friendsService.declineRequest'), true);
+  assert.equal(friends.includes('friendsService.respondTripInvite'), true);
+  const payment = {type:'SETTLEMENT_REQUEST',isActionable:true,data:{tripId:'trip',transactionId:'txn',claimId:'claim'},actionButtons:[{action:'confirm_payment'}]};
+  assert.equal(reviewNotificationDestination(payment), '/settlements/trip');
+  assert.equal(reviewNotificationDestination({...payment,actionButtons:[{action:'mark_paid'}]}), null);
+  assert.equal(clientSource.includes('settlementsApi.confirmTransaction'), true);
+  assert.equal(clientSource.includes('await refetch()'), true);
 });
 
 test('TripSettlementClient excludes confirmed transactions from owed/receivable totals and reads backend history fields', () => {
@@ -274,8 +284,12 @@ test('NotificationsClient respects isActionable === false and handles inline rej
     path.resolve(process.cwd(), 'src/app/(traveler)/notifications/NotificationsClient.tsx'),
     'utf-8',
   );
-  assert.equal(clientSource.includes('if (item.isActionable === false) return false;'), true);
-  assert.equal(clientSource.includes("normalizedAction === 'reject_payment'"), true);
+  const payment = {type:'SETTLEMENT_REQUEST',isActionable:true,data:{tripId:'trip',transactionId:'txn',claimId:'claim'},actionButtons:[{action:'reject_payment'}]};
+  assert.equal(reviewNotificationDestination(payment), '/settlements/trip');
+  assert.equal(reviewNotificationDestination({...payment,isActionable:false}), null);
+  assert.equal(reviewNotificationDestination({...payment,data:{...payment.data,claimStatus:'rejected'}}), null);
+  assert.equal(clientSource.includes('fresh.actionButtons?.some(b=>b.action===action)'), true);
+  assert.equal(clientSource.includes("action!=='reject_payment'"), true);
   assert.equal(clientSource.includes('settlementsApi.rejectPayment'), true);
   assert.equal(clientSource.includes('resolveNotificationLocally'), true);
 });
@@ -370,4 +384,18 @@ test('tripsApi, useTrips, and receiptsApi pass summary/includeStats query params
     'utf-8',
   );
   assert.equal(receiptClientSource.includes('receipt.lineItemCount'), true);
+});
+
+
+test('Expenses only requests the authorized dashboard balances subset, not the full dashboard', () => {
+  const source = fs.readFileSync(path.resolve(process.cwd(),'src/app/(traveler)/expenses/ExpensesTabClient.tsx'),'utf-8');
+  // Ignore historical commented implementation; test the active component.
+  const active = source.split('// import { useDashboard }')[0];
+  assert.match(active,/useDashboardBalances\(\)/);
+  assert.doesNotMatch(active,/\buseDashboard\(\)/);
+  assert.match(active,/dashData\?\.balances/);
+  const hook = fs.readFileSync(path.resolve(process.cwd(),'src/hooks/useDashboard.ts'),'utf-8');
+  assert.match(hook,/dashboardApi\.getBalances\(filters\)/);
+  assert.match(hook,/sameNotificationScope\(scope,currentCollaborationScope\(\)\)/);
+  assert.match(hook,/readDashboardResponse\(response,required\)/);
 });

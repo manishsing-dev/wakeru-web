@@ -23,7 +23,7 @@ function loadTsModule<T>(relPathFromRoot: string): T {
   const mod: { exports: Record<string, unknown> } = { exports: {} };
   const localRequire = (specifier: string) => {
     if (specifier.startsWith('.')) {
-      const candidate = path.resolve(path.dirname(absPath), `${specifier}.ts`);
+      const candidate = path.resolve(path.dirname(absPath), /\.tsx?$/.test(specifier) ? specifier : `${specifier}.ts`);
       if (fs.existsSync(candidate)) {
         return loadTsModule<Record<string, unknown>>(path.relative(process.cwd(), candidate));
       }
@@ -84,13 +84,16 @@ test('Phase 4 status model & BFF contracts: checklist, phone OTP, hybrid service
     'changes_requested',
   );
   assert.equal(
-    statusModel.resolveUnifiedBusinessLifecycle({ kycState: 'APPROVED_LIVE', status: 'active' }).stage,
+    statusModel.resolveUnifiedBusinessLifecycle({ kycState: 'APPROVED_LIVE', verificationStatus:'verified', status: 'active',isOpen:true }).stage,
     'live',
   );
 
+  assert.equal(statusModel.resolveUnifiedBusinessLifecycle({status:'active',verificationStatus:'verified',kycState:'DRAFT',isOpen:true}).isPubliclyVisible,false);
+  assert.equal(statusModel.resolveUnifiedBusinessLifecycle({status:'active',verificationStatus:'verified',kycState:'APPROVED_LIVE'}).isPubliclyVisible,false);
+  assert.equal(statusModel.resolveServiceStatusPresentation({}).label,'Status unavailable');
   assert.equal(statusModel.resolveServiceStatusPresentation({ status: 'pending_review' }).label, 'Pending Review');
   assert.equal(statusModel.resolveServiceStatusPresentation({ status: 'rejected' }).canSubmit, true);
-  assert.equal(statusModel.resolveServiceStatusPresentation({ status: 'published' }).variant, 'success');
+  assert.equal(statusModel.resolveServiceStatusPresentation({ status: 'published', isAvailable:true }).variant, 'success');
 
   const calls: Array<{ url: string; method: string; body?: unknown }> = [];
   const originalFetch = globalThis.fetch;

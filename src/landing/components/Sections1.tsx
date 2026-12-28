@@ -296,7 +296,7 @@ const MODULES: {
   { icon: <IconUsers size={19} />, title: "Friends", copy: "Invite friends, manage groups, and travel together — not in separate chats.", preview: <FriendsPreview />, span: "lg:col-span-2", pattern: "rings" },
   { icon: <IconChart size={19} />, title: "Insights", copy: "See where your money went and how your trip really performed.", preview: <InsightsPreview />, span: "lg:col-span-2", pattern: "waves", flip: true },
   { icon: <IconCompass size={19} />, title: "Discover", copy: "Search verified stays, dining and adventures — compare up to 4 venues side-by-side.", preview: <DiscoverPreview />, span: "lg:col-span-2", pattern: "sun" },
-  { icon: <IconCamera size={19} />, title: "AI OCR", copy: "Snap the bill — 4-stage scanner parses dishes, prices, tax and tips automatically.", preview: <OCRPreview />, span: "lg:col-span-2", pattern: "rings" },
+  { icon: <IconCamera size={19} />, title: "AI OCR", copy: "Snap the bill, review extracted line items and enter any tax or tip before splitting.", preview: <OCRPreview />, span: "lg:col-span-2", pattern: "rings" },
   { icon: <IconTrophy size={19} />, title: "Memories", copy: "Turn every trip into achievements, stories and a year-in-review you'll actually revisit.", preview: <MemoriesPreview />, span: "lg:col-span-2", pattern: "dunes" },
 ];
 
@@ -618,7 +618,7 @@ export function ValueModules() {
   //   { icon: <IconChart size={20} />, title: "Insights", copy: "See where your money went and how your trip really performed.", preview: <InsightsPreview />, span: "lg:col-span-2" },
   //   { icon: <IconTrophy size={20} />, title: "Memories", copy: "Turn every trip into achievements, stories and a year-in-review you'll actually revisit.", preview: <MemoriesPreview />, span: "lg:col-span-6" },
   //   { icon: <IconCompass size={20} />, title: "Discover", copy: "Search verified stays, dining and adventures — compare up to 4 venues side-by-side.", preview: <DiscoverPreview />, span: "lg:col-span-3" },
-  //   { icon: <IconCamera size={20} />, title: "AI OCR", copy: "Snap the bill — 4-stage scanner parses dishes, prices, tax and tips automatically.", preview: <OCRPreview />, span: "lg:col-span-3" },
+  //   { icon: <IconCamera size={20} />, title: "AI OCR", copy: "Snap the bill, review extracted line items and enter any tax or tip before splitting.", preview: <OCRPreview />, span: "lg:col-span-3" },
   // ];
 
   // export function ValueModules() {

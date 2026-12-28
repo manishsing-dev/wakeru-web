@@ -1,5 +1,6 @@
+import { validMarketplaceAvailabilityRequest, verifiedMarketplaceAvailability } from '@/lib/marketplaceAvailabilityProof';
 import {reservationMatchesFilter,type VendorReservationFilter} from '@/lib/vendorReservationProof';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from './queryKeys';
 import { localDiscoverApi } from '@/api/discover';
@@ -362,29 +363,51 @@ export function useServiceAvailability(
     unitsNeeded?: number;
   },
 ) {
-  return useQuery({
-    queryKey: [
-      'local',
-      'availability',
-      businessId || '',
-      params?.serviceId || '',
-      params?.checkIn || '',
-      params?.checkOut || '',
-    ],
+  const request = {
+    businessId: businessId || '',
+    serviceId: params?.serviceId || '',
+    checkIn: params?.checkIn || '',
+    checkOut: params?.checkOut || '',
+    unitsNeeded: params?.unitsNeeded ?? 1,
+  };
+  const enabled = validMarketplaceAvailabilityRequest(request);
+  const query = useQuery({
+    queryKey: ['local', 'availability', request.businessId, request.serviceId, request.checkIn, request.checkOut, request.unitsNeeded],
     queryFn: async () => {
-      if (!businessId || !params?.checkIn) return null;
-      const res = await localDiscoverApi.checkAvailability(businessId, {
-        serviceId: params.serviceId,
-        checkIn: params.checkIn,
-        checkOut: params.checkOut,
-        unitsNeeded: params.unitsNeeded || 1,
-      });
-      return res?.data ?? null;
+      if (!enabled) return null;
+      const res = await localDiscoverApi.checkAvailability(request.businessId, { serviceId: request.serviceId, checkIn: request.checkIn, checkOut: request.checkOut, unitsNeeded: request.unitsNeeded });
+      const verified = verifiedMarketplaceAvailability(res,request);
+      if (!verified) throw new Error('Availability evidence unavailable');
+      return verified;
     },
-    enabled: Boolean(businessId && params?.checkIn),
-    staleTime: 30 * 1000,
-    retry: 1,
+    enabled,
+    // A current inventory reading does not reserve the unit. Never reuse another quantity's proof.
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchInterval: enabled ? 15_000 : false,
+    retry: false,
   });
+  // Fence display to the exact verified response and expire it even when no
+  // render or network response occurs. A new response must earn fresh proof.
+  const [freshProof, setFreshProof] = useState<typeof query.data>(undefined);
+  useEffect(() => {
+    const proof = query.data;
+    if (!enabled || query.isFetching || query.isError || !proof) return;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
+    const verify = setTimeout(() => {
+      const remaining = Date.parse(proof.checkedAt) + 30_000 - Date.now();
+      if (!Number.isFinite(remaining) || remaining <= 0) {
+        setFreshProof(undefined);
+        return;
+      }
+      setFreshProof(proof);
+      expiry = setTimeout(() => setFreshProof(undefined), remaining);
+    }, 0);
+    return () => { clearTimeout(verify); if (expiry !== undefined) clearTimeout(expiry); };
+  }, [enabled, query.data, query.isFetching, query.isError]);
+  const valid = enabled && !query.isFetching && !query.isError && query.data !== undefined && freshProof === query.data;
+  return { ...query, data: valid ? query.data : undefined };
 }
 
 export function useCancelBookingRequest() {
@@ -2902,7 +2925,7 @@ export function useUpdateVendorOffer() {
     }: {
       offerId: string;
       businessId?: string;
-      data: Partial<BusinessOffer>;
+      data: Partial<BusinessOffer> & {expectedListingTimeZone?:string};
     }) => localVendorApi.updateOffer(offerId, data),
     onSuccess: (_res, vars) => {
       void queryClient.invalidateQueries({
@@ -2919,7 +2942,7 @@ export function useUpdateVendorOffer() {
 }
 
 export function useVendorReservationPage(businessId:string,page:number,limit:number,scope:VendorFinanceScope,filter:VendorReservationFilter={}){
-  return useVendorFinanceRead(['local','vendor','reservations',businessId,page,limit,filter.status??null,filter.arrivalFromUtc??null,filter.arrivalThroughUtc??null],async(verified,signal)=>{
+  return useVendorFinanceRead(['local','vendor','reservations',businessId,page,limit,filter.status??null,filter.arrivalFromUtc??null,filter.arrivalThroughUtc??null,filter.arrivalFromLocal??null,filter.arrivalThroughLocal??null,filter.arrivalTimeZone??null],async(verified,signal)=>{
     const res=await localVendorApi.getReservations(businessId,{page,limit,...filter},{signal,regionCode:verified.region});
     if(res.success!==true||!Array.isArray(res.data))throw Error('Current reservations unavailable');
     const items=res.data.map(value=>safeVendorReservation(value,businessId,verified.region));

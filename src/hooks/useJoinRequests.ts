@@ -1,108 +1,79 @@
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-} from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { joinRequestsApi, type JoinRequestItem } from '@/api/joinRequests';
 import { useAuth } from '@/features/auth/AuthContext';
 import { showToast } from '@/stores/toast.store';
 import { queryKeys } from './queryKeys';
+import { currentCollaborationScope } from './useInvitations';
+import { assertDecisionReceipt, inboxId, readInboxRows, reviewInboxRow, sameInboxScope, verifyFreshInvitation, type InboxReview } from '@/lib/collaborationInbox';
 
-/** Clear the confirmed terminal request from both authorized views, then refetch
- * the affected trip/members and inbox. Keep other requests untouched. */
-export async function refreshResolvedJoinRequest(queryClient: QueryClient, tripId: string, requestId: string) {
-  const keys = [queryKeys.trips.adminJoinRequests(), queryKeys.trips.joinRequests(tripId)];
+export async function refreshResolvedJoinRequest(queryClient: QueryClient, tripId: string, requestId: string, scope=currentCollaborationScope()) {
+  if(!sameInboxScope(scope,currentCollaborationScope()))return;
+  const keys = [[...queryKeys.trips.adminJoinRequests(),scope.revision], [...queryKeys.trips.joinRequests(tripId),scope.revision]];
   for (const key of keys) {
-    // Cancel any pre-decision GET before applying the confirmed server result.
     await queryClient.cancelQueries({ queryKey: key, exact: true });
+    if(!sameInboxScope(scope,currentCollaborationScope()))return;
     queryClient.setQueryData<JoinRequestItem[]>(key, rows=>rows?.filter(row=>row._id!==requestId));
     void queryClient.invalidateQueries({ queryKey: key, exact: true });
   }
-  void queryClient.invalidateQueries({ queryKey: ['trips'] });
-  void queryClient.invalidateQueries({ queryKey: ['notifications'] });
-  void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-}
-function pendingRows(rows: JoinRequestItem[]): JoinRequestItem[] {
-  return rows.filter(row => row.status !== 'approved' && row.status !== 'rejected');
+  for(const key of ['trips','notifications','dashboard'])void queryClient.invalidateQueries({queryKey:[key]});
 }
 
-export function useAdminJoinRequests(enabled = true) {
-  const { isAuthenticated, isInitialized } = useAuth();
-  return useQuery({
-    queryKey: queryKeys.trips.adminJoinRequests(),
-    enabled: isInitialized && isAuthenticated && enabled,
-    queryFn: async (): Promise<JoinRequestItem[]> => {
-      const response = await joinRequestsApi.getAllAdminPending();
-      if (response?.data?.requests) return pendingRows(response.data.requests);
-      if (Array.isArray(response?.data)) {
-        return pendingRows(response.data as JoinRequestItem[]);
-      }
-      if (Array.isArray(response)) return pendingRows(response);
-      return [];
-    },
-    staleTime: 30_000,
-    refetchOnWindowFocus: true,
+function useJoinRows(tripId?:string,enabled=true){
+  const {isAuthenticated,isInitialized}=useAuth();
+  const scope=currentCollaborationScope(),active=isInitialized&&isAuthenticated&&scope.userId!=='anon'&&enabled&&
+    (tripId===undefined||Boolean(inboxId(tripId)));
+  const query=useQuery({
+    queryKey:[...(tripId===undefined?queryKeys.trips.adminJoinRequests():queryKeys.trips.joinRequests(tripId)),scope.revision],
+    enabled:active,retry:false,staleTime:0,refetchOnMount:'always',refetchOnWindowFocus:true,
+    queryFn:async()=>{
+      const response=await(tripId===undefined?joinRequestsApi.getAllAdminPending():joinRequestsApi.getPending(tripId));
+      if(!sameInboxScope(scope,currentCollaborationScope()))throw new Error('Account or region changed.');
+      return readInboxRows<JoinRequestItem>(response,'requests',scope,tripId);
+    }
   });
+  return {...query,data:active&&sameInboxScope(scope,currentCollaborationScope())&&query.isSuccess&&!query.isFetching?query.data:undefined,
+    isLoading:active&&(query.isLoading||query.isFetching)};
 }
+export const useAdminJoinRequests=(enabled=true)=>useJoinRows(undefined,enabled);
+export const usePendingJoinRequests=(tripId:string,enabled=true)=>useJoinRows(tripId,enabled);
 
-export function usePendingJoinRequests(tripId: string, enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.trips.joinRequests(tripId),
-    queryFn: async (): Promise<JoinRequestItem[]> => {
-      const response = await joinRequestsApi.getPending(tripId);
-      if (response?.data?.requests) return pendingRows(response.data.requests);
-      if (Array.isArray(response?.data)) return pendingRows(response.data as JoinRequestItem[]);
-      return [];
-    },
-    enabled: Boolean(tripId && enabled),
-    retry: false,
-    staleTime: 30_000,
-    refetchOnWindowFocus: true,
-
-  });
+export async function decideJoinRequest(review:InboxReview,action:'approve'|'reject'){
+  if(!sameInboxScope(review.scope,currentCollaborationScope()))throw new Error('Account or region changed. Reopen the join request.');
+  const response=await joinRequestsApi.getPending(review.tripId);
+  if(!sameInboxScope(review.scope,currentCollaborationScope()))throw new Error('Account or region changed.');
+  const rows=readInboxRows<JoinRequestItem>(response,'requests',review.scope,review.tripId);
+  const fresh=verifyFreshInvitation(rows.find(row=>row._id===review.id),review,currentCollaborationScope());
+  const result=await joinRequestsApi[action](fresh.tripId,fresh.id,fresh.updatedAt);
+  if(!sameInboxScope(review.scope,currentCollaborationScope()))throw new Error('Account or region changed. Review the original request before retrying.');
+  assertDecisionReceipt(result,action==='approve'?review.tripId:undefined);
+  return result;
 }
-
-export function useApproveJoinRequest(tripId: string) {
-  const queryClient = useQueryClient();
-
+function useJoinDecision(tripId:string,action:'approve'|'reject'){
+  const queryClient=useQueryClient(),scope=currentCollaborationScope();
   return useMutation({
-    mutationFn: async (requestId: string) => {
-      const response = await joinRequestsApi.approve(tripId, requestId);
-      return response.data?.trip;
+    mutationFn:async(input:string|InboxReview)=>{
+      if(!sameInboxScope(scope,currentCollaborationScope()))throw new Error('Account or region changed.');
+      let review:InboxReview|null;
+      if(typeof input==='string'){
+        const response=await joinRequestsApi.getPending(tripId);
+        const rows=readInboxRows<JoinRequestItem>(response,'requests',scope,tripId);
+        review=reviewInboxRow(rows.find(row=>row._id===input),scope);
+      }else review=input;
+      if(!review||review.tripId!==tripId)throw new Error('Join request no longer available.');
+      return decideJoinRequest(review,action);
     },
-    onSuccess: async (_trip, requestId) => {
-      await refreshResolvedJoinRequest(queryClient, tripId, requestId);
-      showToast.success('Request Approved!', 'Member has joined the trip.');
+    onSuccess:async(_result,input)=>{
+      await refreshResolvedJoinRequest(queryClient,tripId,typeof input==='string'?input:input.id,typeof input==='string'?scope:input.scope);
+      if(action==='approve')showToast.success('Request Approved','Member has joined the trip.');
+      else showToast.info('Request Declined');
     },
-    onError: (err) => {
-      showToast.fromError(err, 'Could not approve join request');
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.trips.adminJoinRequests(),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.trips.joinRequests(tripId),
-      });
-      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
-    },
+    onError:error=>{
+      showToast.fromError(error,'Could not confirm join request');
+      void queryClient.invalidateQueries({queryKey:['admin-join-requests']});
+      void queryClient.invalidateQueries({queryKey:['trips']});
+      void queryClient.invalidateQueries({queryKey:['notifications']});
+    }
   });
 }
-
-export function useRejectJoinRequest(tripId: string) {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (requestId: string) => {
-      return joinRequestsApi.reject(tripId, requestId);
-    },
-    onSuccess: async (_response, requestId) => {
-      await refreshResolvedJoinRequest(queryClient, tripId, requestId);
-      showToast.info('Request Declined');
-    },
-    onError: (err) => {
-      showToast.fromError(err, 'Could not decline join request');
-      void queryClient.invalidateQueries({ queryKey: queryKeys.trips.adminJoinRequests() });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.trips.joinRequests(tripId) });
-    },
-  });
-}
+export const useApproveJoinRequest=(tripId:string)=>useJoinDecision(tripId,'approve');
+export const useRejectJoinRequest=(tripId:string)=>useJoinDecision(tripId,'reject');

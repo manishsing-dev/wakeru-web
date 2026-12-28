@@ -42,24 +42,49 @@ export function draftNextHref(id: string, exit: boolean): string {
   return exit ? '/vendor' : `/vendor/businesses/${id}/services?create=1`;
 }
 
-/** A private preview must not imply a reservation can be requested merely
- * because a service has a price, is mapped, or a listing was verified. */
+/**
+ * Static preview is not booking authority. Mirror the server's current listing
+ * and service gates, then require a fresh, scoped launch checklist (which reads
+ * vendor status). Unknown/legacy data never implies bookability.
+ */
 export function servicePreviewBookingMode(
-  listing: { status?: unknown; verificationStatus?: unknown; kycState?: unknown; isOpen?: unknown; deletedAt?: unknown },
-  service: { status?: unknown; isAvailable?: unknown; instantBook?: unknown },
-  capabilities: { isQuoteOnly?: unknown; supportsTimeSlots?: unknown } | null,
+  listing: { id?: unknown; status?: unknown; verificationStatus?: unknown; kycState?: unknown; isOpen?: unknown; deletedAt?: unknown; listingPaymentMode?: unknown },
+  service: { businessId?: unknown; status?: unknown; isAvailable?: unknown; instantBook?: unknown; archivedAt?: unknown; deletedAt?: unknown; basePriceMinor?: unknown; currency?: unknown },
+  capabilities: { isQuoteOnly?: unknown; supportsTimeSlots?: unknown; pricingModel?: unknown; bookingFlowMode?: unknown } | null,
+  visibilityConfirmed = false,
 ): 'unavailable' | 'unverified' | 'quote' | 'slot' | 'request' {
-  const approved = key(listing.kycState) === 'approved_live' || ['approved', 'verified'].includes(key(listing.verificationStatus));
-  if (key(listing.status) !== 'active' || !approved ||
-      listing.isOpen !== true || listing.deletedAt ||
-      ['rejected', 'suspended', 'revoked'].includes(key(listing.verificationStatus)) ||
-      ['rejected', 'suspended_docs_expired'].includes(key(listing.kycState)) ||
-      key(service.status) !== 'published' || service.isAvailable !== true) return 'unavailable';
-  if (!capabilities) return 'unverified';
-  if (capabilities.isQuoteOnly === true) return 'quote';
-  if (capabilities.supportsTimeSlots === true) return 'slot';
-  // A static preview never guarantees inventory or instant confirmation.
+  if (listing.status !== 'active' || listing.verificationStatus !== 'verified' ||
+      listing.kycState !== 'APPROVED_LIVE' || listing.isOpen !== true || listing.deletedAt ||
+      service.status !== 'published' || service.isAvailable !== true || service.archivedAt || service.deletedAt) return 'unavailable';
+  if (!visibilityConfirmed || typeof listing.id !== 'string' || service.businessId !== listing.id || !capabilities) return 'unverified';
+  if (capabilities.isQuoteOnly === true || capabilities.bookingFlowMode === 'QUOTE_FIRST' ||
+      capabilities.pricingModel === 'VENDOR_QUOTE') return 'quote';
+  // Exact positive minor units and an explicitly DIRECT listing are required.
+  // Never invent money from a display-only or legacy price field.
+  if (listing.listingPaymentMode !== 'DIRECT' || servicePreviewPriceMinor(service.basePriceMinor) === null ||
+      Number(service.basePriceMinor) <= 0 || previewCurrencyExponent(service.currency) === null) return 'unavailable';
+  if (capabilities.isQuoteOnly !== false || typeof capabilities.supportsTimeSlots !== 'boolean') return 'unverified';
+  if (capabilities.supportsTimeSlots) return 'slot';
   return 'request';
+}
+
+/** Static server currency specifications; dynamically registered codes are displayed
+ * as unverified until the exact exponent is supplied to this preview. */
+export function previewCurrencyExponent(currency: unknown): 0|2|3|null {
+  if (typeof currency !== 'string' || !/^[A-Z]{3}$/.test(currency)) return null;
+  if (['JPY','KRW','VND','CLP','ISK'].includes(currency)) return 0;
+  if (['BHD','KWD','OMR','JOD'].includes(currency)) return 3;
+  if (['INR','USD','EUR','GBP','AUD','CAD','CHF','SGD','AED','SAR','THB','MYR','IDR','PHP'].includes(currency)) return 2;
+  return null;
+}
+
+/** Checklist is advice, not a write permission. Accept current public visibility
+ * only when authoritative server lifecycle proof and business identity agree. */
+export function previewListingVisibility(listing: unknown, raw: unknown): boolean {
+  const b=record(listing), c=record(raw), lifecycle=record(c?.lifecycle);
+  return !!b && !!c && c.businessId===b.id && b.status==='active' &&
+    b.verificationStatus==='verified' && b.kycState==='APPROVED_LIVE' && b.isOpen===true && !b.deletedAt &&
+    lifecycle?.stage==='live' && lifecycle.isPubliclyVisible===true && lifecycle.isLiveOrApproved===true;
 }
 
 export function servicePreviewPriceMinor(value: unknown): number | null {

@@ -23,6 +23,9 @@ export interface ThemeBackdropProps {
   isDarkSurface?: boolean;
   /** Default image fallback on public landing hero when no seasonal theme is active. */
   defaultLandingImageSrc?: string;
+  /** Optional responsive WebP source; original img remains the format fallback. */
+  defaultLandingWebpSrcSet?: string;
+  defaultLandingImageSizes?: string;
   className?: string;
 }
 
@@ -257,6 +260,8 @@ export function ThemeBackdrop({
   fadeTo = 'raised',
   isDarkSurface,
   defaultLandingImageSrc = '/image.png',
+  defaultLandingWebpSrcSet,
+  defaultLandingImageSizes,
   className = '',
 }: ThemeBackdropProps) {
   const uid = useId().replace(/:/g, '');
@@ -288,15 +293,21 @@ export function ThemeBackdrop({
           data-seasonal-theme="default"
           className={`pointer-events-none absolute -inset-y-10 inset-x-0 overflow-hidden will-change-transform ${className}`}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={defaultLandingImageSrc}
-            alt=""
-            aria-hidden="true"
-            loading="eager"
-            decoding="async"
-            className="h-full w-full object-cover object-center lg:object-right opacity-95"
-          />
+          <picture className="block h-full w-full">
+            {defaultLandingWebpSrcSet && (
+              <source type="image/webp" srcSet={defaultLandingWebpSrcSet} sizes={defaultLandingImageSizes} />
+            )}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={defaultLandingImageSrc}
+              alt=""
+              aria-hidden="true"
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
+              className="h-full w-full object-cover object-center lg:object-right opacity-95"
+            />
+          </picture>
           <div
             className="hidden lg:block absolute inset-0"
             style={{

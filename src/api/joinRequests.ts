@@ -16,6 +16,7 @@ export interface JoinRequestItem {
   };
   status: 'pending' | 'approved' | 'rejected';
   createdAt: string;
+  updatedAt?: string;
 }
 
 export const joinRequestsApi = {
@@ -34,16 +35,18 @@ export const joinRequestsApi = {
   approve: async (
     tripId: string,
     requestId: string,
+    expectedUpdatedAt?: string,
   ): Promise<ApiResponse<{ trip: ITrip }>> => {
     return apiClient.post(
-      `/trips/${tripId}/join-requests/${requestId}/approve`,
+      `/trips/${tripId}/join-requests/${requestId}/approve`, {expectedUpdatedAt},
     );
   },
 
   reject: async (
     tripId: string,
     requestId: string,
+    expectedUpdatedAt?: string,
   ): Promise<ApiResponse<void>> => {
-    return apiClient.post(`/trips/${tripId}/join-requests/${requestId}/reject`);
+    return apiClient.post(`/trips/${tripId}/join-requests/${requestId}/reject`, {expectedUpdatedAt});
   },
 };

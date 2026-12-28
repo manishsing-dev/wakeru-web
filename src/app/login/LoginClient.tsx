@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AuthSplitShell } from '@/components/auth/AuthSplitShell';
 import { useAuth } from '@/features/auth/AuthContext';
+import { prepareFirebaseAuth } from '@/lib/firebaseAuthLazy';
 import { normalizeApiError } from '@/lib/error';
 import { showToast } from '@/stores/toast.store';
 import { AppIcon } from '@/design-system/components/AppIcon';
@@ -40,6 +41,7 @@ export function LoginClient() {
 
   useEffect(() => {
     clearError();
+    prepareFirebaseAuth();
   }, [clearError]);
 
   useEffect(() => {

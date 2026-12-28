@@ -5,157 +5,186 @@ import type { ISettlement } from '@/types/settlement.types';
 import type { ITrip, ITripMember } from '@/types/trip.types';
 import { buildReconciliationReportLines, type SpendReconciliationState } from './spendReconciliation';
 
+import { expenseAmountInBase, validOverviewCurrency } from '@/app/(traveler)/trips/[id]/tripOverviewSnapshot';
+import { exactMinorV1 } from './exactExpenseV1';
+import { getCurrencyConfig } from './money';
+
+export type ReportExpenseCoverage = 'complete' | 'partial' | 'unavailable';
 export interface TripReportOptions {
   settlement?: ISettlement | null;
   reconciliation?: SpendReconciliationState;
+  expenseCoverage?: ReportExpenseCoverage;
 }
-
 export interface TripReportMemberBalanceRow {
   userId: string;
   name: string;
-  paidBase: number;
-  shareBase: number;
-  preSettlementNet: number;
-  outstandingNet: number;
-  balanceSource: 'settlement' | 'expense_fallback';
+  paidBase: number | null;
+  shareBase: number | null;
+  preSettlementNet: number | null;
+  outstandingNet: number | null;
+  balanceSource: 'settlement' | 'expense_fallback' | 'unavailable';
 }
 
-interface SettlementPartyRef {
-  _id?: string;
-  id?: string;
-  userId?: string;
-  firebaseUid?: string;
-  displayName?: string;
-  name?: string;
-}
+const OPEN_STATUSES = new Set(['pending', 'initiated', 'disputed']);
+const TERMINAL_STATUSES = new Set(['confirmed', 'cancelled']);
+type MemberRef = ITripMember & { firebaseUid?: string };
+type PartyRef = { _id?: unknown; id?: unknown; userId?: unknown; firebaseUid?: unknown };
 
-function getSafeNum(value: unknown): number {
-  const num = Number(value);
-  return Number.isFinite(num) ? num : 0;
+function knownId(value: unknown): value is string {
+  return typeof value === 'string' && !!value && value.trim() === value;
 }
-
-function getPartyCandidateIds(party: unknown, explicitId?: string): string[] {
-  const ids: string[] = [];
-  if (explicitId) ids.push(explicitId.trim());
-  if (typeof party === 'string' && party.trim()) {
-    ids.push(party.trim());
-  } else if (party && typeof party === 'object') {
-    const obj = party as SettlementPartyRef;
-    [obj.firebaseUid, obj.userId, obj._id, obj.id].forEach((candidate) => {
-      if (candidate && String(candidate).trim()) {
-        ids.push(String(candidate).trim());
-      }
-    });
+function uniqueIds(values: unknown[]): string[] {
+  return [...new Set(values.filter(knownId))];
+}
+function partyIds(value: unknown, explicitId: unknown): string[] {
+  if (value && typeof value === 'object') {
+    const obj = value as PartyRef;
+    return uniqueIds([explicitId, obj.userId, obj.firebaseUid, obj._id, obj.id]);
   }
-  return Array.from(new Set(ids));
+  return uniqueIds([explicitId, value]);
 }
-
-function getPartyName(party: unknown, explicitName?: string): string {
-  if (explicitName && explicitName.trim()) return explicitName.trim();
-  if (party && typeof party === 'object') {
-    const obj = party as SettlementPartyRef;
-    if (obj.displayName?.trim()) return obj.displayName.trim();
-    if (obj.name?.trim()) return obj.name.trim();
-  }
-  return '';
+function memberIds(member: MemberRef): string[] {
+  return uniqueIds([member.userId, member.id, member.firebaseUid]);
 }
-
-function findMatchingMemberIndex(
-  members: ITripMember[],
-  candidateIds: string[],
-  partyName: string,
-): number {
-  if (candidateIds.length > 0) {
-    const byId = members.findIndex((member) => {
-      const mRecord = member as ITripMember & { firebaseUid?: string };
-      const memberIds = [member.userId, member.id, mRecord.firebaseUid]
-        .filter(Boolean)
-        .map((v) => String(v).trim());
-      return candidateIds.some((id) => memberIds.includes(id));
-    });
-    if (byId !== -1) return byId;
-  }
-  const normalizedName = partyName.trim().toLowerCase();
-  if (!normalizedName) return -1;
-  return members.findIndex(
-    (member) =>
-      (member.displayName || member.name || '').trim().toLowerCase() ===
-      normalizedName,
+function exactMemberIndex(members: MemberRef[], ids: string[]): number {
+  if (!ids.length) return -1;
+  const matches = members.flatMap((member, index) =>
+    ids.every(candidate => memberIds(member).includes(candidate)) ? [index] : [],
   );
+  return matches.length === 1 ? matches[0] : -1;
+}
+function exactMinor(value: unknown, currency: string | null): bigint | null {
+  if (typeof value !== 'number' || !currency) return null;
+  const minor = exactMinorV1(value, getCurrencyConfig(currency).decimals);
+  return minor === null ? null : BigInt(minor);
+}
+function major(value: bigint | null, currency: string | null): number | null {
+  if (value === null || !currency) return null;
+  const int = Number(value);
+  if (!Number.isSafeInteger(int)) return null;
+  return int / 10 ** getCurrencyConfig(currency).decimals;
+}
+function money(value: number | null, currency: string | null): string {
+  return value === null || !currency ? 'Unavailable' : formatCurrency(value, currency);
+}
+function currentTripId(trip: ITrip): string | null {
+  if (knownId(trip._id) && knownId(trip.id) && trip._id !== trip.id) return null;
+  return knownId(trip._id) ? trip._id : knownId(trip.id) ? trip.id : null;
+}
+function currentCurrency(trip: ITrip): string | null {
+  // A missing base denomination must not silently become the app default INR.
+  return validOverviewCurrency(trip.baseCurrency);
+}
+export function verifiedTripSettlement(trip: ITrip, settlement?: ISettlement | null) {
+  const currency = currentCurrency(trip);
+  const tripId = currentTripId(trip);
+  const members: MemberRef[] = Array.isArray(trip.members) ? trip.members : [];
+  const invalid = { ready: false as const, outstandingByMember: [] as number[], confirmed: null, outstanding: null };
+  if (!currency || !tripId || !settlement || settlement.isStale === true ||
+      settlement.tripId !== tripId || (settlement.baseCurrency ?? settlement.currency) !== currency ||
+      !Array.isArray(settlement.transactions) ||
+      (settlement.totalTransactions !== undefined && settlement.totalTransactions !== settlement.transactions.length) ||
+      (!settlement.transactions.length && settlement.isFullySettled !== true)) return invalid;
+  const ids = members.flatMap(memberIds);
+  if (members.some(member => memberIds(member).length === 0) || new Set(ids).size !== ids.length) return invalid;
+  const perMember = members.map(() => BigInt(0));
+  let confirmed = BigInt(0), outstanding = BigInt(0);
+  const seen = new Set<string>();
+  for (const tx of settlement.transactions) {
+    const status = typeof tx.status === 'string' ? tx.status.toLowerCase() : '';
+    const id = tx.id ?? tx._id;
+    const raw = tx as unknown as { from?: unknown; to?: unknown };
+    const from = exactMemberIndex(members, partyIds(raw.from, tx.fromUserId));
+    const to = exactMemberIndex(members, partyIds(raw.to, tx.toUserId));
+    // No display-name matching, guessed base money or unknown transfer status.
+    const amount = (tx.baseCurrency !== undefined && tx.baseCurrency !== currency) ||
+      (tx.currency !== undefined && tx.currency !== currency) ||
+      (tx.baseCurrency !== currency && tx.currency !== currency)
+      ? null : exactMinor(tx.amountBase ?? tx.amount, currency);
+    if (!knownId(id) || seen.has(id) || from < 0 || to < 0 || from === to || amount === null ||
+        !(OPEN_STATUSES.has(status) || TERMINAL_STATUSES.has(status))) return invalid;
+    seen.add(id);
+    if (status === 'confirmed') confirmed += amount;
+    if (OPEN_STATUSES.has(status)) {
+      perMember[from] -= amount;
+      perMember[to] += amount;
+      outstanding += amount;
+    }
+  }
+  if ((settlement.isFullySettled === true && outstanding !== BigInt(0)) ||
+      (settlement.isFullySettled === false && outstanding === BigInt(0))) return invalid;
+  const amounts = perMember.map(value => major(value, currency));
+  const confirmedMajor = major(confirmed, currency), outstandingMajor = major(outstanding, currency);
+  if (amounts.some(value => value === null) || confirmedMajor === null || outstandingMajor === null) return invalid;
+  return { ready: true as const, outstandingByMember: amounts as number[], confirmed: confirmedMajor, outstanding: outstandingMajor };
 }
 
-/**
- * Resolves each member's outstanding balance directly from the active Settle Up
- * snapshot (unconfirmed transfers) when available, while keeping gross expense
- * paid/share totals separate so confirmed payments are never miscounted.
- */
+/** Only a complete scoped, exact server settlement provides current outstanding
+ * balances. Server member paid/share amounts remain separately labeled gross. */
 export function resolveTripReportMemberBalances(
   trip: ITrip,
   settlement?: ISettlement | null,
 ): TripReportMemberBalanceRow[] {
-  const members = Array.isArray(trip.members) ? trip.members : [];
-  const hasSettlementSnapshot = Boolean(
-    settlement && Array.isArray(settlement.transactions),
-  );
-
-  const outstandingByMemberIndex = new Map<number, number>();
-  if (hasSettlementSnapshot && settlement) {
-    for (const tx of settlement.transactions) {
-      if (String(tx.status || 'pending').toLowerCase() === 'confirmed') {
-        continue;
-      }
-      const amount = getSafeNum(tx.amountBase ?? tx.amount);
-      if (amount <= 0) continue;
-
-      const rawTx = tx as unknown as {
-        from?: unknown;
-        to?: unknown;
-        fromName?: string;
-        toName?: string;
-      };
-      const fromIdx = findMatchingMemberIndex(
-        members,
-        getPartyCandidateIds(rawTx.from, tx.fromUserId),
-        getPartyName(rawTx.from, tx.fromUserName || rawTx.fromName),
-      );
-      const toIdx = findMatchingMemberIndex(
-        members,
-        getPartyCandidateIds(rawTx.to, tx.toUserId),
-        getPartyName(rawTx.to, tx.toUserName || rawTx.toName),
-      );
-
-      if (fromIdx !== -1) {
-        outstandingByMemberIndex.set(
-          fromIdx,
-          (outstandingByMemberIndex.get(fromIdx) ?? 0) - amount,
-        );
-      }
-      if (toIdx !== -1) {
-        outstandingByMemberIndex.set(
-          toIdx,
-          (outstandingByMemberIndex.get(toIdx) ?? 0) + amount,
-        );
-      }
-    }
-  }
-
+  const members: MemberRef[] = Array.isArray(trip.members) ? trip.members : [];
+  const currency = currentCurrency(trip);
+  const snapshot = verifiedTripSettlement(trip, settlement);
   return members.map((member, index) => {
-    const paidBase = getSafeNum(member.totalPaidBase);
-    const shareBase = getSafeNum(member.totalOwesBase);
-    const preSettlementNet = paidBase - shareBase;
-    const outstandingNet = hasSettlementSnapshot
-      ? outstandingByMemberIndex.get(index) ?? 0
-      : preSettlementNet;
+    const paid = exactMinor(member.totalPaidBase, currency), share = exactMinor(member.totalOwesBase, currency);
+    const pre = paid !== null && share !== null ? major(paid - share, currency) : null;
     return {
-      userId: member.userId || member.id || `member_${index}`,
+      userId: memberIds(member)[0] ?? '',
       name: member.displayName || member.name || 'Traveler',
-      paidBase,
-      shareBase,
-      preSettlementNet,
-      outstandingNet,
-      balanceSource: hasSettlementSnapshot ? 'settlement' : 'expense_fallback',
+      paidBase: major(paid, currency),
+      shareBase: major(share, currency),
+      preSettlementNet: pre,
+      outstandingNet: snapshot.ready ? snapshot.outstandingByMember[index] : null,
+      balanceSource: snapshot.ready ? 'settlement' : pre !== null ? 'expense_fallback' : 'unavailable',
     };
   });
+}
+
+/** A shared, downloadable report does not export receipts, documents, notes,
+ * location, identifiers, or private/unknown-scope expense records. */
+function reportExpenses(trip: ITrip, expenses: IExpense[], coverage: ReportExpenseCoverage) {
+  const id = currentTripId(trip), currency = currentCurrency(trip);
+  const rows: Array<{ title: string; category: string; date: string; paidBy: string; amount: number | null }> = [];
+  const seen = new Set<string>();
+  if (!id || coverage === 'unavailable') return rows;
+  for (const expense of expenses) {
+    const proof = expense as IExpense & {isPrivateVault?: boolean};
+    const expenseId = expense._id ?? expense.id;
+    if (expense.tripId !== id || proof.isPrivateVault !== false || expense.isArchived !== false ||
+        !knownId(expenseId) || seen.has(expenseId)) continue;
+    seen.add(expenseId);
+    const persisted = expenseAmountInBase(expense, currency);
+    rows.push({
+      title: expense.title || 'Expense', category: expense.category || 'other',
+      date: typeof expense.date === 'string' && Number.isFinite(Date.parse(expense.date)) ? formatDate(expense.date) : 'Date unavailable',
+      paidBy: expense.paidByName || 'Member', amount: major(exactMinor(persisted, currency), currency),
+    });
+  }
+  return rows;
+}
+function reportCoverage(coverage: ReportExpenseCoverage): string {
+  if (coverage === 'complete') return 'All visible pages loaded; only explicitly shared, non-archived records included.';
+  if (coverage === 'partial') return 'Partial loaded pages only. Not a complete expense ledger.';
+  return 'Expense rows unavailable; not evidence of zero expenses.';
+}
+function balanceLabel(row: TripReportMemberBalanceRow, currency: string | null): string {
+  const net = row.outstandingNet;
+  if (net === null) return 'Outstanding unavailable';
+  return net > 0 ? 'Gets back ' + money(net,currency) : net < 0 ? 'Owes ' + money(-net,currency) : 'Settled (snapshot)';
+}
+function preSettlementLabel(row: TripReportMemberBalanceRow, currency: string | null): string {
+  const net = row.preSettlementNet;
+  return net === null ? 'Unavailable' : (net >= 0 ? '+' : '-') + money(Math.abs(net),currency);
+}
+function reportStatus(trip: ITrip): string {
+  return trip.status === 'completed' ? 'Trip completion report' : 'Trip report (not confirmed completed)';
+}
+function reportReconciliation(trip: ITrip, state?: SpendReconciliationState): SpendReconciliationState {
+  if (!state || (state.status === 'ready' && state.reconciliation.currency !== currentCurrency(trip))) return {status:'unavailable'};
+  return state;
 }
 
 function escapeHtml(value: string): string {
@@ -172,91 +201,41 @@ export function buildTripTextReport(
   expenses: IExpense[] = [],
   options?: TripReportOptions,
 ): string {
-  const currency = trip.baseCurrency || trip.currency || 'INR';
-  const reportedTotal = trip.totalSpentBase ?? trip.spentBase;
-  const reportedSpend = typeof reportedTotal === 'number' && Number.isFinite(reportedTotal)
-    ? formatCurrency(reportedTotal, currency) : 'Unavailable';
-  const budget = trip.totalBudget ?? trip.budget;
-
-  const lines: string[] = [
-    `*${trip.title} - Trip Report*`,
-    formatDateRange(trip.startDate, trip.endDate),
-    '',
-    `TOTAL SPENT (REPORTED): ${reportedSpend}`,
+  const currency = currentCurrency(trip);
+  const reportedTotal = major(exactMinor(trip.totalSpentBase ?? trip.spentBase,currency),currency);
+  const budget = major(exactMinor(trip.totalBudget ?? trip.budget,currency),currency);
+  const coverage = options?.expenseCoverage ?? 'partial';
+  const rows = reportExpenses(trip,expenses,coverage);
+  const settlement = verifiedTripSettlement(trip,options?.settlement);
+  const lines = [
+    `*${trip.title} - ${reportStatus(trip)}*`,
+    formatDateRange(trip.startDate,trip.endDate),
+    `Base currency: ${currency ?? 'Unavailable'}`,
+    '', `TOTAL SPENT (REPORTED): ${money(reportedTotal,currency)}`,
+    'Reported totals are distinct from verified shared spend.',
+    `BUDGET: ${budget === null ? 'Unavailable' : money(budget,currency)}`,
+    '', '--- SHARED SPEND RECONCILIATION ---',
+    ...buildReconciliationReportLines(reportReconciliation(trip,options?.reconciliation),trip.stops),
+    '', `--- SHARED LOADED EXPENSE RECORDS (${rows.length}) ---`,
+    reportCoverage(coverage),
+    ...rows.map(row=>`• ${row.title} (${row.category}) — ${money(row.amount,currency)} · ${row.date}`),
+    '', '--- REPORTED STOPS BREAKDOWN ---',
   ];
-
-  if (budget && budget > 0) {
-    lines.push(`BUDGET: ${formatCurrency(budget, currency)}`);
-  }
-
-  if (options?.reconciliation) {
-    lines.push('', '--- SHARED SPEND RECONCILIATION ---', ...buildReconciliationReportLines(options.reconciliation,trip.stops));
-  }
-  if (expenses.length > 0) {
-    lines.push('', `--- LOADED EXPENSE RECORDS (${expenses.length}) ---`);
-    const categoryMap = new Map<string, number>();
-    for (const exp of expenses) {
-      const amt = getSafeNum(exp.amountBase ?? exp.convertedAmountBase ?? exp.amount);
-      const cat = exp.category || 'other';
-      categoryMap.set(cat, (categoryMap.get(cat) ?? 0) + amt);
-      lines.push(
-        `• ${exp.title} (${cat}) — ${formatCurrency(amt, currency)} · ${exp.date ? formatDate(exp.date) : ''}`,
-      );
-    }
-    const topCategories = [...categoryMap.entries()].sort((a, b) => b[1] - a[1]);
-    if (topCategories.length > 0) {
-      lines.push(
-        `Top Category: ${topCategories[0][0]} (${formatCurrency(topCategories[0][1], currency)})`,
-      );
-    }
-  }
-
-  lines.push('', '--- REPORTED STOPS BREAKDOWN ---');
   if (trip.stops?.length) {
     for (const stop of trip.stops) {
-      const localAmt = getSafeNum(stop.totalSpentLocal);
-      const baseAmt = getSafeNum(stop.totalSpentBase);
-      const stopCur = stop.currency || currency;
-      const expCount = getSafeNum(stop.expenseCount);
-      lines.push(
-        `• ${stop.emoji ? `${stop.emoji} ` : ''}${getStopDisplayLabel(stop, trip.title)} — ${localAmt.toLocaleString()} ${stopCur} (${formatCurrency(baseAmt, currency)}) • ${expCount} expenses`,
-      );
+      const localCurrency = validOverviewCurrency(stop.currency);
+      const localAmount = major(exactMinor(stop.totalSpentLocal,localCurrency),localCurrency);
+      const baseAmount = major(exactMinor(stop.totalSpentBase,currency),currency);
+      const count = typeof stop.expenseCount === 'number' && Number.isSafeInteger(stop.expenseCount) && stop.expenseCount>=0 ? String(stop.expenseCount) : 'Unavailable';
+      lines.push(`• ${getStopDisplayLabel(stop,trip.title)} — ${localAmount===null?'Unavailable':localAmount.toLocaleString()+' '+localCurrency} (${money(baseAmount,currency)}) • ${count} expenses`);
     }
-  } else {
-    lines.push('No stops added.');
+  } else lines.push('No stops added.');
+  lines.push('', settlement.ready ? '--- MEMBER BALANCES (SETTLE UP OUTSTANDING) ---' : '--- MEMBER BALANCES (NET BEFORE SETTLEMENTS; CURRENT OUTSTANDING UNAVAILABLE) ---',
+    `Confirmed transfers recorded: ${money(settlement.confirmed,currency)}`,
+    `Outstanding transfers: ${money(settlement.outstanding,currency)}`);
+  for (const row of resolveTripReportMemberBalances(trip,options?.settlement)) {
+    lines.push(`• ${row.name}: ${balanceLabel(row,currency)} (Paid: ${money(row.paidBase,currency)} | Expense share: ${money(row.shareBase,currency)} | Net before settlements: ${preSettlementLabel(row,currency)})`);
   }
-
-  const memberBalances = resolveTripReportMemberBalances(
-    trip,
-    options?.settlement,
-  );
-  const usingSettlement = memberBalances.some(
-    (b) => b.balanceSource === 'settlement',
-  );
-  lines.push(
-    '',
-    usingSettlement
-      ? '--- MEMBER BALANCES (SETTLE UP OUTSTANDING) ---'
-      : '--- MEMBER BALANCES (NET BEFORE SETTLEMENTS) ---',
-  );
-  for (const row of memberBalances) {
-    const net = row.outstandingNet;
-    const status =
-      net > 0.005
-        ? `Gets back ${formatCurrency(net, currency)}`
-        : net < -0.005
-          ? `Owes ${formatCurrency(Math.abs(net), currency)}`
-          : 'Settled';
-    const preNetDiffers =
-      Math.abs(row.outstandingNet - row.preSettlementNet) > 0.005;
-    const preNetLabel = preNetDiffers
-      ? ` | Net before settlements: ${row.preSettlementNet >= 0 ? '+' : '-'}${formatCurrency(Math.abs(row.preSettlementNet), currency)}`
-      : '';
-    lines.push(
-      `• ${row.name}: ${status} (Paid: ${formatCurrency(row.paidBase, currency)} | Expense share: ${formatCurrency(row.shareBase, currency)}${preNetLabel})`,
-    );
-  }
-
   lines.push('', 'Generated with Wakeru');
   return lines.join('\n');
 }
@@ -266,103 +245,38 @@ export function buildTripHtmlReport(
   expenses: IExpense[] = [],
   options?: TripReportOptions,
 ): string {
-  const currency = trip.baseCurrency || trip.currency || 'INR';
-  const reportedTotal = trip.totalSpentBase ?? trip.spentBase;
-  const reportedSpend = typeof reportedTotal === 'number' && Number.isFinite(reportedTotal)
-    ? formatCurrency(reportedTotal, currency) : 'Unavailable';
-  const budget = trip.totalBudget ?? trip.budget;
-
-  const reconciliationHtml = options?.reconciliation ? buildReconciliationReportLines(options.reconciliation,trip.stops).map(line=>`<p>${escapeHtml(line)}</p>`).join('') : null;
-
-  const expensesHtml = expenses.length
-    ? expenses
-        .map((exp) => {
-          const amt = getSafeNum(exp.amountBase ?? exp.convertedAmountBase ?? exp.amount);
-          const cat = escapeHtml(exp.category || 'other');
-          const paidBy = escapeHtml(exp.paidByName || 'Member');
-          return `
-            <div class="list-item">
-              <div class="item-left">
-                <div>
-                  <div class="item-title">${escapeHtml(exp.title || 'Expense')}</div>
-                  <div class="item-subtitle">${cat} &bull; Paid by ${paidBy}${exp.date ? ` &bull; ${escapeHtml(formatDate(exp.date))}` : ''}</div>
-                </div>
-              </div>
-              <div class="item-right">
-                <div class="item-amount">${escapeHtml(formatCurrency(amt, currency))}</div>
-              </div>
-            </div>`;
-        })
-        .join('')
-    : '<div class="empty">No expenses logged yet</div>';
-
-  const stopsHtml = trip.stops?.length
-    ? trip.stops
-        .map((stop) => {
-          const localAmt = getSafeNum(stop.totalSpentLocal);
-          const baseAmt = getSafeNum(stop.totalSpentBase);
-          const stopCur = escapeHtml(stop.currency || currency);
-          const expCount = getSafeNum(stop.expenseCount);
-          const emoji = escapeHtml(stop.emoji || '📍');
-          const name = escapeHtml(getStopDisplayLabel(stop, trip.title));
-          return `
-            <div class="list-item">
-              <div class="item-left">
-                <span class="item-emoji">${emoji}</span>
-                <div>
-                  <div class="item-title">${name}</div>
-                  <div class="item-subtitle">${expCount} expenses</div>
-                </div>
-              </div>
-              <div class="item-right">
-                <div class="item-amount">${localAmt.toLocaleString()} ${stopCur}</div>
-                <div class="item-subtitle">${escapeHtml(formatCurrency(baseAmt, currency))}</div>
-              </div>
-            </div>`;
-        })
-        .join('')
-    : '<div class="empty">No stops added yet</div>';
-
-  const memberBalances = resolveTripReportMemberBalances(
-    trip,
-    options?.settlement,
-  );
-  const usingSettlement = memberBalances.some(
-    (b) => b.balanceSource === 'settlement',
-  );
-  const membersHtml = memberBalances
-    .map((row) => {
-      const net = row.outstandingNet;
-      const initial = escapeHtml(row.name.slice(0, 1).toUpperCase());
-      let badgeClass = 'settled';
-      let badgeText = 'Settled';
-      if (net > 0.005) {
-        badgeClass = 'gets-back';
-        badgeText = `Gets back ${formatCurrency(net, currency)}`;
-      } else if (net < -0.005) {
-        badgeClass = 'owes';
-        badgeText = `Owes ${formatCurrency(Math.abs(net), currency)}`;
-      }
-      const preNetDiffers =
-        Math.abs(row.outstandingNet - row.preSettlementNet) > 0.005;
-      const preNetSuffix = preNetDiffers
-        ? ` &bull; Net before settlements: ${row.preSettlementNet >= 0 ? '+' : '-'}${escapeHtml(formatCurrency(Math.abs(row.preSettlementNet), currency))}`
-        : '';
-      return `
-        <div class="list-item">
-          <div class="item-left">
-            <span class="avatar-fallback">${initial}</span>
-            <div>
-              <div class="item-title">${escapeHtml(row.name)}</div>
-              <div class="item-subtitle">Paid: ${escapeHtml(formatCurrency(row.paidBase, currency))} &bull; Expense share: ${escapeHtml(formatCurrency(row.shareBase, currency))}${preNetSuffix}</div>
-            </div>
-          </div>
-          <div class="item-right">
-            <span class="badge ${badgeClass}">${escapeHtml(badgeText)}</span>
-          </div>
-        </div>`;
-    })
-    .join('');
+  const currency = currentCurrency(trip);
+  const reportedSpend = money(major(exactMinor(trip.totalSpentBase ?? trip.spentBase,currency),currency),currency);
+  const budget = major(exactMinor(trip.totalBudget ?? trip.budget,currency),currency);
+  const coverage = options?.expenseCoverage ?? 'partial';
+  const rows = reportExpenses(trip,expenses,coverage);
+  const reconciliationHtml = buildReconciliationReportLines(reportReconciliation(trip,options?.reconciliation),trip.stops)
+    .map(line=>`<p>${escapeHtml(line)}</p>`).join('');
+  const settlement = verifiedTripSettlement(trip,options?.settlement);
+  const expensesHtml = rows.length ? rows.map(row=>`
+    <div class="list-item"><div class="item-left"><div>
+      <div class="item-title">${escapeHtml(row.title)}</div>
+      <div class="item-subtitle">${escapeHtml(row.category)} &bull; Paid by ${escapeHtml(row.paidBy)} &bull; ${escapeHtml(row.date)}</div>
+    </div></div><div class="item-right"><div class="item-amount">${escapeHtml(money(row.amount,currency))}</div></div></div>`).join('') : '<div class="empty">No verified shared expense rows in this report.</div>';
+  const stopsHtml = trip.stops?.length ? trip.stops.map(stop=>{
+    const localCurrency=validOverviewCurrency(stop.currency);
+    const localAmount=major(exactMinor(stop.totalSpentLocal,localCurrency),localCurrency);
+    const baseAmount=major(exactMinor(stop.totalSpentBase,currency),currency);
+    const count=typeof stop.expenseCount==='number'&&Number.isSafeInteger(stop.expenseCount)&&stop.expenseCount>=0?String(stop.expenseCount):'Unavailable';
+    return `<div class="list-item"><div class="item-left"><div>
+      <div class="item-title">${escapeHtml(getStopDisplayLabel(stop,trip.title))}</div>
+      <div class="item-subtitle">${count} expenses</div>
+    </div></div><div class="item-right"><div class="item-amount">${escapeHtml(money(localAmount,localCurrency))}</div>
+    <div class="item-subtitle">${escapeHtml(money(baseAmount,currency))}</div></div></div>`;
+  }).join('') : '<div class="empty">No stops added yet</div>';
+  const membersHtml=resolveTripReportMemberBalances(trip,options?.settlement).map(row=>{
+    const net=row.outstandingNet;
+    const badgeClass=net===null?'unavailable':net>0?'gets-back':net<0?'owes':'settled';
+    return `<div class="list-item"><div class="item-left"><div>
+      <div class="item-title">${escapeHtml(row.name)}</div>
+      <div class="item-subtitle">Paid: ${escapeHtml(money(row.paidBase,currency))} &bull; Expense share: ${escapeHtml(money(row.shareBase,currency))} &bull; Net before settlements: ${escapeHtml(preSettlementLabel(row,currency))}</div>
+    </div></div><div class="item-right"><span class="badge ${badgeClass}">${escapeHtml(balanceLabel(row,currency))}</span></div></div>`;
+  }).join('');
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -392,6 +306,7 @@ export function buildTripHtmlReport(
     .badge { display: inline-block; padding: 4px 10px; border-radius: 9999px; font-size: 12px; font-weight: 700; }
     .badge.gets-back { background: #dcfce7; color: #166534; }
     .badge.owes { background: #fee2e2; color: #991b1b; }
+    .badge.unavailable { background: #fff7ed; color: #9a3412; }
     .badge.settled { background: #f1f5f9; color: #475569; }
     .empty { color: #64748b; font-size: 13px; padding: 8px 0; }
     .footer { text-align: center; margin-top: 28px; font-size: 12px; color: #64748b; }
@@ -402,7 +317,7 @@ export function buildTripHtmlReport(
   <div class="container">
     <div class="header">
       <h1 class="title">${escapeHtml(trip.title)}</h1>
-      <div class="date">${escapeHtml(formatDateRange(trip.startDate, trip.endDate))}</div>
+      <div class="date">${escapeHtml(reportStatus(trip))} &bull; ${escapeHtml(formatDateRange(trip.startDate, trip.endDate))} &bull; Base currency: ${escapeHtml(currency??'Unavailable')}</div>
     </div>
     <div class="summary-grid">
       <div class="stat-box">
@@ -411,12 +326,14 @@ export function buildTripHtmlReport(
       </div>
       <div class="stat-box">
         <div class="stat-label">Trip Budget</div>
-        <div class="stat-value">${budget && budget > 0 ? escapeHtml(formatCurrency(budget, currency)) : 'Not set'}</div>
+        <div class="stat-value">${escapeHtml(money(budget,currency))}</div>
       </div>
     </div>
+    <p class="empty">Reported totals are distinct from verified shared spend.</p>
     ${reconciliationHtml ? `<div class="card"><h2 class="section-title">Shared Spend Reconciliation</h2>${reconciliationHtml}</div>` : ''}
     <div class="card">
-      <h2 class="section-title">Loaded Expense Records (${expenses.length})</h2>
+      <h2 class="section-title">Shared Loaded Expense Records (${rows.length})</h2>
+      <p class="empty">${escapeHtml(reportCoverage(coverage))}</p>
       ${expensesHtml}
     </div>
     <div class="card">
@@ -424,7 +341,9 @@ export function buildTripHtmlReport(
       ${stopsHtml}
     </div>
     <div class="card">
-      <h2 class="section-title">${usingSettlement ? 'Member Balances (Outstanding · Settle Up)' : 'Member Balances (Before Settlements)'}</h2>
+      <h2 class="section-title">${settlement.ready ? 'Member Balances (Outstanding · Settle Up)' : 'Member Balances (Before Settlements; Current Outstanding Unavailable)'}</h2>
+      <p>Confirmed transfers recorded: ${escapeHtml(money(settlement.confirmed,currency))}</p>
+      <p>Outstanding transfers: ${escapeHtml(money(settlement.outstanding,currency))}</p>
       ${membersHtml}
     </div>
     <div class="footer">Generated with Wakeru</div>

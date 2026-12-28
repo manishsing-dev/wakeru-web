@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { workspaceChecklist } from './fixtures/vendorWorkspace';
 import { readFile } from 'node:fs/promises';
 
 const base = '/vendor/businesses/biz_qa';
@@ -49,7 +50,7 @@ for (const { currency, initial, edited, createdMinor, editedMinor } of [
       }
       const payload = route.request().postDataJSON();
       creates.push(payload);
-      service = { ...payload, id: 'svc_price' };
+      service = { ...payload, id: 'svc_price', businessId:'biz_qa' };
       return ok(route, service);
     });
     await page.route('**/api/v1/services/businesses/biz_qa/manage', route => ok(route, service ? [service] : []));
@@ -253,18 +254,12 @@ test('launch checklist routes map and photo requirements to their own editors', 
   let coordinates: { latitude?: number; longitude?: number } = {};
   await page.route(/\/api\/v1\/vendor\/businesses\/biz_qa(?:\?.*)?$/, route => {
     if (route.request().method() === 'PATCH') coordinates = route.request().postDataJSON();
-    return ok(route, { id: 'biz_qa', businessName: 'Fixture Hotel', status: 'draft', ...coordinates });
+    return ok(route, { id: 'biz_qa', businessName: 'Fixture Hotel', status: 'draft', regionCode: 'IN', ...coordinates });
   });
   await page.route('**/api/v1/vendor/businesses/biz_qa/setup-checklist', route => {
-    const profile = {
-      key: 'business_profile', title: 'Business Profile & Photos', status: 'action_required',
-      completed: false, ctaLabel: 'Upload Photos', href: base,
-      missingItems: coordinates.latitude ? ['At least 1 venue photo'] : ['Map pin coordinates', 'At least 1 venue photo'],
-    };
-    return ok(route, {
-      businessId: 'biz_qa', businessName: 'Fixture Hotel', completedCount: 0, totalCount: 1,
-      progressPercent: 0, lifecycle: { tone: 'neutral', label: 'Draft' }, nextStep: profile, steps: [profile],
-    });
+    return ok(route, workspaceChecklist('biz_qa', 'Fixture Hotel', {
+      missingProfile: coordinates.latitude ? ['At least 1 venue photo'] : ['Map pin coordinates', 'At least 1 venue photo'],
+    }));
   });
   await page.route('**/api/v1/vendor/businesses/biz_qa/media', route => ok(route, []));
   await page.goto(base + '/overview');
@@ -433,7 +428,7 @@ test('private draft preview explains unavailable booking', async ({ page }) => {
     id: 'biz_qa', businessName: 'QA Studio', category: 'photographer', status: 'draft', city: 'Goa',
   }));
   await page.route('**/api/v1/services/businesses/biz_qa/manage', route => ok(route, [
-    { id: 'photo', name: 'Private session', status: 'draft', serviceType: 'package', basePriceMinor: 1234, currency: 'INR' },
+    { id: 'photo', businessId:'biz_qa', name: 'Private session', status: 'draft', serviceType: 'package', basePriceMinor: 1234, currency: 'INR' },
   ]));
   await page.goto(base + '/preview');
   await expect(page.getByText('Draft · Not visible to travelers')).toBeVisible();
@@ -503,12 +498,16 @@ test('guided listing recovery does not create from a failed directory or silentl
     }
     return unavailable ? fail(route) : route.fulfill({ json: { success: true, data: rows, pagination: { page: 1, limit: 20, total: 2, totalPages: 1 } } });
   });
+  await page.route(/\/api\/v1\/vendor\/businesses\/photo_draft(?:\?.*)?$/, route =>
+    ok(route, { ...rows[1], verificationStatus: 'pending', kycState: 'DRAFT' }));
+  await page.route('**/api/v1/vendor/businesses/photo_draft/setup-checklist', route =>
+    ok(route, workspaceChecklist('photo_draft', 'Fixture Photographer', { missingDocs: true, missingServices: true })));
   await page.goto('/vendor/onboarding?step=4');
   await expect(page.getByText('Could not verify saved listings')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create Draft & Continue' })).toHaveCount(0);
   unavailable = false;
   await page.getByRole('button', { name: 'Try Again' }).click();
-  const next = page.getByRole('button', { name: 'Continue to KYC' });
+  const next = page.getByRole('button', { name: 'Resume listing setup' });
   const hotel = page.getByRole('button', { name: /Fixture Hotel/ });
   const photo = page.getByRole('button', { name: /Fixture Photographer/ });
   await expect(hotel).toHaveAttribute('aria-pressed', 'false');
@@ -518,9 +517,12 @@ test('guided listing recovery does not create from a failed directory or silentl
   await expect(photo).toHaveAttribute('aria-pressed', 'true');
   await expect(hotel).toHaveAttribute('aria-pressed', 'false');
   await next.click();
-  await expect(page).toHaveURL(/step=5&businessId=photo_draft/);
+  await expect(page).toHaveURL(/\/vendor\/businesses\/photo_draft\/overview$/);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Identity & Verification (KYC)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Fixture Photographer', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Listing setup checklist' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add Service', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'View Public Page' })).toHaveCount(0);
   expect(writes).toBe(0);
 });
 
@@ -960,4 +962,45 @@ test('availability verifies current scope before writes and rejects invalid slot
   await page.locator('#ov-svc').selectOption('');
   await expect(publish).toBeDisabled();
   await expect(page.getByText('Select a specific service above to manage time slots.')).toBeVisible();
+});
+
+test('launch preview requires exact approval, current scoped vendor proof and precise booking price', async ({page})=>{
+  let mode:'normal'|'inconsistent'|'foreign'|'invalid-price'|'quote'|'unavailable-checklist'='normal';
+  const requests:string[]=[];
+  await page.route('**/api/v1/**', route => {
+    const path=new URL(route.request().url()).pathname;
+    if (route.request().method()!=='GET') requests.push(route.request().method()+' '+path);
+    if(path.endsWith('/auth/me'))return ok(route,{user:{id:'usr_vendor_qa',_id:'usr_vendor_qa',role:'vendor',roles:['vendor'],name:'QA',email:'vendor@wakeru.test'}});
+    if(path.includes('/vendor/session'))return ok(route,{hasVendorAccount:true,vendor:{id:'ven_qa',regionCode:'IN',businessName:'Synthetic property'},role:'vendor',authenticated:true});
+    if(path.includes('/platform/flags'))return ok(route,{adsEnabled:true,marketplaceEnabled:true});
+    if(path.endsWith(base))return ok(route,{id:'biz_qa',vendorId:'ven_qa',regionCode:'IN',category:'hotel',businessName:'Synthetic property',status:'active',verificationStatus:'verified',kycState:mode==='inconsistent'?'DRAFT':'APPROVED_LIVE',isOpen:true,listingPaymentMode:'DIRECT'});
+    if(path.endsWith('/setup-checklist'))return mode==='unavailable-checklist'?fail(route):ok(route,{businessId:'biz_qa',completedCount:6,totalCount:6,lifecycle:{stage:'live',isPubliclyVisible:true,isLiveOrApproved:true}});
+    if(path.endsWith('/manage'))return ok(route,[{id:'svc_qa',businessId:mode==='foreign'?'wrong_listing':'biz_qa',serviceName:'Synthetic service',serviceType:'room',status:'published',isAvailable:true,basePriceMinor:mode==='invalid-price'||mode==='quote'?0:1250,currency:'JPY',priceUnit:'per night'}]);
+    if(path.endsWith('/services/catalog'))return ok(route,{regionCode:'IN',source:'database',version:'v1',businessCategory:{slug:'hotel',mappingStatus:'mapped'},
+      serviceTypes:[{slug:'room',label:'Room',isActive:true,blueprintSlug:'stay',capabilities:{isQuoteOnly:mode==='quote',supportsTimeSlots:false}}],priceUnits:[],facilities:[]});
+    return ok(route,[]);
+  });
+  await page.goto(base+'/preview');
+  await expect(page.getByRole('button',{name:'Open Public URL'})).toBeVisible();
+  await expect(page.getByText('Booking request · availability required')).toBeVisible();
+  mode='invalid-price';
+  await page.reload();
+  await expect(page.getByText('Preview only · Booking unavailable')).toBeVisible();
+  mode='quote';
+  await page.reload();
+  await expect(page.getByText('Quote on request').first()).toBeVisible();
+  mode='unavailable-checklist';
+  await page.reload();
+  await expect(page.getByText('Private preview · Public visibility not confirmed')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Open Public URL'})).toHaveCount(0);
+  await expect(page.getByText('Booking mode unverified')).toBeVisible();
+  mode='inconsistent';
+  await page.reload();
+  await expect(page.getByText('Approval unconfirmed')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Open Public URL'})).toHaveCount(0);
+  mode='foreign';
+  await page.reload();
+  await expect(page.getByText('Services unavailable',{exact:true})).toBeVisible();
+  await expect(page.getByText('Synthetic service')).toHaveCount(0);
+  expect(requests.filter(request=>/\/vendor\/businesses\/biz_qa|\/services\/businesses\/biz_qa/.test(request))).toHaveLength(0);
 });

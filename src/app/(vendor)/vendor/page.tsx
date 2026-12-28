@@ -14,9 +14,9 @@ import {
   useVendorDashboardSummary,
   useVendorOrganization,
   useVendorSession,
-  useVendorSetupChecklist,
   useVendorWallet,
 } from '@/hooks/useLocal';
+import { useVerifiedLaunchChecklist } from '@/features/vendor/useVerifiedLaunchChecklist';
 import { SetupChecklistCard } from '@/features/vendor/SetupChecklistCard';
 import {
   lifecycleToneToBadgeVariant,
@@ -106,6 +106,7 @@ export default function VendorDashboardPage() {
   const {
     data: bizPage,
     isLoading: bizLoading,
+    isFetching: bizFetching,
     error: bizError,
     refetch: refetchBusinesses,
   } = useVendorBusinessesSummary(
@@ -139,13 +140,14 @@ export default function VendorDashboardPage() {
   const primaryIncompleteBusiness = useMemo(
     () =>
       businesses.find(
-        (b) => !resolveUnifiedBusinessLifecycle(b).isLiveOrApproved,
+        (b) => !resolveUnifiedBusinessLifecycle(b).isPubliclyVisible,
       ) ?? businesses[0],
     [businesses],
   );
-  const { data: primaryChecklist } = useVendorSetupChecklist(
-    hasVendor ? primaryIncompleteBusiness?.id : undefined,
+  const primaryChecklistRead = useVerifiedLaunchChecklist(
+    hasVendor && !bizFetching && !bizError ? primaryIncompleteBusiness?.id : undefined,
   );
+  const primaryChecklist = primaryChecklistRead.data;
   const pagination = bizPage?.pagination;
 
   const totalCount=dashSummary?.businessesCount??null;
@@ -620,8 +622,10 @@ export default function VendorDashboardPage() {
         ariaLabel="Vendor performance summary"
       />
 
-      {primaryChecklist && primaryChecklist.businessId===primaryIncompleteBusiness?.id && !primaryChecklist.lifecycle.isLiveOrApproved ? (
+      {primaryChecklist && primaryChecklist.businessId === primaryIncompleteBusiness?.id && !primaryChecklist.lifecycle.isPubliclyVisible ? (
         <SetupChecklistCard checklist={primaryChecklist} compact />
+      ) : primaryIncompleteBusiness && !primaryChecklistRead.isLoading && primaryChecklistRead.isError ? (
+        <p role="status" className="text-xs text-muted">Launch checklist unavailable. Open the listing workspace to check requirements.</p>
       ) : null}
 
       {dashSummary?.financialSummaryAccess==='restricted'?<p className="text-xs text-muted">Booking preview unavailable for this current role.</p>:null}

@@ -21,7 +21,6 @@ import {
   useUpdateVendorProfile,
   useVendorBusinessesSummary,
   useVendorOrganization,
-  useVendorPayouts,
   useVendorProfile,
   useVendorSession,
   useVerifyVendorPhoneOtp,
@@ -55,7 +54,7 @@ const STEP_META: Array<{
   { step: 3, title: 'Verify Contact', shortTitle: 'Verify', optional: false },
   { step: 4, title: 'First Listing', shortTitle: 'Listing', optional: false },
   { step: 5, title: 'Identity & KYC', shortTitle: 'KYC', optional: true },
-  { step: 6, title: 'Payouts & Launch', shortTitle: 'Launch', optional: true },
+  { step: 6, title: 'Launch Requirements', shortTitle: 'Review', optional: true },
 ];
 
 
@@ -97,7 +96,6 @@ export function VendorOnboardingWizard() {
     { page: 1, limit: 20 },
     hasVendor,
   );
-  const { data: payoutsData } = useVendorPayouts(hasVendor);
 
   const activateBusinessMode = useActivateBusinessMode();
   const registerVendor = useRegisterVendor();
@@ -163,7 +161,8 @@ export function VendorOnboardingWizard() {
       selectedBusinessId ? businesses.find((b)=>b.id===selectedBusinessId)??null : bizPage?.pagination.total === 1 ? businesses[0]??null : null,
     [businesses, selectedBusinessId, bizPage?.pagination.total],
   );
-  const activeBusinessId = activeBusiness?.id || '';
+  const selectedId = activeBusiness?.id ?? '';
+  const activeBusinessId = !bizFetching && !bizError && bizPage && /^[A-Za-z0-9_-]+$/.test(selectedId) ? selectedId : '';
 
   const {
     data: verificationRaw,
@@ -217,38 +216,32 @@ export function VendorOnboardingWizard() {
   const verifData = (verificationRaw || {}) as {
     status?: string;
     kycState?: string | null;
-    requiredDocuments?: Array<{ key: string; label: string }>;
+    requiredDocuments?: Array<{ key: string; label: string; isRequired: boolean }>;
     listingLaunch?: { requiresPayoutVerification: boolean | null; blocker: string | null };
     verificationRecord?: {
       documents?: Array<{ documentType: string; status: string }>;
     } | null;
   };
   const verifStatus = String(
-    verifData.status || activeBusiness?.verificationStatus || 'pending',
+    verifData.status || '',
   ).toLowerCase();
   const verifKycState = String(
-    verifData.kycState || activeBusiness?.kycState || '',
+    verifData.kycState || '',
   ).toUpperCase();
-  const kycVerified = verifStatus === 'verified' || verifKycState === 'APPROVED_LIVE';
-  const kycUnderReview = verifStatus === 'under_review' || verifKycState === 'UNDER_REVIEW';
-  const kycDone = kycVerified || kycUnderReview;
+  const kycVerified = verifStatus === 'verified' && verifKycState === 'APPROVED_LIVE';
+  const kycUnderReview = verifStatus === 'under_review' && verifKycState === 'UNDER_REVIEW';
+  const kycDone = kycVerified;
 
-  const payoutAccount = (
-    payoutsData as {
-      payoutAccount?: {
-        upiId?: string;
-        accountNumberLast4?: string;
-        bankAccountNumber?: string;
-        iban?: string;
-      };
-    } | undefined
-  )?.payoutAccount;
-  const payoutDone = Boolean(
-    payoutAccount?.upiId ||
-      payoutAccount?.accountNumberLast4 ||
-      payoutAccount?.bankAccountNumber ||
-      payoutAccount?.iban,
-  );
+  const requiredDocuments = verifData.requiredDocuments?.filter(doc => doc.isRequired) ?? [];
+  const launchPolicy = verificationRaw ? verifData.listingLaunch : undefined;
+  const payoutRequired = launchPolicy?.requiresPayoutVerification === true;
+  const paymentExplanation = typeof launchPolicy?.blocker === 'string' && launchPolicy.blocker.trim()
+    ? launchPolicy.blocker
+    : launchPolicy?.blocker === null && launchPolicy.requiresPayoutVerification === false
+      ? 'Payout verification is not required by the current listing payment policy.'
+      : payoutRequired
+        ? 'Payout verification is required. Review its current status in the listing workspace.'
+        : 'Payment requirements are unconfirmed. Open listing verification for the current options.';
 
   const completionMap: Record<WizardStep, boolean> = {
     1: accountDone,
@@ -256,7 +249,7 @@ export function VendorOnboardingWizard() {
     3: contactVerified,
     4: listingDone,
     5: kycDone,
-    6: Boolean(verifData.listingLaunch && !verifData.listingLaunch.blocker),
+    6: false, // Launch readiness is a separate server-verified decision in the listing workspace.
   };
 
   const firstIncompleteStep: WizardStep = !accountDone
@@ -265,11 +258,7 @@ export function VendorOnboardingWizard() {
       ? 2
       : !contactVerified
         ? 3
-        : !listingDone
-          ? 4
-          : !kycDone
-            ? 5
-            : 6;
+        : 4;
   const activeStep: WizardStep = hasVendor
     ? (manualStep ?? firstIncompleteStep)
     : 1;
@@ -477,21 +466,22 @@ export function VendorOnboardingWizard() {
   }
 
   const requiredDoneCount = [accountDone, brandDone, contactVerified, listingDone].filter(Boolean).length;
-  const totalDoneCount = STEP_META.filter((item) => completionMap[item.step]).length;
-  const progressPct = Math.round((totalDoneCount / STEP_META.length) * 100);
+  const stepStatus = (step: WizardStep) => step === 5
+    ? kycDone ? 'Verified' : kycUnderReview ? 'In review' : 'Optional for draft'
+    : step === 6 ? 'Separate review' : completionMap[step] ? 'Done' : 'Required';
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <PageHeader
         pattern
         eyebrow="Partner Onboarding"
-        title="Complete Vendor Registration"
-        subtitle="Set up your account, brand profile, contact verification, first listing, and optional KYC/payouts in one guided flow."
+        title="Set up your vendor workspace"
+        subtitle="Save a private listing, prepare services and photos, then review its requirements before requesting verification."
         backLabel="Vendor Hub"
         onBack={() => router.push('/vendor')}
         actions={
           <Badge variant={requiredDoneCount === 4 ? 'success' : 'warning'} size="sm">
-            {totalDoneCount} / {STEP_META.length} complete ({progressPct}%)
+            {requiredDoneCount} of 4 draft setup steps complete
           </Badge>
         }
       />
@@ -541,7 +531,7 @@ export function VendorOnboardingWizard() {
                       {item.shortTitle}
                     </span>
                     <span className="block text-[10px] text-tertiary">
-                      {item.optional ? 'Optional' : done ? 'Done' : 'Required'}
+                      {stepStatus(item.step)}
                     </span>
                   </span>
                 </button>
@@ -894,13 +884,18 @@ export function VendorOnboardingWizard() {
               })}
               {!activeBusinessId && <p role="status" className="text-sm text-secondary">Select the listing you want to continue.</p>}
               {bizPage.pagination.total > businesses.length && <Button type="button" variant="outline" size="sm" onClick={() => router.push('/vendor/businesses')}>View all saved listings</Button>}
-              <div className="flex justify-between pt-2">
+              <div className="flex flex-wrap justify-between gap-2 pt-2">
                 <Button type="button" variant="outline" size="sm" onClick={() => goToStep(3)}>
                   Back
                 </Button>
-                <Button type="button" variant="primary" size="sm" disabled={!activeBusinessId || bizFetching} onClick={() => goToStep(5)}>
-                  Continue to KYC
-                </Button>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button type="button" variant="outline" size="sm" disabled={!activeBusinessId} onClick={() => router.push(`/vendor/businesses/${activeBusinessId}/preview`)}>
+                    Preview listing
+                  </Button>
+                  <Button type="button" variant="primary" size="sm" disabled={!activeBusinessId} onClick={() => router.push(`/vendor/businesses/${activeBusinessId}/overview`)}>
+                    Resume listing setup
+                  </Button>
+                </div>
               </div>
             </div>
           ) : (
@@ -1023,7 +1018,7 @@ export function VendorOnboardingWizard() {
               Identity &amp; Verification (KYC)
             </Typography>
             <Typography variant="bodySm" color="textSecondary">
-              You do not need documents to save a draft listing. Submit verification when you are ready for the Verified badge or online payouts.
+              You do not need documents to save a private draft. Prepare your services and photos first. Verification and publication are separate steps.
             </Typography>
           </div>
 
@@ -1035,16 +1030,11 @@ export function VendorOnboardingWizard() {
               },
               {
                 title: '2. Wakeru Verified Badge',
-                desc: 'Submit category-specific proof (PAN / Passport / DL / Masked Aadhaar — never unmasked Aadhaar).',
+                desc: 'Check the listing’s category-specific requirements. Use Masked Aadhaar only when requested; never upload unmasked Aadhaar.',
               },
               {
-                title: '3. Online Payouts',
-                desc: verifData.listingLaunch?.blocker ??
-                  (verifData.listingLaunch?.requiresPayoutVerification === false
-                    ? 'Payout verification is optional for this listing.'
-                    : verifData.listingLaunch?.requiresPayoutVerification === true
-                      ? 'Wakeru-collected listings require verified payout details.'
-                      : 'Open listing verification to select a payment mode and see the required checks.'),
+                title: '3. Payment requirements',
+                desc: paymentExplanation,
               },
             ].map((tier) => (
               <div
@@ -1078,12 +1068,12 @@ export function VendorOnboardingWizard() {
               <div>
                 <p className="text-sm font-semibold text-primary">
                   {activeBusiness?.businessName || 'Selected listing'} ·{' '}
-                  {kycVerified ? 'Verified' : kycUnderReview ? 'Under Review' : 'Pending'}
+                  {kycVerified ? 'Verified' : kycUnderReview ? 'Under Review' : verificationRaw ? 'Not verified' : 'Unconfirmed'}
                 </p>
                 <p className="text-xs text-secondary">
-                  {(verifData.requiredDocuments || []).length > 0
-                    ? `Required for Verified badge: ${(verifData.requiredDocuments || []).map((d) => d.label).join(', ')}`
-                    : 'No category-specific documents returned yet.'}
+                  {requiredDocuments.length > 0
+                    ? `Required for review: ${requiredDocuments.map((d) => d.label).join(', ')}`
+                    : verificationRaw ? 'No mandatory documents listed by the current response. Review the full checklist.' : 'Current document requirements are unconfirmed.'}
                 </p>
               </div>
               <Button
@@ -1102,7 +1092,7 @@ export function VendorOnboardingWizard() {
               Back
             </Button>
             <Button type="button" variant="primary" size="sm" onClick={() => goToStep(6)}>
-              {kycDone ? 'Continue to Payouts' : 'Skip for Now & Continue'}
+              Review launch requirements
             </Button>
           </div>
         </Card>
@@ -1116,10 +1106,10 @@ export function VendorOnboardingWizard() {
               Step 6 · Final Review
             </Badge>
             <Typography variant="h2" weight="bold" color="textPrimary">
-              Payout Setup &amp; Launch Summary
+              Review launch requirements
             </Typography>
             <Typography variant="bodySm" color="textSecondary">
-              Bank/UPI details are only needed before withdrawing earnings from online bookings. Linked Wakeru accounts verify via your Wakeru password, Google, or email confirmation — never a separate partner password.
+              Your draft progress is separate from approval or publication. Open the individual listing’s workspace to see its service, media, identity and payment requirements. Nothing is submitted or published here.
             </Typography>
           </div>
 
@@ -1129,23 +1119,20 @@ export function VendorOnboardingWizard() {
           >
             <div>
               <p className="text-sm font-semibold text-primary">
-                Bank / UPI Payout Account
+                Listing payment requirements
               </p>
               <p className="text-xs text-secondary">
-                {verifData.listingLaunch?.blocker ?? (verifData.listingLaunch
-                  ? verifData.listingLaunch.requiresPayoutVerification
-                    ? 'Payout verification complete.'
-                    : 'Payout verification is optional for this listing.'
-                  : 'Open listing verification to check the launch requirements.')}
+                {paymentExplanation}
               </p>
             </div>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => router.push('/vendor/payouts')}
+              disabled={!activeBusinessId}
+              onClick={() => router.push(payoutRequired ? '/vendor/payouts' : `/vendor/businesses/${activeBusinessId}/verification`)}
             >
-              {payoutDone ? 'Manage Payouts' : 'Set Up Payouts'}
+              {payoutRequired ? 'View payout requirements' : 'Review listing payment policy'}
             </Button>
           </div>
 
@@ -1162,13 +1149,7 @@ export function VendorOnboardingWizard() {
                     {item.step}. {item.title}
                   </span>
                   <Badge variant={done ? 'success' : item.optional ? 'neutral' : 'warning'} size="sm">
-                    {done
-                      ? item.step === 5 && kycUnderReview
-                        ? 'In review'
-                        : 'Done'
-                      : item.optional
-                        ? 'Optional'
-                        : 'Pending'}
+                    {stepStatus(item.step)}
                   </Badge>
                 </li>
               );
@@ -1180,6 +1161,11 @@ export function VendorOnboardingWizard() {
               Back
             </Button>
             <div className="flex flex-wrap gap-2">
+              {activeBusinessId ? (
+                <Button type="button" variant="outline" size="sm" onClick={() => router.push(`/vendor/businesses/${activeBusinessId}/overview`)}>
+                  Open listing setup
+                </Button>
+              ) : null}
               {activeBusinessId ? (
                 <Button
                   type="button"
@@ -1196,7 +1182,7 @@ export function VendorOnboardingWizard() {
                 size="sm"
                 onClick={() => router.push('/vendor')}
               >
-                Finish &amp; Go to Vendor Hub
+                Return to Vendor Hub
               </Button>
             </div>
           </div>

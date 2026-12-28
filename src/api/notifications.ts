@@ -12,6 +12,7 @@ export interface NotificationActionButton {
 export interface NotificationItem {
   _id: string;
   id?: string;
+  notificationId?:string;
   userId: string;
   type: string;
   title: string;
@@ -38,6 +39,8 @@ export const notificationsApi = {
     ApiResponse<{
       notifications: NotificationItem[];
       unreadCount?: number;
+      viewerId?:string;
+      asOf?:string;
       pagination?: { total?: number; page: number; limit: number; hasMore?: boolean };
     }>
   > => {
@@ -54,7 +57,7 @@ export const notificationsApi = {
     return apiClient.get('/notifications/stats');
   },
 
-  markAsRead: async (notificationId: string): Promise<ApiResponse<void>> => {
+  markAsRead: async (notificationId: string): Promise<ApiResponse<{notification:{_id:string;id:string;notificationId?:string;userId:string;isRead:boolean;readAt:string|null}}>> => {
     return apiClient.post(`/notifications/${notificationId}/read`);
   },
 

@@ -1,7 +1,10 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useAuth } from '@/features/auth/AuthContext';
+import { useRegionStore } from '@/stores/region.store';
+import { getActiveQueryScope } from '@/lib/queryScope';
 import { useMyTrips } from '@/hooks/useTrips';
 import { useUploadReceipt } from '@/hooks/useReceipts';
 import { showToast } from '@/stores/toast.store';
@@ -20,49 +23,32 @@ const ACCEPTED_TYPES = new Set([
   'image/heic',
 ]);
 const MAX_SIZE_BYTES = 10 * 1024 * 1024;
-const PENDING_RECEIPT_STORAGE_KEY = 'wakeru_pending_receipt';
-
-export interface StagedReceiptPayload {
-  receiptId?: string;
-  tripId?: string;
-  previewDataUrl?: string;
-  fileName?: string;
-  merchant?: string;
-  totalAmount?: number;
-  taxAmount?: number;
-  date?: string;
-  category?: string;
-  items?: Array<{
-    name: string;
-    price: number;
-    quantity: number;
-  }>;
-}
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Failed to read selected file'));
-    reader.readAsDataURL(file);
-  });
-}
-
 export function ReceiptUploadClient({ initialTripId }: { initialTripId?: string }) {
+  const {user, isInitialized} = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  if (!isInitialized || !user?._id || user._id !== scope.userId) return <p>Sign in to upload a receipt.</p>;
+  return <ReceiptUploadForm key={JSON.stringify([scope.userId, scope.region, region, initialTripId])} initialTripId={initialTripId} />;
+}
+
+function ReceiptUploadForm({ initialTripId }: { initialTripId?: string }) {
   const router = useRouter();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
 
-  const { data: tripsPages } = useMyTrips();
+  const { data: tripsPages, isError: tripsError, isPlaceholderData: tripsPlaceholder } = useMyTrips();
   const trips = useMemo<ITrip[]>(
-    () => tripsPages?.pages.flatMap((p) => p?.trips || []) ?? [],
-    [tripsPages],
+    () => tripsError || tripsPlaceholder ? [] : tripsPages?.pages.flatMap((p) => p?.trips || []) ?? [],
+    [tripsPages, tripsError, tripsPlaceholder],
   );
 
   const [selectedTripId, setSelectedTripId] = useState<string>(initialTripId || '');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>('');
+  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [validationError, setValidationError] = useState<string>('');
 
   const { mutate: uploadReceipt, isPending: isUploading } = useUploadReceipt();
@@ -95,55 +81,29 @@ export function ReceiptUploadClient({ initialTripId }: { initialTripId?: string 
       return;
     }
 
-    let previewDataUrl = '';
-    if (selectedFile.type.startsWith('image/')) {
-      try {
-        previewDataUrl = await readFileAsDataUrl(selectedFile);
-      } catch {
-        previewDataUrl = '';
-      }
-    }
-
+    const scope = getActiveQueryScope();
+    const current = () => {
+      const now = getActiveQueryScope();
+      return mounted.current && scope.userId !== 'anon' && now.userId === scope.userId && now.region === scope.region;
+    };
+    if (!current()) return;
     uploadReceipt(
       { fileOrUri: selectedFile, tripId: selectedTripId || undefined },
       {
         onSuccess: (res) => {
-          const receiptObj = res?.receipt;
-          const receiptId =
-            receiptObj?.receiptId || receiptObj?._id || receiptObj?.id || '';
-          const ocr = receiptObj?.ocrData;
-
-          const staged: StagedReceiptPayload = {
-            receiptId: receiptId || undefined,
-            tripId: selectedTripId || undefined,
-            previewDataUrl: previewDataUrl || undefined,
-            fileName: selectedFile.name,
-            merchant: ocr?.merchantName,
-            totalAmount: ocr?.totalAmount,
-            taxAmount: ocr?.taxAmount,
-            date: ocr?.date,
-            items: (ocr?.extractedItems || []).map((it) => ({
-              name: it.name || 'Line item',
-              price: it.price ?? 0,
-              quantity: it.quantity ?? 1,
-            })),
-          };
-
-          try {
-            window.sessionStorage.setItem(
-              PENDING_RECEIPT_STORAGE_KEY,
-              JSON.stringify(staged),
-            );
-          } catch {
-            // sessionStorage quota exceeded; confirm page will still fetch via receiptId
+          if (!current()) return;
+          const receiptId = res?.receipt?.receiptId;
+          if (!receiptId) {
+            setValidationError('Upload was not confirmed with a receipt ID. Open your receipts and retry only after checking.');
+            return;
           }
-
           const params = new URLSearchParams();
           if (receiptId) params.set('receiptId', receiptId);
           if (selectedTripId) params.set('tripId', selectedTripId);
           router.push(`/receipts/confirm?${params.toString()}`);
         },
         onError: (err: unknown) => {
+          if (!current()) return;
           const message =
             err instanceof Error ? err.message : 'Receipt upload failed. Please try again.';
           setValidationError(message);

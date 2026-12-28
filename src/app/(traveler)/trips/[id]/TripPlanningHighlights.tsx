@@ -1,5 +1,6 @@
 'use client';
 
+import { verifiedPackingReadiness } from '@/lib/plannerPackingScope';
 import { formatCurrency, formatShortDate } from '@/lib/formatters';
 import type {
   IAccommodationDetail,
@@ -286,10 +287,7 @@ export function TripPlanningHighlights({
       count + ('items' in item ? item.items.length : 1),
     0,
   );
-  const progress = Math.min(
-    Math.max(plan.planningProgress?.overall ?? 0, 0),
-    100,
-  );
+  const progress = verifiedPackingReadiness(plan);
   const checkedItems = checklist.filter((item) => item.checked).length;
 
   return (
@@ -307,7 +305,7 @@ export function TripPlanningHighlights({
           className="text-xs font-semibold"
           style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
         >
-          {progress}% planning complete
+          {progress === undefined ? 'Readiness unavailable' : `${progress}% planning complete`}
         </span>
       </div>
 

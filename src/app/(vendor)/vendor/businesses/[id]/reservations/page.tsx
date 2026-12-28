@@ -4,10 +4,10 @@ import React,{use,useLayoutEffect,useRef,useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {APIError} from '@/api/client';
 import {localVendorApi} from '@/api/vendor';
-import {useVendorFinanceSession,useVendorReservationDetail,useVendorReservationPage} from '@/hooks/useLocal';
+import {useVendorBusinessDetail,useVendorFinanceSession,useVendorReservationDetail,useVendorReservationPage} from '@/hooks/useLocal';
 import {getActiveQueryScope} from '@/lib/queryScope';
 import type {VendorFinanceScope} from '@/lib/vendorFinanceScope';
-import {safeVendorReservation,sameReservationReview,isEligibleVendorCompletion,verifiedVendorCompletion,confirmsVendorCompletion,type SafeVendorReservation,VENDOR_RESERVATION_STATUSES,type VendorReservationFilter,type VendorReservationStatus,validReservationUtcRange} from '@/lib/vendorReservationProof';
+import {safeVendorReservation,sameReservationReview,isEligibleVendorCompletion,verifiedVendorCompletion,confirmsVendorCompletion,type SafeVendorReservation,VENDOR_RESERVATION_STATUSES,type VendorReservationFilter,type VendorReservationStatus,validReservationUtcRange,localReservationRange} from '@/lib/vendorReservationProof';
 import {Card,CardContent} from '@/design-system/components/Card';
 import {PageHeader} from '@/design-system/components/CompactShellPrimitives';
 import {Table,TableHeader,TableRow,TableHead,TableBody,TableCell} from '@/design-system/components/Table';
@@ -17,6 +17,8 @@ import {BusinessDetailDrawer} from '@/features/vendor/BusinessDetailDrawer';
 import {BusinessNavTabs} from '@/features/vendor/BusinessNavTabs';
 import {RetryErrorState,Skeleton} from '@/design-system/components/Feedback';
 import {formatMinorCurrency} from '@/lib/formatters';
+import {verifiedListingZone} from '@/lib/listingTimeZone';
+import {civilDateAt} from '@/lib/listingCivilTime';
 import {showToast} from '@/stores/toast.store';
 
 const RESERVATIONS_PAGE_SIZE=20;
@@ -29,7 +31,7 @@ function getReservationBadgeVariant(status:string):BadgeVariant{
 function displayAmount(value:SafeVendorReservation):string{
   return value.amountMinor!==null&&value.currency?formatMinorCurrency(value.amountMinor,value.currency):'Amount unavailable';
 }
-function displayDate(value:string|null):string{return value?new Date(value).toISOString().slice(0,10):'Date unavailable';}
+function displayDate(value:string|null,zone:string|null):string{return value?(civilDateAt(Date.parse(value),zone??'UTC')??'Date unavailable'):'Date unavailable';}
 
 export default function VendorReservationsPage({params,searchParams}:{params:Promise<{id:string}>;searchParams:Promise<{reservationId?:string|string[]}>}){
   const {id}=use(params);
@@ -38,9 +40,15 @@ export default function VendorReservationsPage({params,searchParams}:{params:Pro
   const session=useVendorFinanceSession();
   if(session.isLoading)return <Skeleton height={240}/>;
   if(!session.scope)return <RetryErrorState title="Vendor reservation access unavailable" message="Verify the current vendor account and region." isRetrying={session.isFetching} onRetry={()=>void session.refetch()}/>;
-  return <ScopedVendorReservationsPage key={JSON.stringify([session.scope,id,initialReservationId])} businessId={id} scope={session.scope} initialReservationId={initialReservationId}/>;
+  return <ListingReservations key={JSON.stringify([session.scope,id,initialReservationId])} businessId={id} scope={session.scope} initialReservationId={initialReservationId}/>;
 }
-function ScopedVendorReservationsPage({businessId,scope,initialReservationId}:{businessId:string;scope:VendorFinanceScope;initialReservationId:string|null}){
+function ListingReservations({businessId,scope,initialReservationId}:{businessId:string;scope:VendorFinanceScope;initialReservationId:string|null}){
+  const listing=useVendorBusinessDetail(businessId);
+  if(listing.isLoading)return <Skeleton height={240}/>;
+  const zone=verifiedListingZone(listing.data,{id:businessId,vendorId:scope.vendorId,regionCode:scope.region});
+  return <ScopedVendorReservationsPage key={zone??'unverified'} businessId={businessId} scope={scope} initialReservationId={initialReservationId} zone={zone}/>;
+}
+function ScopedVendorReservationsPage({businessId,scope,initialReservationId,zone}:{businessId:string;scope:VendorFinanceScope;initialReservationId:string|null;zone:string|null}){
   const router=useRouter();
   const mounted=useRef(false),actionLock=useRef(false);
   useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
@@ -61,10 +69,20 @@ function ScopedVendorReservationsPage({businessId,scope,initialReservationId}:{b
   };
   const applyArrival=()=>{
     if(!arrivalFrom&&!arrivalThrough){applyFilter(filter.status?{status:filter.status}:{});return;}
+    if(zone){
+      const range:VendorReservationFilter={status:filter.status,arrivalFromLocal:arrivalFrom,arrivalThroughLocal:arrivalThrough||undefined,arrivalTimeZone:zone};
+      if(!localReservationRange(range)){setFilterError('Enter an available listing-local start date and optional end date on or after it.');return;}
+      applyFilter(range);return;
+    }
     if(!validReservationUtcRange(arrivalFrom,arrivalThrough)){setFilterError('Enter a valid UTC arrival range with the start on or before the end.');return;}
     applyFilter({...filter,arrivalFromUtc:arrivalFrom,arrivalThroughUtc:arrivalThrough});
   };
-  const filtered=Boolean(filter.status||filter.arrivalFromUtc);
+  const quickArrival=(todayOnly:boolean)=>{
+    if(!zone)return;const day=civilDateAt(Date.now(),zone);if(!day)return;
+    setArrivalFrom(day);setArrivalThrough(todayOnly?day:'');
+    applyFilter({status:filter.status,arrivalFromLocal:day,arrivalThroughLocal:todayOnly?day:undefined,arrivalTimeZone:zone});
+  };
+  const filtered=Boolean(filter.status||filter.arrivalFromUtc||filter.arrivalFromLocal);
   const detail=useVendorReservationDetail(businessId,selectedReservationId,scope);
   const reservations=list.data?.items??[];
   const pagination=list.data?.pagination;
@@ -140,15 +158,16 @@ function ScopedVendorReservationsPage({businessId,scope,initialReservationId}:{b
             <option value="">All statuses</option><option value="confirmed">Confirmed</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option><option value="no_show">No show</option>
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-xs text-secondary">Arrival from (UTC)
-          <input aria-label="Arrival from (UTC)" type="date" className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-primary" value={arrivalFrom} disabled={Boolean(completingId)} onChange={event=>setArrivalFrom(event.target.value)}/>
+        <label className="flex flex-col gap-1 text-xs text-secondary">Arrival from ({zone??'UTC'})
+          <input aria-label={`Arrival from (${zone??'UTC'})`} type="date" className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-primary" value={arrivalFrom} disabled={Boolean(completingId)} onChange={event=>setArrivalFrom(event.target.value)}/>
         </label>
-        <label className="flex flex-col gap-1 text-xs text-secondary">Arrival through (UTC)
-          <input aria-label="Arrival through (UTC)" type="date" className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-primary" value={arrivalThrough} disabled={Boolean(completingId)} onChange={event=>setArrivalThrough(event.target.value)}/>
+        <label className="flex flex-col gap-1 text-xs text-secondary">Arrival through ({zone??'UTC'})
+          <input aria-label={`Arrival through (${zone??'UTC'})`} type="date" className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-primary" value={arrivalThrough} disabled={Boolean(completingId)} onChange={event=>setArrivalThrough(event.target.value)}/>
         </label>
+        {zone?<><Button size="sm" variant="outline" disabled={Boolean(completingId)} onClick={()=>quickArrival(true)}>Today</Button><Button size="sm" variant="outline" disabled={Boolean(completingId)} onClick={()=>quickArrival(false)}>Upcoming</Button></>:null}
         <Button size="sm" disabled={Boolean(completingId)} onClick={applyArrival}>Apply arrival range</Button>
         <Button size="sm" variant="outline" disabled={Boolean(completingId)} onClick={()=>{setArrivalFrom('');setArrivalThrough('');applyFilter({});}}>Clear filters</Button>
-        <p className="w-full text-xs text-secondary">Dates use UTC. Listing-local Today and Upcoming require a verified listing time zone.</p>
+        <p className="w-full text-xs text-secondary">{zone?`Arrival dates use ${zone}; leave the end blank for all later arrivals.`:'Listing-local calendar unavailable. Explicit UTC dates are still available.'}</p>
         {filterError?<p role="alert" className="w-full text-xs text-error">{filterError}</p>:null}
       </CardContent></Card>
       {actionError?<p role="alert" className="rounded-lg border border-feedback-error bg-feedback-error px-3 py-2 text-xs text-error">{actionError}</p>:null}
@@ -160,11 +179,11 @@ function ScopedVendorReservationsPage({businessId,scope,initialReservationId}:{b
         <div className="space-y-2">
           <Card className="overflow-hidden">
             <Table>
-              <TableHeader><TableRow><TableHead>Reference &amp; Service</TableHead><TableHead>Arrival (UTC) &amp; Amount</TableHead><TableHead>Access credentials</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Reference &amp; Service</TableHead><TableHead>Arrival ({zone??'UTC'}) &amp; Amount</TableHead><TableHead>Access credentials</TableHead><TableHead>Status</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
               <TableBody>{reservations.map(res=>(
                 <TableRow key={res.id}>
                   <TableCell><div className="font-mono font-bold text-xs text-primary">{res.bookingReference? `Reservation ref: ${res.bookingReference}`:'Reference unavailable'}</div><div className="text-xs text-secondary mt-0.5">{res.serviceName||'Service unavailable'}</div></TableCell>
-                  <TableCell className="text-xs"><div>{displayDate(res.startAt)}</div><div className="font-bold text-primary mt-0.5 tabular-nums">{displayAmount(res)}</div></TableCell>
+                  <TableCell className="text-xs"><div>{displayDate(res.startAt,zone)}</div><div className="font-bold text-primary mt-0.5 tabular-nums">{displayAmount(res)}</div></TableCell>
                   <TableCell className="text-xs"><span className="text-muted">Access credentials unavailable. Use verified host check-in details.</span></TableCell>
                   <TableCell><Badge variant={getReservationBadgeVariant(res.status)} className="text-xs">{res.status}</Badge></TableCell>
                   <TableCell className="text-right"><div className="inline-flex items-center gap-2"><Button size="sm" variant="outline" onClick={()=>{setActionError(null);setSelectedReservationId(res.id);}} className="text-xs">Details</Button>{isEligibleVendorCompletion(res)?<Button size="sm" variant="primary" isLoading={completingId===res.id} disabled={Boolean(completingId)||uncertain.includes(res.id)||list.isFetching||list.isError} onClick={()=>void handleComplete(res)} className="text-xs">{uncertain.includes(res.id)?'Completion needs review':'Check-In Complete'}</Button>:null}</div></TableCell>

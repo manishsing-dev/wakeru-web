@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { verifiedListingPage, verifiedListingDetail, verifiedCreatedDraft, draftResultUncertain, servicePreviewBookingMode, servicePreviewPriceMinor } from '../../src/lib/vendorDraftFlow.ts';
+import { verifiedListingPage, verifiedListingDetail, verifiedCreatedDraft, draftResultUncertain, servicePreviewBookingMode, servicePreviewPriceMinor, previewListingVisibility, previewCurrencyExponent } from '../../src/lib/vendorDraftFlow.ts';
 const listing={id:'qa1', businessName:'Synthetic hotel', category:'hotel',regionCode:'IN',status:'draft',verificationStatus:'pending'};
 const page=(data:unknown[],total=data.length)=>({success:true,data,pagination:{page:1,limit:20,total,totalPages:total?1:0}});
 describe('Vendor listing evidence',()=>{
@@ -28,13 +28,32 @@ describe('Vendor listing evidence',()=>{
     assert.equal(draftResultUncertain({status:400}),false);
   });
   it('does not promise a request or invented price for unapproved listings and unknown catalog',()=>{
-    const active={status:'active',verificationStatus:'verified',isOpen:true};
-    const service={status:'published',isAvailable:true,instantBook:true};
+    const active={id:'qa1',status:'active',verificationStatus:'verified',kycState:'APPROVED_LIVE',isOpen:true,listingPaymentMode:'DIRECT'};
+    const service={businessId:'qa1',status:'published',isAvailable:true,instantBook:true,basePriceMinor:1250,currency:'JPY'};
+    const caps={isQuoteOnly:false,supportsTimeSlots:false};
     assert.equal(servicePreviewBookingMode(listing,service,{isQuoteOnly:true}),'unavailable');
-    assert.equal(servicePreviewBookingMode(active,service,null),'unverified');
-    assert.equal(servicePreviewBookingMode(active,service,{isQuoteOnly:true}),'quote');
-    assert.equal(servicePreviewBookingMode(active,service,{supportsTimeSlots:true}),'slot');
-    assert.equal(servicePreviewBookingMode(active,service,{}),'request');
+    assert.equal(servicePreviewBookingMode(active,service,null,true),'unverified');
+    assert.equal(servicePreviewBookingMode(active,service,{isQuoteOnly:true},true),'quote');
+    assert.equal(servicePreviewBookingMode(active,service,{...caps,supportsTimeSlots:true},true),'slot');
+    assert.equal(servicePreviewBookingMode(active,service,caps,true),'request');
+    assert.equal(servicePreviewBookingMode(active,service,caps),'unverified');
+    assert.equal(servicePreviewBookingMode(active,{...service,businessId:'other'},caps,true),'unverified');
+    assert.equal(servicePreviewBookingMode({...active,kycState:'DRAFT'},service,caps,true),'unavailable');
+    assert.equal(servicePreviewBookingMode({...active,verificationStatus:'pending'},service,caps,true),'unavailable');
+    assert.equal(servicePreviewBookingMode({...active,listingPaymentMode:'WAKERU_COLLECTED'},service,caps,true),'unavailable');
+    assert.equal(servicePreviewBookingMode(active,{...service,archivedAt:'yesterday'},caps,true),'unavailable');
+    assert.equal(servicePreviewBookingMode(active,{...service,currency:'ZZZ'},caps,true),'unavailable');
+    assert.equal(servicePreviewBookingMode(active,{...service,basePriceMinor:0},caps,true),'unavailable');
+    assert.equal(servicePreviewBookingMode(active,{...service,basePriceMinor:0},{isQuoteOnly:true},true),'quote');
+    assert.equal(previewCurrencyExponent('JPY'),0);
+    assert.equal(previewCurrencyExponent('KWD'),3);
+    assert.equal(previewCurrencyExponent('IDR'),2);
+    assert.equal(previewCurrencyExponent('ZZZ'),null);
+    const proof={businessId:'qa1',lifecycle:{stage:'live',isPubliclyVisible:true,isLiveOrApproved:true}};
+    assert.equal(previewListingVisibility(active,proof),true);
+    assert.equal(previewListingVisibility({...active,kycState:'DRAFT'},proof),false);
+    assert.equal(previewListingVisibility(active,{...proof,businessId:'other'}),false);
+    assert.equal(previewListingVisibility(active,null),false);
     assert.equal(servicePreviewPriceMinor(undefined),null);
     assert.equal(servicePreviewPriceMinor(137550),137550);
   });

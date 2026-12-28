@@ -84,3 +84,28 @@ describe('verified vendor inquiry reads and contact shortcuts', () => {
     assert.throws(() => verifiedInboxConversations({ success: true, data: [{ ...conversation, business: { id: 'biz-2' } }] }, 'biz-1', 'IN'));
   });
 });
+
+it('WEB-62 UTC follow-up excludes terminal, invalid dates, legacy unknown and verifies exact mutation receipt', async()=>{
+  const {validLeadFollowUpDate,matchesLeadFollowUp,verifiedLeadFollowUpUpdate}=await import('../../src/lib/verifiedVendorLeads.ts');
+  assert.equal(validLeadFollowUpDate('2024-02-29'),true);
+  assert.equal(validLeadFollowUpDate('2026-02-29'),false);
+  assert.equal(validLeadFollowUpDate('0000-01-01'),false);
+  assert.equal(validLeadFollowUpDate('2026-12-28T00:00:00Z'),false);
+  assert.equal(validLeadFollowUpDate(null),true);
+  const lead={id:'le-1',businessId:'biz-1',regionCode:'IN',interactionType:'enquiry' as const,status:'new' as const,createdAt:'2026-12-27T00:00:00Z',followUpDate:'2026-12-28'};
+  assert.equal(matchesLeadFollowUp(lead,'today','2026-12-28'),true);
+  assert.equal(matchesLeadFollowUp(lead,'overdue','2026-12-29'),true);
+  assert.equal(matchesLeadFollowUp({...lead,status:'converted'},'overdue','2026-12-29'),false);
+  assert.equal(matchesLeadFollowUp({...lead,status:'closed'},'today','2026-12-28'),false);
+  assert.equal(matchesLeadFollowUp({...lead,followUpDate:undefined},'today','2026-12-28'),false);
+  assert.equal(matchesLeadFollowUp({...lead,followUpDate:null},'overdue','2026-12-29'),false);
+  assert.equal(verifiedLeadFollowUpUpdate({success:true,data:lead},'biz-1','le-1','2026-12-28','IN').followUpDate,'2026-12-28');
+  assert.equal(verifiedLeadFollowUpUpdate({success:true,data:{...lead,followUpDate:null}},'biz-1','le-1',null,'IN').followUpDate,null);
+  for(const data of [{...lead,id:'other'},{...lead,businessId:'other'},{...lead,regionCode:'US'},{...lead,followUpDate:undefined},{...lead,followUpDate:'2026-12-30'},{...lead,status:'closed'}]) assert.throws(()=>verifiedLeadFollowUpUpdate({success:true,data},'biz-1','le-1','2026-12-28','IN'));
+});
+
+it('WEB-62 lead page rejects malformed dates and conflicting alias date receipts',()=>{
+  const lead={id:'le-1',businessId:'biz-1',regionCode:'IN',interactionType:'enquiry',status:'new',createdAt:'2026-12-27T00:00:00Z',followUpDate:'2026-12-28'}, pagination={page:1,limit:50,total:1,totalPages:1};
+  assert.throws(()=>verifiedLeadPage({success:true,data:[{...lead,followUpDate:'2026-02-30'}],pagination},'biz-1',1,50,'IN'));
+  for(const different of [undefined,null,'2026-12-29']) assert.throws(()=>verifiedLeadPage({success:true,data:[lead],leads:[{...lead,followUpDate:different}],pagination},'biz-1',1,50,'IN'));
+});

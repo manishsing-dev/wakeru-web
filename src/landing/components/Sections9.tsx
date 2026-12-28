@@ -51,7 +51,7 @@ export function AIReceipt() {
               dark={false}
               kicker="AI receipt scanner"
               title={[<>Snap the bill.</>, <><span className="underline-stroke">Split it line-by-line.</span></>]}
-              copy="4-stage OCR reads the receipt, parses every dish, and lets you assign each line item to specific travelers — with proportional tax and tip allocation."
+              copy="Review OCR-extracted receipt lines, assign each item to travelers, and enter any tax and optional tip before confirming exact shares."
             />
             <Reveal delay={200}>
               <div className="mt-8 flex flex-wrap gap-3">
@@ -404,18 +404,19 @@ export function MultiCurrency() {
         <SectionHead
           kicker="Multi-currency"
           title={[<>One amount.</>, <><span className="text-coral">Seven currencies.</span></>]}
-          copy="Instant conversion between INR, USD, EUR, GBP, JPY, AED, and THB — with a live budget health gauge that tracks spend against your group's total."
+          copy="Track expenses across INR, USD, EUR, GBP, JPY, AED and THB. This sample calculator uses illustrative fixed rates, not current exchange quotations."
         />
 
         <div className="mt-14 grid lg:grid-cols-2 gap-6">
           {/* converter */}
           <Reveal>
             <div className="landing-glass rounded-[1.5rem] p-6 sm:p-7">
-              <h3 className="font-display font-bold text-[1.15rem] text-ink mb-5">Live converter</h3>
+              <h3 className="font-display font-bold text-[1.15rem] text-ink mb-5">Sample currency converter</h3>
 
               {/* input */}
               <div className="flex gap-3 mb-5">
                 <select
+                  aria-label="Sample source currency"
                   value={from}
                   onChange={(e) => setFrom(e.target.value)}
                   className="rounded-xl bg-paper border border-ink/10 px-4 py-3 font-mono text-[0.9rem] text-ink outline-none focus:border-coral/60 transition-colors"
@@ -426,6 +427,7 @@ export function MultiCurrency() {
                 </select>
                 <input
                   type="number"
+                  aria-label="Sample currency amount"
                   value={amount}
                   onChange={(e) => setAmount(Math.max(0, Number(e.target.value)))}
                   className="flex-1 rounded-xl bg-paper border border-ink/10 px-4 py-3 font-display font-bold text-[1.1rem] text-ink outline-none focus:border-coral/60 transition-colors tabular-nums"

@@ -95,24 +95,24 @@ const {
     paidBase: number;
     shareBase: number;
     preSettlementNet: number;
-    outstandingNet: number;
-    balanceSource: 'settlement' | 'expense_fallback';
+    outstandingNet: number | null;
+    balanceSource: 'settlement' | 'expense_fallback' | 'unavailable';
   }>;
   buildTripTextReport: (
     trip: Record<string, unknown>,
     expenses?: Array<Record<string, unknown>>,
-    options?: { settlement?: Record<string, unknown> | null; reconciliation?: SpendReconciliationState },
+    options?: { settlement?: Record<string, unknown> | null; reconciliation?: SpendReconciliationState; expenseCoverage?: 'complete' | 'partial' | 'unavailable' },
   ) => string;
   buildTripHtmlReport: (
     trip: Record<string, unknown>,
     expenses?: Array<Record<string, unknown>>,
-    options?: { settlement?: Record<string, unknown> | null; reconciliation?: SpendReconciliationState },
+    options?: { settlement?: Record<string, unknown> | null; reconciliation?: SpendReconciliationState; expenseCoverage?: 'complete' | 'partial' | 'unavailable' },
   ) => string;
 }>('src/lib/tripReport.ts');
 
 const GOA_EXPENSES = [
   {
-    _id: 'exp_flight',
+    _id: 'exp_flight', tripId:'trip_goa_1', isPrivateVault:false, isArchived:false,
     title: 'manish testing',
     category: 'transport',
     amountLocal: 50000,
@@ -122,7 +122,7 @@ const GOA_EXPENSES = [
     paidByName: 'Manish',
   },
   {
-    _id: 'exp_cab',
+    _id: 'exp_cab', tripId:'trip_goa_1', isPrivateVault:false, isArchived:false,
     title: 'Airport Cab',
     category: 'transport',
     amountLocal: 1000,
@@ -132,7 +132,7 @@ const GOA_EXPENSES = [
     paidByName: 'Manish',
   },
   {
-    _id: 'exp_ferry',
+    _id: 'exp_ferry', tripId:'trip_goa_1', isPrivateVault:false, isArchived:false,
     title: 'Ferry Pass',
     category: 'transport',
     amountLocal: 800,
@@ -146,6 +146,7 @@ const GOA_EXPENSES = [
 const GOA_TRIP = {
   _id: 'trip_goa_1',
   title: 'QA Demo: Goa Weekend',
+  status: 'completed',
   baseCurrency: 'INR',
   totalSpentBase: 51800,
   startDate: '2026-12-14T00:00:00.000Z',
@@ -336,7 +337,7 @@ test('WAK-24 text and HTML trip reports match Settle Up outstanding balance with
   // Fallback when settlement hasn't loaded yet is explicitly labeled pre-settlement
   const fallbackText = buildTripTextReport(GOA_TRIP, GOA_EXPENSES);
   assert.match(fallbackText, /NET BEFORE SETTLEMENTS/);
-  assert.match(fallbackText, /Trip Split: Owes ₹29,280\.00/);
+  assert.match(fallbackText, /Trip Split: Outstanding unavailable.*Net before settlements: -₹29,280\.00/);
 });
 
 test('WAK-05 report preserves spending without presenting a placeholder as a destination', () => {
@@ -434,7 +435,7 @@ test('WAK-FIN-RECON-001 text and printable report show verified net independentl
     stops:[{stopId:'stop_goa',...total}],legacyComparison:'matches_gross',warningCodes:['LEGACY_TOTAL_IS_GROSS'],
   }};
   const trip={...GOA_TRIP,totalSpentBase:1000};
-  const rows=[{title:'Historical original',amountBase:1000},...Array.from({length:3},(_,i)=>({title:'Fixture adjustment '+i,amountBase:25}))];
+  const rows=[{title:'Historical original',amountBase:1000},...Array.from({length:3},(_,i)=>({title:'Fixture adjustment '+i,amountBase:25}))].map((r,i)=>({...r,_id:'rec_'+i,tripId:GOA_TRIP._id,baseCurrency:'INR',isPrivateVault:false,isArchived:false}));
   const text=buildTripTextReport(trip,rows,{reconciliation});
   const html=buildTripHtmlReport(trip,rows,{reconciliation});
   for(const output of [text,html]) {
@@ -446,4 +447,70 @@ test('WAK-FIN-RECON-001 text and printable report show verified net independentl
   }
   assert.match(text,/LOADED EXPENSE RECORDS \(4\)/);
   assert.match(text,/TOTAL SPENT \(REPORTED\): ₹1,000\.00/);
+});
+
+test('PROD-08 never uses names, stale/wrong trip, unsupported status, duplicate transactions or mixed currency for outstanding',()=>{
+  const pending=GOA_SETTLEMENT.transactions[2];
+  const invalid=[
+    {...GOA_SETTLEMENT,isStale:true},
+    {...GOA_SETTLEMENT,tripId:'another'},
+    {...GOA_SETTLEMENT,baseCurrency:'USD'},
+    {...GOA_SETTLEMENT,totalTransactions:4},
+    {...GOA_SETTLEMENT,transactions:[{...pending,fromUserId:'unknown',fromUserName:'Trip Split'}]},
+    {...GOA_SETTLEMENT,transactions:[{...pending,from:'usr_manish'}]},
+    {...GOA_SETTLEMENT,transactions:[{...pending,currency:'USD'}]},
+    {...GOA_SETTLEMENT,transactions:[{...pending,status:'rejected'}]},
+    {...GOA_SETTLEMENT,transactions:[pending,pending]},
+    {...GOA_SETTLEMENT,transactions:[]},
+    {...GOA_SETTLEMENT,isFullySettled:true},
+  ];
+  for(const settlement of invalid) {
+    const balances=resolveTripReportMemberBalances(GOA_TRIP,settlement);
+    assert.ok(balances.every(row=>row.outstandingNet===null));
+    for(const report of [buildTripTextReport(GOA_TRIP,[],{settlement}),buildTripHtmlReport(GOA_TRIP,[],{settlement})]){
+      assert.match(report,/Outstanding unavailable/);
+      assert.doesNotMatch(report,/Settled \(snapshot\)/);
+      assert.match(report,/Outstanding transfers: Unavailable/);
+    }
+  }
+  const sameNames={...GOA_TRIP,members:GOA_TRIP.members.map(m=>({...m,displayName:'Same'}))};
+  const known=resolveTripReportMemberBalances(sameNames,GOA_SETTLEMENT);
+  assert.deepEqual(known.map(r=>r.outstandingNet),[30000,-30000]);
+  const ambiguous={...GOA_TRIP,members:GOA_TRIP.members.map(m=>({...m,id:'duplicate'}))};
+  assert.ok(resolveTripReportMemberBalances(ambiguous,GOA_SETTLEMENT).every(r=>r.outstandingNet===null));
+});
+
+test('PROD-08 text/HTML export excludes private, unknown-scope, archived and cross-trip rows and receipt/location fields',()=>{
+  const shared={_id:'safe',tripId:GOA_TRIP._id,title:'<Shared fixture>',baseCurrency:'INR',amountBase:100,isPrivateVault:false,isArchived:false,
+    receiptUrl:'receipt-CANARY',notes:'notes-CANARY',description:'description-CANARY',receiptImages:['image-CANARY'],
+    attachments:[{url:'attachment-CANARY'}],location:{name:'location-CANARY'},paidByName:'<Member>'};
+  const rows=[
+    shared,{...shared,_id:'private',title:'PRIVATE-CANARY',isPrivateVault:true},
+    {...shared,_id:'unknown',title:'UNKNOWN-CANARY',isPrivateVault:undefined},
+    {...shared,_id:'arch',title:'ARCHIVED-CANARY',isArchived:true},
+    {...shared,_id:'cross',title:'CROSS-CANARY',tripId:'wrong'},
+    {...shared,_id:'fx',title:'Foreign unknown base',currency:'USD',baseCurrency:'USD',amountBase:100},
+    shared,
+  ];
+  const opts={settlement:GOA_SETTLEMENT,expenseCoverage:'partial' as const};
+  const text=buildTripTextReport(GOA_TRIP,rows,opts);
+  const html=buildTripHtmlReport(GOA_TRIP,rows,opts);
+  for(const output of [text,html]){
+    assert.doesNotMatch(output,/CANARY/);
+    assert.match(output,/Partial loaded pages only/);
+    assert.match(output,/Foreign unknown base/);
+    assert.match(output,/Unavailable/);
+    assert.match(output,/Confirmed transfers recorded: ₹720\.00/);
+    assert.match(output,/Outstanding transfers: ₹30,000\.00/);
+  }
+  assert.match(text,/Trip completion report/);
+  assert.match(text,/SHARED LOADED EXPENSE RECORDS \(2\)/);
+  assert.match(html,/&lt;Shared fixture&gt;/);
+  assert.doesNotMatch(html,/<Shared fixture>/);
+  const noEvidence=buildTripTextReport(GOA_TRIP,rows,{expenseCoverage:'unavailable'});
+  assert.doesNotMatch(noEvidence,/Shared fixture/);
+  assert.match(noEvidence,/not evidence of zero expenses/);
+  const noCurrency=buildTripTextReport({...GOA_TRIP,baseCurrency:undefined},rows,opts);
+  assert.match(noCurrency,/Base currency: Unavailable/);
+  assert.doesNotMatch(noCurrency,/₹30,000/);
 });

@@ -56,7 +56,7 @@ export interface IUserConsentState {
   analytics: boolean;
   hasRecordedDecision: boolean;
   source: 'default' | 'banner' | 'settings';
-  storage?: 'neondb' | 'mongodb_fallback';
+  storage?: 'neondb' | 'mongodb_fallback' | 'postgres_preferences';
   updatedAt: string | null;
 }
 
@@ -197,14 +197,14 @@ export const usersApi = {
     return apiClient.post('/users/validate-contrast', { color1, color2 });
   },
 
-  getConsent: async (): Promise<ApiResponse<{ consent: IUserConsentState }>> => {
-    return apiClient.get('/users/consent');
+  getConsent: async (signal?: AbortSignal): Promise<ApiResponse<{ consent: IUserConsentState }>> => {
+    return apiClient.get('/users/consent', { signal });
   },
 
   updateConsent: async (
     payload: IUpdateUserConsentPayload,
   ): Promise<ApiResponse<{ consent: IUserConsentState }>> => {
-    return apiClient.put('/users/consent', payload);
+    return apiClient.put('/users/consent', payload, { skipRetry: true, skipAuthRefresh: true });
   },
 
   exportMyData: async (): Promise<

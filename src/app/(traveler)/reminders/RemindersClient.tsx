@@ -1,6 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useAuth } from '@/features/auth/AuthContext';
+import { currentCollaborationScope } from '@/hooks/useInvitations';
+import { deviceReminderZone,parseReminderWallTime,localReminderInput,reviewedPaymentReminder,reminderScopeMatches,type ReminderReadScope } from '@/lib/reminderReview';
 import { useFriends } from '@/hooks/useFriends';
 import {
   useCancelReminder,
@@ -13,11 +16,11 @@ import {
   usePingUser,
   useReminders,
   useResumeReminder,
+  useRescheduleReminder,
   useTripReminders,
 } from '@/hooks/useReminders';
 import { useMyTrips } from '@/hooks/useTrips';
-import { formatCurrency, formatDate } from '@/lib/formatters';
-import { useRegionStore } from '@/stores/region.store';
+import { formatCurrency } from '@/lib/formatters';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type { ReminderItem } from '@/api/reminders';
@@ -55,6 +58,7 @@ const FREQUENCY_OPTIONS = [
   { key: 'daily', label: 'Daily' },
   { key: 'weekly', label: 'Weekly' },
   { key: 'monthly', label: 'Monthly' },
+  { key: 'custom_days', label: 'Custom days' },
 ] as const;
 
 function isReminderOverdue(rem: ReminderItem): boolean {
@@ -88,14 +92,22 @@ export interface RemindersClientProps {
   initialTripId?: string;
 }
 
-export function RemindersClient({
+export function RemindersClient(props:RemindersClientProps={}) {
+  const {user}=useAuth();
+  return <RemindersPane key={JSON.stringify([user?._id,currentCollaborationScope()])} {...props}/>;
+}
+function RemindersPane({
   initialCreate = false,
   initialType,
   initialTargetUserId = '',
   initialAmount = '',
   initialTripId = '',
 }: RemindersClientProps = {}) {
-  const regionCurrency = useRegionStore((s) => s.currency) || 'INR';
+  const viewerScope=currentCollaborationScope(),timeZone=deviceReminderZone();
+  const [page,setPage]=useState(1);
+  const [scheduleTime,setScheduleTime]=useState('');
+  const [customDays,setCustomDays]=useState('3');
+  const [reschedule,setReschedule]=useState<{item:ReminderItem;value:string;scope:ReminderReadScope}|null>(null);
   const [filter, setFilter] = useState<FilterKey>('all');
   const [tripFilterId, setTripFilterId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -142,8 +154,8 @@ export function RemindersClient({
     data: myReminders,
     isLoading: loadingMine,
     isError: errorMine,
-    refetch: refetchMine,
-  } = useReminders();
+    refetch: refetchMine,pageInfo,
+  } = useReminders({page,limit:50});
   const {
     data: incomingReminders,
     isLoading: loadingIncoming,
@@ -169,6 +181,7 @@ export function RemindersClient({
   const completeMutation = useCompleteReminder();
   const pauseMutation = usePauseReminder();
   const resumeMutation = useResumeReminder();
+  const rescheduleMutation=useRescheduleReminder();
   const cancelMutation = useCancelReminder();
   const pingMutation = usePingUser();
 
@@ -230,6 +243,7 @@ export function RemindersClient({
       setSelectedTripId('');
       setSelectedFriendId('');
       setSettlementAmount('');
+      setScheduleTime('');
       showToast.success('Created', 'Reminder scheduled.');
     };
     const onError = (err: unknown) => {
@@ -239,24 +253,17 @@ export function RemindersClient({
       );
     };
 
-    if (newType === 'settlement' && selectedFriendId && selectedTripId) {
-      const numeric = Number(settlementAmount);
-      if (!Number.isFinite(numeric) || numeric <= 0) {
-        showToast.warning('Amount Required', 'Enter a positive settlement amount.');
-        return;
+    if (newType === 'settlement') {
+      const numeric=Number(settlementAmount),selectedTrip=myTrips.find(t=>(t._id||t.id)===selectedTripId);
+      const currency=selectedTrip?.baseCurrency||selectedTrip?.currency;
+      if(!selectedFriendId||!selectedTripId||!selectedTrip||!currency||!Number.isFinite(numeric)||numeric<=0){
+        showToast.warning('Review required','Choose the exact trip, payer and amount.');return;
       }
-      const selectedTrip = myTrips.find((t) => (t._id || t.id) === selectedTripId);
-      const settlementCurrency =
-        selectedTrip?.baseCurrency || selectedTrip?.currency || regionCurrency;
-      createSettlementMutation.mutate(
-        {
-          toUserId: selectedFriendId,
-          tripId: selectedTripId,
-          amount: numeric,
-          currency: settlementCurrency,
-        },
-        { onSuccess: resetAndClose, onError },
-      );
+      const scope=currentCollaborationScope();
+      showConfirmDialog({title:'Schedule settlement reminder?',message:'Request a daily reminder for '+currency+' '+numeric+' from the selected payer in "'+selectedTrip.title+'"? The server must verify a unique outstanding transfer. Delivery depends on their preferences.',confirmLabel:'Schedule',onConfirm:()=>{
+        if(!reminderScopeMatches(scope,currentCollaborationScope()))return;
+        createSettlementMutation.mutate({toUserId:selectedFriendId,tripId:selectedTripId,amount:numeric,currency},{onSuccess:resetAndClose,onError});
+      }});
       return;
     }
 
@@ -282,48 +289,25 @@ export function RemindersClient({
       return;
     }
 
-    createMutation.mutate(
-      {
-        title: newTitle.trim(),
-        message: newMessage.trim(),
-        type: newType,
-        frequency: newFrequency,
-        tripId: selectedTripId || undefined,
-        targetUserId: selectedFriendId || undefined,
-      },
-      { onSuccess: resetAndClose, onError },
-    );
+    const first=parseReminderWallTime(scheduleTime,timeZone);
+    const every=Number(customDays);
+    if(!first){showToast.warning('Choose a future time','Enter a valid first reminder time in '+timeZone+'.');return;}
+    if(newFrequency==='custom_days'&&(!Number.isInteger(every)||every<1||every>30)){showToast.warning('Custom days','Choose 1 to 30 days.');return;}
+    createMutation.mutate({
+      title:newTitle.trim(),message:newMessage.trim(),type:'custom',frequency:newFrequency,
+      ...(newFrequency==='custom_days'?{customDays:every}:{}),
+      tripId:selectedTripId||undefined,nextTriggerAt:first,timeZone,
+    },{onSuccess:resetAndClose,onError});
+
   };
 
   const handlePing = (rem: ReminderItem) => {
-    if (!rem.targetUserId) {
-      showToast.info('No Recipient', 'Attach a friend target when creating a settlement nudge to send a direct ping.');
-      return;
-    }
-    const tripTitle =
-      myTrips.find((t) => (t._id || t.id) === rem.tripId)?.title || rem.title;
-    const rawMetaAmount = Number(rem.metadata?.amount ?? 0);
-    const positiveAmount =
-      Number.isFinite(rawMetaAmount) && rawMetaAmount > 0 ? rawMetaAmount : undefined;
-    pingMutation.mutate(
-      {
-        targetUserId: rem.targetUserId,
-        ...(positiveAmount ? { amount: positiveAmount } : {}),
-        tripName: tripTitle,
-        message: rem.message,
-      },
-      {
-        onSuccess: () => {
-          showToast.success('Ping Sent', 'Payment nudge delivered.');
-        },
-        onError: (err: unknown) => {
-          showToast.error(
-            'Ping Failed',
-            err instanceof Error ? err.message : 'Unable to send ping right now.',
-          );
-        },
-      },
-    );
+    const review=reviewedPaymentReminder(rem,currentCollaborationScope());
+    if(!review){showToast.warning('Review payment first','Open the current settlement transfer; an exact outstanding payment is required.');return;}
+    showConfirmDialog({title:'Request payment reminder?',message:'Request a reminder for '+review.currency+' '+review.amount+' from the reviewed payer? Delivery depends on their notification preferences.',confirmLabel:'Request reminder',
+      onConfirm:()=>{if(reminderScopeMatches(review.scope,currentCollaborationScope()))pingMutation.mutate(review,{
+        onSuccess:()=>showToast.success('Reminder processed','Delivery depends on recipient settings.'),
+      });}});
   };
 
   const handleCancel = (reminderId: string) => {
@@ -333,6 +317,7 @@ export function RemindersClient({
       confirmLabel: 'Remove',
       destructive: true,
       onConfirm: () => {
+        if(!reminderScopeMatches(viewerScope,currentCollaborationScope()))return;
         cancelMutation.mutate({ reminderId });
       },
     });
@@ -348,7 +333,7 @@ export function RemindersClient({
         className="shrink-0"
         eyebrow="PRODUCTIVITY"
         title="Reminders & Payment Pings"
-        subtitle="Manage settlement nudges, budget alerts, and custom travel reminders."
+        subtitle="Review current payment reminders and schedule personal travel reminders."
         actions={
           <Button
             variant="primary"
@@ -362,6 +347,7 @@ export function RemindersClient({
         }
       />
 
+      <Typography variant="caption" color="textSecondary">{tripFilterId?'Current trip reminders (up to 100).':pageInfo?'Page '+page+': '+(myReminders?.length??0)+' of '+pageInfo.total+' personal reminders, plus current incoming reminders. Counts and search apply to this page.':(tripFilterId?errorTripReminders:errorMine||errorIncoming)?'Current reminder data unavailable.': 'Loading current reminder counts.'}</Typography>
       {/* KPIs */}
       <GlassCard variant="prominent" padding="md" className="shrink-0">
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 tabular-nums">
@@ -438,6 +424,7 @@ export function RemindersClient({
           activeKey={filter}
           onChange={setFilter}
         />
+        {!tripFilterId&&pageInfo&&(<div className="flex gap-2"><Button size="sm" variant="outline" disabled={page<=1} onClick={()=>setPage(p=>Math.max(1,p-1))}>Previous</Button><Button size="sm" variant="outline" disabled={page*pageInfo.limit>=pageInfo.total} onClick={()=>setPage(p=>p+1)}>Next</Button></div>)}
       </div>
 
       <div className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
@@ -476,6 +463,7 @@ export function RemindersClient({
                 {section.items.map((rem) => {
                   const isPaused = rem.status === 'paused';
                   const overdue = isReminderOverdue(rem);
+                  const isOwner=rem.userId===viewerScope.userId;
                   const isPaymentType =
                     rem.type === 'payment' || rem.type === 'settlement';
 
@@ -515,13 +503,13 @@ export function RemindersClient({
                         </Typography>
                         {(rem.nextTriggerAt ?? rem.nextSendAt) && (
                           <Typography variant="caption" color="textSecondary" className="mt-1">
-                            Next trigger: {formatDate(rem.nextTriggerAt ?? rem.nextSendAt ?? '')}
+                            Next trigger: {new Date(rem.nextTriggerAt ?? rem.nextSendAt ?? '').toLocaleString()} (device local) · Schedule: {rem.timeZone || 'UTC'}
                           </Typography>
                         )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        {isPaymentType && rem.targetUserId && rem.status === 'active' && (
+                        {isPaymentType && reviewedPaymentReminder(rem,viewerScope) && (
                           <Button
                             variant="primary"
                             size="sm"
@@ -531,7 +519,7 @@ export function RemindersClient({
                             Ping Now
                           </Button>
                         )}
-                        {rem.status !== 'completed' && (
+                        {['active','paused'].includes(rem.status) && (
                           <Button
                             variant="outline"
                             size="sm"
@@ -557,6 +545,7 @@ export function RemindersClient({
                             aria-label={`More actions for ${rem.title}`}
                             aria-expanded={openMenuId === rem._id}
                             aria-haspopup="menu"
+                            disabled={!isOwner||!['active','paused'].includes(rem.status)}
                             onClick={() =>
                               setOpenMenuId((prev) => (prev === rem._id ? null : rem._id))
                             }
@@ -591,6 +580,9 @@ export function RemindersClient({
                                   <span>{isPaused ? 'Resume' : 'Pause'}</span>
                                 </button>
                               )}
+                              {isOwner&&!isPaymentType&&['active','paused'].includes(rem.status)&&(
+                                <button type="button" role="menuitem" className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium" onClick={()=>{setOpenMenuId(null);setReschedule({item:rem,value:localReminderInput(rem.nextTriggerAt??rem.nextSendAt??'',timeZone),scope:viewerScope});}}>Reschedule</button>
+                              )}
                               <button
                                 type="button"
                                 role="menuitem"
@@ -617,6 +609,13 @@ export function RemindersClient({
           </div>
         )}
       </div>
+
+      <Modal isOpen={!!reschedule} onClose={()=>setReschedule(null)} title="Reschedule personal reminder" description={'Choose a future time in '+timeZone+'. Paused reminders stay paused.'}>
+        {reschedule&&<form className="space-y-3" onSubmit={e=>{e.preventDefault();const next=parseReminderWallTime(reschedule.value,timeZone);if(!next||!reminderScopeMatches(reschedule.scope,currentCollaborationScope())){showToast.warning('Review reminder','Choose a future time in your current account.');return;}rescheduleMutation.mutate({id:reschedule.item._id,nextTriggerAt:next,timeZone,expectedUpdatedAt:reschedule.item.updatedAt,status:reschedule.item.status,scope:reschedule.scope},{onSuccess:()=>{setReschedule(null);showToast.success('Rescheduled','Reminder time saved.');}});}}>
+          <Input label={'New first time ('+timeZone+')'} type="datetime-local" value={reschedule.value} onChangeText={value=>setReschedule(prev=>prev?{...prev,value}:null)}/>
+          <Button type="submit" isLoading={rescheduleMutation.isPending}>Save schedule</Button>
+        </form>}
+      </Modal>
 
       {/* Create Reminder Modal */}
       <Modal
@@ -649,7 +648,7 @@ export function RemindersClient({
                 onChangeText={setBudgetCategory}
               />
               <Input
-                label="Alert Threshold (%) *"
+                label="Budget review threshold (%) *"
                 type="number"
                 min="0"
                 max="200"
@@ -676,7 +675,7 @@ export function RemindersClient({
 
           {newType === 'settlement' && (
             <Input
-              label="Settlement Amount (INR)"
+              label={"Settlement Amount ("+(myTrips.find(t=>(t._id||t.id)===selectedTripId)?.baseCurrency||"select trip")+")"}
               type="number"
               min="1"
               placeholder="e.g. 1500"
@@ -686,7 +685,7 @@ export function RemindersClient({
           )}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
+            {newType==='custom'&&<div className="space-y-1.5">
               <label className="block text-xs font-semibold text-text-secondary">
                 Frequency
               </label>
@@ -706,7 +705,7 @@ export function RemindersClient({
                   </option>
                 ))}
               </select>
-            </div>
+            </div>}
 
             {myTrips.length > 0 && (
               <div className="space-y-1.5">
@@ -734,10 +733,11 @@ export function RemindersClient({
             )}
           </div>
 
+          {newType==='custom'&&<div className="space-y-2"><Input label={'First reminder time ('+timeZone+')'} type="datetime-local" value={scheduleTime} onChangeText={setScheduleTime}/>{newFrequency==='custom_days'&&<Input label="Every N days (1–30)" type="number" min="1" max="30" value={customDays} onChangeText={setCustomDays}/>}</div>}
           {newType === 'settlement' && friends.length > 0 && (
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-text-secondary">
-                Friend to Remind (Optional)
+                Friend to Remind (Required)
               </label>
               <select
                 value={selectedFriendId}

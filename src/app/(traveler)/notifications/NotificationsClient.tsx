@@ -6,32 +6,21 @@ import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { formatShortDate } from '@/lib/formatters';
-import { friendsApi } from '@/api/friends';
-import { invitationsApi } from '@/api/invitations';
-import { joinRequestsApi } from '@/api/joinRequests';
 import type { NotificationItem } from '@/api/notifications';
 import { settlementsApi } from '@/api/settlements';
 import { queryKeys } from '@/hooks/queryKeys';
 import { isModernClaimId } from '@/lib/settlementClaimReview';
 import {
-  useAcceptFriendRequest,
-  useDeclineFriendRequest,
-} from '@/hooks/useFriends';
-import {
-  useAcceptInvitation,
-  useDeclineInvitation,
-} from '@/hooks/useInvitations';
-import {
   useClearAllNotifications,
   useDeleteNotification,
-  useDeleteNotifications,
   useDeleteOldNotifications,
   useMarkAllAsRead,
   useMarkAsRead,
   useMarkAsReadByType,
-  useNotificationStats,
   useNotifications,
+  currentNotificationScope,
 } from '@/hooks/useNotifications';
+import { sameNotificationScope, reviewNotificationDestination, welcomeNotificationLinks, type NotificationPage } from '@/lib/notificationReview';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
@@ -122,131 +111,24 @@ export function NotificationsClient() {
   const queryClient = useQueryClient();
 
   const [activeFilter, setActiveFilter] = useState<FilterType>('ALL');
+  const [page,setPage]=useState(1);
   const [actionInProgressId, setActionInProgressId] = useState<string | null>(null);
-
-  const { data, isLoading, isError, error, refetch, isFetching } =
-    useNotifications({ limit: 50 }, { refetchInterval: 8_000 });
-  const { data: statsData } = useNotificationStats();
+  const { data, isLoading, isError, error, refetch, isFetching, scope:viewerScope, listKey } =
+    useNotifications({ page, limit: 50, ...(activeFilter==='UNREAD'?{unreadOnly:true}:{}) });
   const { mutate: markAsRead } = useMarkAsRead();
   const { mutate: markAllAsRead, isPending: isMarkingAllRead } = useMarkAllAsRead();
-  const { mutate: markAsReadByType, isPending: isMarkingByType } =
-    useMarkAsReadByType();
+  const { mutate: markAsReadByType, isPending: isMarkingByType } = useMarkAsReadByType();
   const { mutate: deleteNotification } = useDeleteNotification();
-  const { mutate: clearAllNotifications, isPending: isClearingAll } =
-    useClearAllNotifications();
-  const { mutate: deleteAllNotificationsRoot } = useDeleteNotifications();
-  const { mutate: deleteOldNotifications, isPending: isDeletingOld } =
-    useDeleteOldNotifications();
-  const { mutate: acceptInvitation } = useAcceptInvitation();
-  const { mutate: declineInvitation } = useDeclineInvitation();
-  const { mutate: acceptFriendRequest } = useAcceptFriendRequest();
-  const { mutate: declineFriendRequest } = useDeclineFriendRequest();
-
+  const { mutate: clearAllNotifications, isPending: isClearingAll } = useClearAllNotifications();
+  const { mutate: deleteOldNotifications, isPending: isDeletingOld } = useDeleteOldNotifications();
   const notifications = useMemo(() => data?.notifications ?? [], [data]);
-  const unreadCount = data?.unreadCount ?? 0;
-
-  const isActionableItem = (item: NotificationItem): boolean => {
-    const claimStatus = String(
-      (item.data as Record<string, unknown> | undefined)?.claimStatus || '',
-    ).toLowerCase();
-    if (
-      claimStatus === 'confirmed' ||
-      claimStatus === 'withdrawn' ||
-      claimStatus === 'rejected' ||
-      claimStatus === 'superseded' ||
-      claimStatus === 'disputed'
-    ) {
-      return false;
-    }
-    if (item.isActionable === false) return false;
-    const buttons = item.actionButtons;
-    const hasButtons = Boolean(Array.isArray(buttons) && buttons.length > 0);
-    if (item.type === 'SETTLEMENT_REQUEST' || item.type === 'PAYMENT_REMINDER') {
-      return Boolean(item.isActionable) && hasButtons;
-    }
-    const actionableTypes = [
-      'TRIP_INVITATION',
-      'TRIP_JOIN_REQUEST',
-      'FRIEND_REQUEST',
-      'TRIP_FRIEND_INVITE',
-      'TRIP_INVITE',
-    ];
-    if (item.isActionable === true) {
-      return hasButtons || actionableTypes.includes(item.type);
-    }
-    if (item.isRead) return false;
-    return hasButtons || actionableTypes.includes(item.type);
-  };
-
-  const resolveNotificationLocally = (
-    notificationId: string,
-    shouldMarkRead: boolean,
-    claimStatusUpdate?: string,
-  ) => {
-    let wasUnread = false;
-    queryClient.setQueriesData(
-      { queryKey: ['notifications', 'list'] },
-      (old: unknown) => {
-        if (!old || typeof old !== 'object') return old;
-        const patchList = (list: NotificationItem[]) =>
-          list.map((n) => {
-            if (n._id === notificationId || n.id === notificationId) {
-              if (!n.isRead) wasUnread = true;
-              return {
-                ...n,
-                isRead: true,
-                read: true,
-                isActionable: false,
-                actionButtons: [],
-                data: {
-                  ...(n.data || {}),
-                  ...(claimStatusUpdate ? { claimStatus: claimStatusUpdate } : {}),
-                },
-              };
-            }
-            return n;
-          });
-        if (Array.isArray(old)) return patchList(old as NotificationItem[]);
-        if (
-          'notifications' in old &&
-          Array.isArray((old as { notifications?: NotificationItem[] }).notifications)
-        ) {
-          const typed = old as { notifications: NotificationItem[]; unreadCount?: number };
-          const patched = patchList(typed.notifications);
-          return {
-            ...typed,
-            notifications: patched,
-            ...(wasUnread && typeof typed.unreadCount === 'number'
-              ? { unreadCount: Math.max(0, typed.unreadCount - 1) }
-              : {}),
-          };
-        }
-        return old;
-      },
-    );
-
-    if (wasUnread) {
-      queryClient.setQueryData(
-        queryKeys.notifications.unreadCount,
-        (prev: unknown) => {
-          const count =
-            typeof prev === 'number'
-              ? prev
-              : typeof prev === 'object' && prev !== null && 'unreadCount' in prev
-                ? Number((prev as { unreadCount?: number }).unreadCount ?? 1)
-                : 1;
-          return Math.max(0, count - 1);
-        },
-      );
-    }
-
-    if (shouldMarkRead) markAsRead(notificationId);
-    void queryClient.invalidateQueries({ queryKey: ['notifications'] });
-    void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-    void queryClient.invalidateQueries({ queryKey: ['friends'] });
-    void queryClient.invalidateQueries({ queryKey: ['settlements'] });
-    void queryClient.invalidateQueries({ queryKey: ['ledger'] });
-    void queryClient.invalidateQueries({ queryKey: ['trips'] });
+  const unreadCount = data?.unreadCount;
+  const currentScope=()=>sameNotificationScope(viewerScope,currentNotificationScope());
+  const isActionableItem=(item:NotificationItem)=>!!reviewNotificationDestination(item);
+  const resolveNotificationLocally=(notificationId:string,claimStatus:'confirmed'|'rejected')=>{
+    if(!currentScope())return;
+    queryClient.setQueryData<NotificationPage<NotificationItem>>(listKey,old=>old?{...old,notifications:old.notifications.map(n=>n._id===notificationId&&n.userId===viewerScope.userId?{...n,isActionable:false,actionButtons:[],data:{...n.data,claimStatus}}:n)}:old);
+    for(const key of ['notifications','dashboard','settlements','ledger','trips','expenses'])void queryClient.invalidateQueries({queryKey:[key]});
   };
 
   const isAlreadyHandledError = (err: unknown): boolean => {
@@ -272,342 +154,48 @@ export function NotificationsClient() {
 
   const filterTabs = useMemo(
     () => [
-      { key: 'ALL' as const, label: 'All', count: notifications.length },
+      { key: 'ALL' as const, label: 'All', count: activeFilter==='UNREAD'?undefined:data?.pagination.total },
       { key: 'UNREAD' as const, label: 'Unread', count: unreadCount },
-      { key: 'ACTIONABLE' as const, label: 'Actionable', count: actionableCount },
+      { key: 'ACTIONABLE' as const, label: 'Needs review (page)', count: data?actionableCount:undefined },
       { key: 'FINANCE' as const, label: 'Finance' },
       { key: 'TRIPS' as const, label: 'Trips' },
     ],
-    [notifications.length, unreadCount, actionableCount],
+    [activeFilter, data, unreadCount, actionableCount],
   );
 
-  const resolveInvitationId = async (tripId: string): Promise<string | null> => {
-    try {
-      const response = await invitationsApi.getPending();
-      const pending = response.data?.invitations ?? [];
-      const match = pending.find((inv) => {
-        const id =
-          typeof inv.tripId === 'string'
-            ? inv.tripId
-            : inv.tripId?._id || '';
-        return id === tripId && inv.status === 'pending';
-      });
-      return match?._id || null;
-    } catch {
-      return null;
-    }
-  };
-
-  const handleAction = async (
-    item: NotificationItem,
-    action: string,
-    buttonValue?: string,
-  ) => {
-    const payload = (item.data || {}) as Record<string, string | undefined>;
-    const invitationId = payload.invitationId;
-    const requestId = payload.requestId;
-    const tripId = payload.tripId;
-    const transactionId =
-      payload.transactionId ||
-      (action === 'confirm_payment' ||
-      action === 'reject_payment' ||
-      action === 'mark_paid'
-        ? buttonValue
-        : undefined);
-    const inviterUid =
-      payload.inviterUid || payload.invitedBy || payload.fromUserId;
-
-    const normalizedAction = action.toLowerCase();
-    const normalizedValue = (buttonValue || '').toLowerCase();
-    const isAccept =
-      [
-        'accept',
-        'accept_invitation',
-        'accept_friend',
-        'approve',
-        'approve_join',
-      ].includes(normalizedAction) || normalizedValue === 'going';
-    const isDecline =
-      [
-        'decline',
-        'decline_invitation',
-        'decline_friend',
-        'reject',
-        'reject_join',
-      ].includes(normalizedAction) || normalizedValue === 'declined';
-
+  const handleAction = async (item:NotificationItem,action:string) => {
+    if(!currentScope()||isFetching||isError||!notifications.some(n=>n._id===item._id&&n.userId===viewerScope.userId))return;
+    const route=reviewNotificationDestination(item);
+    if(!route){handleNavigateNotification(item);return;}
+    const payload=item.data||{},tripId=payload.tripId,transactionId=payload.transactionId,claimId=payload.claimId;
+    if(action!=='confirm_payment'&&action!=='reject_payment'){router.push(route);return;}
+    if(typeof tripId!=='string'||typeof transactionId!=='string'||!isModernClaimId(claimId)){router.push(route);return;}
     setActionInProgressId(item._id);
-    const done = () => setActionInProgressId(null);
-
-    if (normalizedAction === 'create_trip') {
-      if (!item.isRead) markAsRead(item._id);
-      done();
-      router.push('/trips/create');
-      return;
-    }
-
-    if (normalizedAction === 'add_friends') {
-      if (!item.isRead) markAsRead(item._id);
-      done();
-      router.push('/friends');
-      return;
-    }
-
-    if (normalizedAction === 'open_upi') {
-      done();
-      router.push(tripId ? `/settlements/${encodeURIComponent(tripId)}${payload.transactionId ? '?reviewTransfer='+encodeURIComponent(payload.transactionId) : ''}` : '/settlements');
-      return;
-    }
-
-    if (normalizedAction === 'view_settlement') {
-      if (!item.isRead) markAsRead(item._id);
-      done();
-      router.push(tripId ? `/settlements/${tripId}` : '/settlements');
-      return;
-    }
-
-    if (normalizedAction === 'reject_payment') {
-      if (typeof tripId!=='string'||!tripId||typeof payload.transactionId!=='string'||!payload.transactionId||!transactionId||!isModernClaimId(payload.claimId)) {
-        showToast.info('Review latest claim','Open the settlement to confirm the current claim identity.');
-        done();
-        router.push(tripId ? `/settlements/${tripId}` : '/settlements');
-        return;
+    try{
+      const latest=await refetch();
+      if(!currentScope())return;
+      const fresh=latest.data?.notifications.find(n=>n._id===item._id&&n.userId===viewerScope.userId&&n.data?.tripId===tripId&&n.data?.transactionId===transactionId&&n.data?.claimId===claimId);
+      if(latest.isError||!fresh||!reviewNotificationDestination(fresh)||!fresh.actionButtons?.some(b=>b.action===action)){
+        showToast.info('Review latest claim','Open the settlement to review the current transfer.');router.push(route);return;
       }
-      try {
-        await settlementsApi.rejectPayment(
-          tripId,
-          transactionId,
-          'Payment not received',
-          payload.claimId,
-        );
-        resolveNotificationLocally(item._id, !item.isRead, 'rejected');
-        showToast.info('Payment Rejected', 'Payer notified to retry transfer.');
-      } catch (err) {
-        if (isAlreadyHandledError(err)) {
-          // A generic conflict does not identify which terminal status won.
-          await refetch();
-          void queryClient.invalidateQueries({queryKey:['settlements']});
-          showToast.info('Review latest claim','The request could not be confirmed current. Review the refreshed notification or settlement.');
-        } else {
-          showToast.fromError(err, 'Reject Failed');
-        }
-      } finally {
-        done();
-      }
-      return;
-    }
-
-    if (normalizedAction === 'confirm_payment') {
-      if (typeof tripId!=='string'||!tripId||typeof payload.transactionId!=='string'||!payload.transactionId||!transactionId||!isModernClaimId(payload.claimId)) {
-        showToast.info('Review latest claim','Open the settlement to confirm the current claim identity.');
-        done();
-        router.push(tripId ? `/settlements/${tripId}` : '/settlements');
-        return;
-      }
-      try {
-        await settlementsApi.confirmTransaction(
-          tripId,
-          transactionId,
-          undefined,
-          payload.claimId,
-        );
-        resolveNotificationLocally(item._id, !item.isRead, 'confirmed');
-        void queryClient.invalidateQueries({ queryKey: queryKeys.trips.detail(tripId) });
-        showToast.success('Payment Confirmed', 'Transfer confirmed and settled.');
-      } catch (err) {
-        if (isAlreadyHandledError(err)) {
-          // A generic conflict does not identify which terminal status won.
-          await refetch();
-          void queryClient.invalidateQueries({queryKey:['settlements']});
-          showToast.info('Review latest claim','The request could not be confirmed current. Review the refreshed notification or settlement.');
-        } else {
-          showToast.fromError(err, 'Confirmation Failed');
-        }
-      } finally {
-        done();
-      }
-      return;
-    }
-
-    if (normalizedAction === 'mark_paid') {
-      // A notice may reference an older balance, version or claim. Open the
-      // current authorized transfer for explicit review; never mutate or mark
-      // the notice resolved merely because this CTA was clicked.
-      done();
-      if (tripId && transactionId) {
-        showToast.info('Review current payment','Open the transfer and review its current amount before reporting payment.');
-      }
-      router.push(tripId ? `/settlements/${encodeURIComponent(tripId)}${transactionId ? '?reviewTransfer='+encodeURIComponent(transactionId) : ''}` : '/settlements');
-      return;
-    }
-
-    if (item.type === 'FRIEND_REQUEST') {
-      if (!requestId) {
-        resolveNotificationLocally(item._id, !item.isRead);
-        showToast.warning('Notice', 'Request ID is missing.');
-        done();
-        return;
-      }
-      if (isAccept) {
-        acceptFriendRequest(requestId, {
-          onSuccess: () => {
-            resolveNotificationLocally(item._id, !item.isRead);
-            done();
-          },
-          onError: (err) => {
-            if (isAlreadyHandledError(err)) {
-              resolveNotificationLocally(item._id, !item.isRead);
-            }
-            showToast.fromError(err, 'Failed to accept friend request');
-            done();
-          },
-        });
-      } else if (isDecline) {
-        declineFriendRequest(requestId, {
-          onSuccess: () => {
-            resolveNotificationLocally(item._id, !item.isRead);
-            done();
-          },
-          onError: (err) => {
-            if (isAlreadyHandledError(err)) {
-              resolveNotificationLocally(item._id, !item.isRead);
-            }
-            showToast.fromError(err, 'Failed to decline friend request');
-            done();
-          },
-        });
-      } else {
-        done();
-        router.push('/friends');
-      }
-      return;
-    }
-
-    if (
-      item.type === 'TRIP_JOIN_REQUEST' ||
-      payload.type === 'join_request'
-    ) {
-      if (!tripId || !requestId) {
-        done();
-        router.push('/requests');
-        return;
-      }
-      try {
-        if (isAccept) {
-          await joinRequestsApi.approve(tripId, requestId);
-          showToast.success('Approved', 'Join request approved successfully.');
-        } else if (isDecline) {
-          await joinRequestsApi.reject(tripId, requestId);
-          showToast.info('Declined', 'Join request declined.');
-        }
-        resolveNotificationLocally(item._id, !item.isRead);
-      } catch (err) {
-        if (isAlreadyHandledError(err)) {
-          resolveNotificationLocally(item._id, !item.isRead);
-        }
-        showToast.fromError(err, 'Action Failed');
-      } finally {
-        done();
-      }
-      return;
-    }
-
-    if (
-      item.type === 'TRIP_FRIEND_INVITE' ||
-      item.type === 'TRIP_INVITE' ||
-      normalizedAction === 'trip_interest'
-    ) {
-      if (!tripId || !inviterUid) {
-        done();
-        router.push('/friends');
-        return;
-      }
-      const allowedResponses = ['interested', 'going', 'maybe', 'declined'] as const;
-      const responseChoice = allowedResponses.includes(
-        normalizedValue as (typeof allowedResponses)[number],
-      )
-        ? (normalizedValue as (typeof allowedResponses)[number])
-        : isDecline
-          ? 'declined'
-          : 'going';
-      try {
-        await friendsApi.respondToTripInvite({
-          tripId,
-          response: responseChoice,
-          inviterUid,
-        });
-        resolveNotificationLocally(item._id, !item.isRead);
-        void queryClient.invalidateQueries({ queryKey: ['joinRequests'] });
-        showToast.success('Response Saved', `Marked as ${responseChoice}.`);
-      } catch (err) {
-        if (isAlreadyHandledError(err)) {
-          resolveNotificationLocally(item._id, !item.isRead);
-        }
-        showToast.fromError(err, 'Could not respond to trip invite');
-      } finally {
-        done();
-      }
-      return;
-    }
-
-    if (item.type === 'TRIP_INVITATION') {
-      const targetInvitationId =
-        invitationId || (tripId ? await resolveInvitationId(tripId) : null);
-      if (!targetInvitationId) {
-        resolveNotificationLocally(item._id, !item.isRead);
-        done();
-        router.push('/invitations');
-        return;
-      }
-      if (isAccept) {
-        acceptInvitation(targetInvitationId, {
-          onSuccess: () => {
-            resolveNotificationLocally(item._id, !item.isRead);
-            done();
-          },
-          onError: (err) => {
-            if (isAlreadyHandledError(err)) {
-              resolveNotificationLocally(item._id, !item.isRead);
-            }
-            showToast.fromError(err, 'Accept Failed');
-            done();
-          },
-        });
-      } else if (isDecline) {
-        declineInvitation(targetInvitationId, {
-          onSuccess: () => {
-            resolveNotificationLocally(item._id, !item.isRead);
-            done();
-          },
-          onError: (err) => {
-            if (isAlreadyHandledError(err)) {
-              resolveNotificationLocally(item._id, !item.isRead);
-            }
-            showToast.fromError(err, 'Decline Failed');
-            done();
-          },
-        });
-      } else {
-        done();
-        router.push('/invitations');
-      }
-      return;
-    }
-
-    done();
-    const fallbackUrl = normalizeNotificationActionUrl(
-      item.actionUrl || payload.actionUrl || payload.url,
-    );
-    if (fallbackUrl) {
-      router.push(fallbackUrl);
-    } else if (tripId) {
-      router.push(`/trips/${tripId}`);
-    }
+      const response=action==='confirm_payment'
+        ?await settlementsApi.confirmTransaction(tripId,transactionId,undefined,claimId as string)
+        :await settlementsApi.rejectPayment(tripId,transactionId,'Payment not received',claimId as string);
+      if(!currentScope())return;
+      if(response.success!==true)throw new Error('The current claim action was not confirmed.');
+      resolveNotificationLocally(item._id,action==='confirm_payment'?'confirmed':'rejected');
+      showToast.success('Claim action processed','Review the current settlement for the resulting balance.');
+    }catch(err){
+      if(!currentScope())return;
+      if(isAlreadyHandledError(err)){await refetch();showToast.info('Review latest claim','The current result could not be confirmed.');}
+      else showToast.fromError(err,'Claim action not confirmed');
+    }finally{if(currentScope())setActionInProgressId(null);}
   };
 
   const handleNavigateNotification = (item: NotificationItem) => {
-    if (!item.isRead) {
-      markAsRead(item._id);
+    if(!currentScope()||item.userId!==viewerScope.userId)return;
+    if(item.type==='TRIP_INVITATION'||item.type==='TRIP_JOIN_REQUEST'){
+      router.push(item.type==='TRIP_INVITATION'?'/invitations':'/requests');return;
     }
     const payload = (item.data || {}) as Record<string, string | undefined>;
     if (['SYSTEM_UPDATE', 'APP_UPDATE'].includes(item.type.toUpperCase())) {
@@ -662,9 +250,7 @@ export function NotificationsClient() {
       confirmLabel: 'Clear All',
       destructive: true,
       onConfirm: () => {
-        clearAllNotifications(undefined, {
-          onError: () => deleteAllNotificationsRoot(),
-        });
+        if(currentScope())clearAllNotifications(viewerScope);
       },
     });
   };
@@ -672,7 +258,7 @@ export function NotificationsClient() {
   const handleMarkFirstTypeRead = () => {
     const firstUnread = filtered.find((item) => !item.isRead && item.type);
     if (!firstUnread) return;
-    markAsReadByType(firstUnread.type, {
+    markAsReadByType({type:firstUnread.type,scope:viewerScope}, {
       onSuccess: () =>
         showToast.success('Marked Read', `Marked ${firstUnread.type} alerts as read.`),
       onError: (err) => showToast.fromError(err, 'Failed to mark type as read'),
@@ -685,7 +271,8 @@ export function NotificationsClient() {
       message: 'Remove notifications older than 30 days to keep your feed tidy?',
       confirmLabel: 'Clean 30d+ Alerts',
       onConfirm: () => {
-        deleteOldNotifications(30, {
+        if(!currentScope())return;
+        deleteOldNotifications({days:30,scope:viewerScope}, {
           onSuccess: () => showToast.success('Cleaned', 'Removed notifications older than 30 days.'),
           onError: (err) => showToast.fromError(err, 'Cleanup failed'),
         });
@@ -693,11 +280,7 @@ export function NotificationsClient() {
     });
   };
 
-  const statsTotal = Number(statsData?.total ?? notifications.length);
-  const statsUnread =
-    typeof data?.unreadCount === 'number'
-      ? unreadCount
-      : Number(statsData?.unread ?? 0);
+  const statsTotal=data?.pagination.total,statsUnread=unreadCount;
 
   return (
     <div className="w-full min-w-0 space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">
@@ -714,11 +297,10 @@ export function NotificationsClient() {
           </Typography>
           <div className="flex flex-wrap items-center gap-2">
             <Typography variant="bodySm" color="textSecondary">
-              {statsUnread > 0
-                ? `${statsUnread} unread update${statsUnread === 1 ? '' : 's'}`
-                : 'You are all caught up'}
+              {statsUnread===undefined?'Notification counts unavailable':statsUnread>0?`${statsUnread} unread update${statsUnread===1?'':'s'}`:'No unread notifications'}
             </Typography>
-            <Badge variant="neutral" size="sm" label={`${statsTotal} total`} />
+            {statsTotal!==undefined&&<Badge variant="neutral" size="sm" label={`${statsTotal} ${activeFilter==='UNREAD'?'unread':'total'}`} />}
+            {data&&<Typography variant="caption" color="textTertiary">Checked {formatNotifTime(data.asOf)}</Typography>}
           </div>
         </div>
 
@@ -750,12 +332,12 @@ export function NotificationsClient() {
               Mark Group Read
             </Button>
           ) : null}
-          {unreadCount > 0 ? (
+          {(unreadCount??0) > 0 ? (
             <Button
               variant="secondary"
               size="sm"
               loading={isMarkingAllRead}
-              onClick={() => markAllAsRead()}
+              onClick={() => markAllAsRead(viewerScope)}
               leftIcon={<AppIcon name="check" size={16} />}
             >
               Mark All Read
@@ -789,7 +371,7 @@ export function NotificationsClient() {
         <ScrollableTabs
           tabs={filterTabs}
           activeKey={activeFilter}
-          onChange={setActiveFilter}
+          onChange={key=>{setActiveFilter(key);setPage(1);}}
           size="sm"
           ariaLabel="Filter notifications"
         />
@@ -819,7 +401,7 @@ export function NotificationsClient() {
             description={
               activeFilter === 'ALL'
                 ? 'New trip invites, split alerts, and settlement updates will appear here.'
-                : 'No notifications match the selected filter.'
+                : 'No matching notifications on this page. Review other pages if available.'
             }
             actionLabel={activeFilter !== 'ALL' ? 'Show All' : undefined}
             onAction={activeFilter !== 'ALL' ? () => setActiveFilter('ALL') : undefined}
@@ -887,7 +469,7 @@ export function NotificationsClient() {
                     {!item.isRead ? (
                       <button
                         type="button"
-                        onClick={() => markAsRead(item._id)}
+                        onClick={() => markAsRead({id:item._id,scope:viewerScope})}
                         aria-label="Mark as read"
                         className="p-1.5 rounded-lg cursor-pointer"
                         style={{ color: 'var(--token-semantic-colors-interaction-primary-default)' }}
@@ -897,7 +479,7 @@ export function NotificationsClient() {
                     ) : null}
                     <button
                       type="button"
-                      onClick={() => deleteNotification(item._id)}
+                      onClick={() => deleteNotification({id:item._id,scope:viewerScope})}
                       aria-label="Delete notification"
                       className="p-1.5 rounded-lg cursor-pointer"
                       style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
@@ -907,64 +489,28 @@ export function NotificationsClient() {
                   </div>
                 </div>
 
-                {isActionableItem(item) &&
-                Array.isArray(customButtons) &&
-                customButtons.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    {customButtons.map((btn, idx) => (
-                      <Button
-                        key={`${item._id}-btn-${idx}`}
-                        variant={idx === 0 ? 'primary' : 'outline'}
-                        size="sm"
-                        loading={busy}
-                        disabled={busy}
-                        onClick={() => {
-                          const normalizedBtnUrl = normalizeNotificationActionUrl(
-                            btn.actionUrl,
-                          );
-                          if (normalizedBtnUrl) {
-                            if (!item.isRead) markAsRead(item._id);
-                            router.push(normalizedBtnUrl);
-                          } else {
-                            void handleAction(
-                              item,
-                              btn.action || 'accept',
-                              btn.value,
-                            );
-                          }
-                        }}
-                      >
-                        {btn.label || 'Open'}
-                      </Button>
-                    ))}
-                  </div>
-                ) : isActionableItem(item) ? (
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      loading={busy}
-                      disabled={busy}
-                      onClick={() => void handleAction(item, 'accept')}
-                    >
-                      Accept
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => void handleAction(item, 'decline')}
-                    >
-                      Decline
-                    </Button>
-                  </div>
-                ) : null}
+                {isActionableItem(item)&&!isFetching?(
+                  ['SETTLEMENT_REQUEST','PAYMENT_REMINDER'].includes(item.type)&&Array.isArray(customButtons)?(
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {customButtons.filter(btn=>btn.action==='confirm_payment'||btn.action==='reject_payment').map((btn,idx)=>(
+                        <Button key={idx} variant={idx===0?'primary':'outline'} size="sm" loading={busy} disabled={busy} onClick={()=>void handleAction(item,btn.action!)}>{btn.label||'Review payment'}</Button>
+                      ))}
+                      <Button variant="outline" size="sm" disabled={busy} onClick={()=>void handleAction(item,'review')}>Review transfer</Button>
+                    </div>
+                  ):(<Button variant="primary" size="sm" disabled={busy} onClick={()=>void handleAction(item,'review')}>Review Request</Button>)
+                ):null}
+                {welcomeNotificationLinks(item).length>0&&<div className="flex flex-wrap gap-2">{welcomeNotificationLinks(item).map(link=><Button key={link.action} size="sm" variant="outline" onClick={()=>{if(currentScope())router.push(link.route);}}>{link.label}</Button>)}</div>}
                 </GlassCard>
               );
             })}
           </div>
         )}
       </div>
+      {data&&(data.pagination.pages>1||page>1)&&<div className="flex shrink-0 items-center justify-between gap-2" aria-label="Notification pages">
+        <Button size="sm" variant="outline" disabled={page===1||isFetching} onClick={()=>setPage(p=>Math.max(1,p-1))}>Previous</Button>
+        <Typography variant="caption" color="textSecondary">Page {page} of {Math.max(1,data.pagination.pages)} · {data.notifications.length} shown</Typography>
+        <Button size="sm" variant="outline" disabled={!data.pagination.hasMore||isFetching} onClick={()=>setPage(p=>p+1)}>Next</Button>
+      </div>}
     </div>
   );
 }

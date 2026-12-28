@@ -2,8 +2,10 @@
 
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { expenseAuditTripId } from '@/lib/expenseAuditHistory';
+import { ExpenseAuditHistoryPanel } from '@/components/expense/ExpenseAuditHistoryPanel';
 import { useAuth } from '@/features/auth/AuthContext';
-import { useDashboard } from '@/hooks/useDashboard';
+import { useDashboardBalances } from '@/hooks/useDashboard';
 import { useExpense, useInfiniteMyExpenses } from '@/hooks/useExpenses';
 import { formatCurrency, formatDate } from '@/lib/formatters';
 import { getExpenseNoteDisplay } from '@/lib/expenseNoteDisplay';
@@ -199,7 +201,7 @@ export function ExpensesTabClient() {
     data: dashData,
     isLoading: isDashboardLoading,
     isError: isDashboardError,
-  } = useDashboard();
+  } = useDashboardBalances();
   const dateRange = useMemo(
     () => getDateRange(datePreset, customStartDate, customEndDate),
     [datePreset, customStartDate, customEndDate],
@@ -1006,6 +1008,7 @@ export function ExpensesTabClient() {
                 </div>
               </div>
             ) : null}
+            {selectedId && <ExpenseAuditHistoryPanel expenseId={selectedId} tripId={expenseAuditTripId(detailExpense.tripId)} />}
           </div>
         ) : selectedId ? (
           isDetailLoading || detailFetching ? <Skeleton height={120} /> :

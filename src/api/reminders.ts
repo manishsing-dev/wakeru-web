@@ -14,6 +14,7 @@ export interface ReminderItem {
   status: 'active' | 'paused' | 'completed' | 'cancelled' | string;
   nextSendAt?: string;
   nextTriggerAt?: string;
+  timeZone?:string;
   targetUserName?: string;
   tripName?: string;
   metadata?: Record<string, unknown>;
@@ -29,7 +30,7 @@ export const remindersApi = {
     targetUserId?: string;
     page?: number;
     limit?: number;
-  }): Promise<ApiResponse<{ reminders: ReminderItem[] }>> =>
+  }): Promise<ApiResponse<{ reminders: ReminderItem[];total:number;activeCount:number }>> =>
     apiClient.get('/reminders', { params }),
 
   getIncomingReminders: (): Promise<ApiResponse<{ reminders: ReminderItem[] }>> =>
@@ -48,6 +49,8 @@ export const remindersApi = {
     message: string;
     frequency?: string;
     customDays?: number;
+    nextTriggerAt?:string;
+    timeZone?:string;
   }): Promise<ApiResponse<{ reminder: ReminderItem }>> =>
     apiClient.post('/reminders', data),
 
@@ -57,6 +60,7 @@ export const remindersApi = {
     currency?: string;
     tripId?: string;
     expenseId?: string;
+    transactionId?:string;
   }): Promise<ApiResponse<{ reminder: ReminderItem }>> =>
     apiClient.post('/reminders/settlement', data),
 
@@ -68,7 +72,7 @@ export const remindersApi = {
     apiClient.post('/reminders/budget', {
       ...data,
       month:
-        data.month instanceof Date ? data.month.toISOString() : data.month,
+        data.month instanceof Date ? data.month.toISOString().slice(0, 7) : data.month,
     }),
 
   complete: (reminderId: string): Promise<ApiResponse<{ reminder: ReminderItem }>> =>
@@ -80,18 +84,23 @@ export const remindersApi = {
   resume: (reminderId: string): Promise<ApiResponse<{ reminder: ReminderItem }>> =>
     apiClient.patch(`/reminders/${reminderId}/resume`),
 
+  reschedule:(reminderId:string,data:{nextTriggerAt:string;timeZone:string;expectedUpdatedAt?:string}):Promise<ApiResponse<{reminder:ReminderItem}>> => apiClient.patch(`/reminders/${reminderId}/reschedule`,data),
+
   cancel: (
     reminderId: string,
     reason?: string,
-  ): Promise<ApiResponse<void>> =>
+  ): Promise<ApiResponse<{reminder:ReminderItem}>> =>
     apiClient.delete(`/reminders/${reminderId}`, { params: { reason } }),
 
   pingUser: (data: {
     targetUserId: string;
     amount?: number;
-    tripName: string;
+    tripId?:string;
+    transactionId?:string;
+    currency?:string;
+    tripName?: string;
     message?: string;
     expenseTitle?: string;
-  }): Promise<ApiResponse<{ message: string }>> =>
+  }): Promise<ApiResponse<{ reminder:ReminderItem }>> =>
     apiClient.post('/reminders/ping', data),
 };

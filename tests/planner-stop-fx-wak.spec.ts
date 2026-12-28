@@ -39,7 +39,7 @@ async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'|'li
   let lookupGate=Promise.resolve();
   const state={stops,expenses,plan,linkAttempts:[] as unknown[],linkKeys:[] as string[],linkFlags:[] as string[],ignoreNextLink:false,ackOnlyNextLink:false,failFullPlan:false,stopWrites:[] as Record<string,unknown>[],rateWrites:[] as Record<string,unknown>[],expenseWrites:[] as Record<string,unknown>[],bookingWrites:[] as Record<string,unknown>[],unexpectedWrites:[] as string[],
     rateProofGuard:false,tripReadsFail:false,expenseAttempts:[] as {body:Record<string,unknown>;key:string}[],historicalEdits:[] as Record<string,unknown>[],
-    budgetReads:0,budgetUnavailableReads:0,budgetUnavailable:mode==='links',lookupRequests:0,lookupResponse:'unavailable' as 'unavailable'|'delayed',waitLookup:()=>{lookupGate=new Promise(resolve=>releaseLookup=resolve);},releaseLookup:()=>releaseLookup()};
+    budgetReads:0,budgetUnavailableReads:0,paceProofMode:'none' as 'none'|'verified'|'stale',timelineUnavailable:false,timelineReads:0,budgetUnavailable:mode==='links',lookupRequests:0,lookupResponse:'unavailable' as 'unavailable'|'delayed',waitLookup:()=>{lookupGate=new Promise(resolve=>releaseLookup=resolve);},releaseLookup:()=>releaseLookup()};
   const trip=()=>({_id:ID,id:ID,title:'Fixture FX Journey',ownerId:OWNER.id,createdBy:OWNER.id,baseCurrency:'INR',status:'active',startDate:'2026-12-20',endDate:'2026-12-29',totalSpentBase:mode==='stops'?expenses.reduce((sum,e)=>sum+e.amountBase,0):1320,totalBudget:10000,stopCount:stops.length,members:[{...OWNER,role:'owner',isActive:true}],stops});
   const ledger=(rows:Expense[])=>({expenses:rows,pagination:{page:1,limit:30,total:rows.length,totalCount:rows.length,totalPages:1}});
   await context.addCookies([{name:'wakeru_access_token',value:'qa_fixture_planner_fx',url:LOCAL}]);
@@ -129,11 +129,18 @@ async function fixture(context:BrowserContext,mode:'stops'|'booking'|'links'|'li
     if(method!=='GET'){state.unexpectedWrites.push(method+' '+path);return route.fulfill({status:405,json:{success:false,message:'Synthetic fixture only'}});}
     if(path===API)return state.tripReadsFail?route.fulfill({status:503,json:{success:false,error:{code:'FIXTURE_UNAVAILABLE',message:'Synthetic trip refresh unavailable'}}}):ok({trip:trip()});
     if(path==='/api/v1/trips')return ok({trips:[trip()],pagination:{page:1,totalPages:1,total:1}});
+    if(path===API+'/financial-timeline'){
+      state.timelineReads++;
+      if(state.timelineUnavailable)return route.fulfill({status:403,json:{success:false,message:'Fixture membership removed'}});
+      return ok({events:[{id:'0:fixture-expense',at:'2026-12-27T10:00:00.000Z',type:'expense_created',actorUid:OWNER.id,expenseId:'fixture-expense',localAmount:{minorUnits:'12345',currency:'INR'},baseAmount:null,notes:'private canary never shown'}],nextCursor:null,hasMore:false,coverage:'current_shared_non_archived_verified_source',completeHistoricalCoverage:false});
+    }
     if(path===API+'/plan/budget'){
       state.budgetReads++;
       if(state.budgetUnavailable){state.budgetUnavailableReads++;return route.fulfill({status:503,json:{success:false,error:{code:'BUDGET_FX_UNAVAILABLE',message:'Fixture verified FX unavailable'}}});}
       const totalEstimated=accommodations.length?(flights[0].status==='cancelled'?251.94:751.94):500;
-      return ok({overview:{totalBudget:10000,totalEstimated,totalSpent:1320,remaining:8680,utilizationPercentage:13,currency:'INR'},categories:{},plannedCosts:{flights:flights[0].status==='cancelled'?0:500,accommodation:accommodations.length?251.94:0,transport:0},stopBreakdown:[],alerts:[]});
+      const paceDay=state.paceProofMode==='stale'?'2020-01-01':new Date().toISOString().slice(0,10);
+      const spendingPace=state.paceProofMode==='none'?undefined:{status:'available',tripId:ID,currency:'INR',dayBasis:'UTC',asOfUtcDay:paceDay,basis:'verified_shared_nonarchived',phase:'during',exponent:2,budgetMinor:'1000000',spentMinor:'900000',remainingMinor:'100000',remainingDays:3,dailyAllowanceMinor:'33333',projectedTotalMinor:'1200000',alert:{code:'near_limit',type:'critical',message:'untrusted arbitrary server text'}};
+      return ok({overview:{totalBudget:10000,totalEstimated,totalSpent:1320,remaining:8680,utilizationPercentage:13,currency:'INR'},categories:{},plannedCosts:{flights:flights[0].status==='cancelled'?0:500,accommodation:accommodations.length?251.94:0,transport:0},stopBreakdown:[],alerts:[],spendingPace});
     }
     if(mode==='lifecycle'&&path===API+'/plan/flights/upcoming')return ok([{...flights[0],status:'confirmed'}]);
     if(path===API+'/plan'&&state.failFullPlan)return route.fulfill({status:403,json:{success:false,message:'Fixture current plan access denied'}});
@@ -596,5 +603,35 @@ test('WAK-PLAN-DEST-002 same-name route labels use real ordinal, country and dat
   await days.getByRole('tab',{name:/^25\b/}).click();
   await expect(page.getByText(/Stop 3 · Panaji · IN · 2026-12-25/).first()).toBeVisible();
   expect(state.stops.map(s=>s.name)).toEqual(['Primary Stop','Panaji','Panaji']);
+  expect(state.unexpectedWrites).toEqual([]);
+});
+
+
+test('PROD07 and PROD05 verified read-only budget guidance and shared financial activity',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Use isolated fixture');
+  const state=await fixture(context,'booking');state.paceProofMode='verified';
+  await openBookings(page);
+  await page.getByRole('button',{name:'Trip details & budget'}).click({timeout:15000});
+  const guidance=page.getByRole('region',{name:'Verified budget guidance'});
+  await expect(guidance.getByText('At least 90% of the plan budget is used.')).toBeVisible();
+  await expect(guidance.getByText('₹333.33',{exact:true})).toBeVisible();
+  await expect(page.getByText('untrusted arbitrary server text')).toHaveCount(0);
+  state.paceProofMode='stale';await page.reload();
+  await page.getByRole('tab',{name:'Planner',exact:true}).click({timeout:30000});
+  await page.getByRole('tab',{name:/^Bookings/}).click({timeout:30000});
+  await page.getByRole('button',{name:'Trip details & budget'}).click({timeout:15000});
+  await expect(guidance.getByText('Verified budget guidance unavailable.')).toBeVisible();
+  await expect(guidance.getByText('At least 90% of the plan budget is used.')).toHaveCount(0);
+  await page.getByRole('tab',{name:'Expenses',exact:true}).click({timeout:30000});
+  const history=page.getByRole('region',{name:'Shared financial activity'});
+  await expect(history).toBeVisible();expect(state.timelineReads).toBe(0);
+  await history.getByRole('button',{name:'View history'}).click();
+  await expect(history.getByText('Expense recorded')).toBeVisible();
+  await expect(history.getByText('₹123.45 (recorded amount)')).toBeVisible();
+  await expect(page.getByText('private canary never shown')).toHaveCount(0);
+  await history.getByRole('button',{name:'Hide history'}).click();state.timelineUnavailable=true;
+  await history.getByRole('button',{name:'View history'}).click();
+  await expect(history.getByText('Shared history unavailable.')).toBeVisible();
+  await expect(history.getByText('Expense recorded')).toHaveCount(0);
   expect(state.unexpectedWrites).toEqual([]);
 });

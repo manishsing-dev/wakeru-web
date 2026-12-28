@@ -9,6 +9,7 @@ import {
 } from '@/components/background-patterns/PatternConfig';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useDebouncedValue } from '@/hooks/useDebounce';
+import { captureConsentAuthority, requireConsentReceipt } from '@/lib/consentAuthority';
 import { cancelThemePreferenceSync, useThemeStore } from '@/stores/theme.store';
 import type { IBankingDetails, IUser, IUserPreferences } from '@/types/user.types';
 import { queryKeys } from './queryKeys';
@@ -374,32 +375,39 @@ export function useValidateContrast() {
 }
 
 export function useUserConsent(enabled = true) {
+  const { user } = useAuth();
+  const authority = captureConsentAuthority(user?._id);
   return useQuery({
-    queryKey: queryKeys.users.consent(),
-    enabled,
+    queryKey: [...queryKeys.users.consent(), authority.revision],
+    enabled: enabled && authority.ready,
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
-    queryFn: async () => {
-      const response = await usersApi.getConsent();
-      return response.data?.consent ?? null;
+    queryFn: async ({ signal }) => {
+      authority.assertCurrent();
+      const response = await usersApi.getConsent(signal);
+      authority.assertCurrent();
+      if (!response.success) throw new Error('Could not load consent settings.');
+      return requireConsentReceipt(response.data?.consent);
     },
   });
 }
 
 export function useUpdateUserConsent() {
+  const { user } = useAuth();
+  const authority = captureConsentAuthority(user?._id);
   const queryClient = useQueryClient();
-
+  const queryKey = [...queryKeys.users.consent(), authority.revision];
   return useMutation({
     mutationFn: async (payload: IUpdateUserConsentPayload) => {
+      authority.assertCurrent();
       const response = await usersApi.updateConsent(payload);
-      return response.data?.consent ?? null;
-    },
-    onSuccess: (consent) => {
-      if (consent) {
-        queryClient.setQueryData(queryKeys.users.consent(), consent);
-      }
-      void queryClient.invalidateQueries({ queryKey: queryKeys.users.consent() });
+      authority.assertCurrent();
+      if (!response.success) throw new Error('Could not save consent settings.');
+      const consent = requireConsentReceipt(response.data?.consent, payload);
+      queryClient.setQueryData(queryKey, consent);
+      void queryClient.invalidateQueries({ queryKey });
       void queryClient.invalidateQueries({ queryKey: ['users', 'preferences'] });
+      return consent;
     },
   });
 }

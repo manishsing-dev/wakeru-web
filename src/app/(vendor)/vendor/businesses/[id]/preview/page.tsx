@@ -1,16 +1,12 @@
 'use client';
 
-import { listingReadFailure, servicePreviewBookingMode, servicePreviewPriceMinor } from '@/lib/vendorDraftFlow';
-import React, { useMemo } from 'react';
+import { listingReadFailure, previewListingVisibility, previewCurrencyExponent, servicePreviewBookingMode, servicePreviewPriceMinor } from '@/lib/vendorDraftFlow';
+import React from 'react';
 import Image from 'next/image';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  useBusinessMasterItems,
   useServiceCatalog,
   useVendorBusinessDetail,
-  useVendorManageServices,
-  useVendorMedia,
-  useVendorSetupChecklist,
 } from '@/hooks/useLocal';
 import {
   extractServiceDisplayFields,
@@ -19,9 +15,8 @@ import {
   resolveServiceTypeLabel,
 } from '@/constants/serviceCatalog';
 import { useRegionStore } from '@/stores/region.store';
-import { formatCurrency } from '@/lib/formatters';
-import { toMajorUnits } from '@/lib/money';
-import { serviceCurrencyCode } from '@/features/vendor/servicePrice';
+import { usePreviewRead, previewOwnedRows, previewChecklist, previewItems } from '@/features/vendor/usePreviewRead';
+import type { BusinessMedia, BusinessService, MasterItem, VendorSetupChecklistSummary } from '@/types/local.types';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
 import {
   lifecycleToneToBadgeVariant,
@@ -50,16 +45,23 @@ export default function BusinessListingPreviewPage() {
     enabled: Boolean(business?.category),
   });
   const catalog = catalogQuery.data;
-  const { data: services = [], isLoading: loadingServices, isError: serviceError, refetch: refetchServices } = useVendorManageServices(businessId);
-  const { data: mediaList = [] } = useVendorMedia(businessId);
-  const { data: amenities = [] } = useBusinessMasterItems(businessId);
-  const { data: rawChecklist } = useVendorSetupChecklist(businessId);
-  const checklist=rawChecklist?.businessId===businessId?rawChecklist:null;
+  const mappedCatalog = catalogQuery.isSuccess && !catalogQuery.isFetching && !catalogQuery.isPaused &&
+    catalog?.source === 'database' && catalog.regionCode === storeRegion && catalog.businessCategory?.slug === business?.category &&
+    catalog.businessCategory?.mappingStatus === 'mapped';
+  const servicesRead = usePreviewRead<BusinessService[]>(businessId, Boolean(business), `/services/businesses/${businessId}/manage`, raw => previewOwnedRows(raw, businessId));
+  const mediaRead = usePreviewRead<BusinessMedia[]>(businessId, Boolean(business), `/vendor/businesses/${businessId}/media`, raw => previewOwnedRows(raw, businessId));
+  const amenitiesRead = usePreviewRead<MasterItem[]>(businessId, Boolean(business), `/master/businesses/${businessId}/items`, previewItems);
+  const checklistRead = usePreviewRead<VendorSetupChecklistSummary>(businessId, Boolean(business), `/vendor/businesses/${businessId}/setup-checklist`, raw => previewChecklist(raw, businessId));
+  const services = servicesRead.data ?? [];
+  const loadingServices = servicesRead.isLoading;
+  const serviceError = servicesRead.isError;
+  const refetchServices = servicesRead.refetch;
+  const mediaList = mediaRead.data ?? [];
+  const amenities = amenitiesRead.data ?? [];
+  const checklist = checklistRead.data;
 
-  const coverImage = useMemo(() => {
-    const coverMedia = mediaList.find((m) => m.mediaType === 'cover') || mediaList[0];
-    return business?.coverImageUrl || coverMedia?.url || null;
-  }, [business?.coverImageUrl, mediaList]);
+  const coverMedia = mediaList.find((m) => m.mediaType === 'cover') || mediaList[0];
+  const coverImage = business?.coverImageUrl || coverMedia?.url || null;
 
   if (loadingBiz && !business) {
     return (
@@ -93,7 +95,10 @@ export default function BusinessListingPreviewPage() {
     rejectionReason: business.rejectionReason,
   });
 
-  const publiclyVisible=lifecycle.isPubliclyVisible&&business.status==='active'&&business.isOpen===true;
+  const publiclyVisible=business.regionCode===storeRegion && previewListingVisibility(business,checklist);
+  const displayLifecycle = !publiclyVisible && lifecycle.stage==='live'
+    ? { ...lifecycle, label: 'Public visibility unconfirmed', description: 'Current launch status could not be confirmed. This is a private simulation.', tone: 'warning' as const }
+    : lifecycle;
   const activeServices = services.filter((s) => s.status !== 'archived');
 
   return (
@@ -111,12 +116,12 @@ export default function BusinessListingPreviewPage() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => window.open(`/discover/business/${businessId}`, '_blank')}
+                onClick={() => window.open(`/discover/business/${businessId}`, '_blank', 'noopener,noreferrer')}
               >
                 Open Public URL
               </Button>
             ) : null}
-            {!lifecycle.isLiveOrApproved ? (
+            {lifecycle.canSubmitForReview ? (
               <Button
                 size="sm"
                 variant="primary"
@@ -145,7 +150,7 @@ export default function BusinessListingPreviewPage() {
       ) : null}
       {!publiclyVisible && (
         <p role="status" className="rounded-control border border-default bg-surface p-3 text-sm font-semibold text-primary">
-          {lifecycle.stage==='draft'?'Draft · Not visible to travelers':'Private preview · Public visibility not confirmed'}
+          {business.status==='draft'?'Draft · Not visible to travelers':'Private preview · Public visibility not confirmed'}
         </p>
       )}
 
@@ -158,8 +163,8 @@ export default function BusinessListingPreviewPage() {
       >
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={lifecycleToneToBadgeVariant(lifecycle.tone)} size="sm">
-              {lifecycle.label}
+            <Badge variant={lifecycleToneToBadgeVariant(displayLifecycle.tone)} size="sm">
+              {displayLifecycle.label}
             </Badge>
             {checklist ? (
               <Badge variant="neutral" size="sm">
@@ -167,7 +172,7 @@ export default function BusinessListingPreviewPage() {
               </Badge>
             ) : null}
           </div>
-          <p className="text-xs text-secondary">{lifecycle.description}</p>
+          <p className="text-xs text-secondary">{displayLifecycle.description}</p>
         </div>
         {checklist?.nextStep ? (
           <Button
@@ -179,6 +184,13 @@ export default function BusinessListingPreviewPage() {
           </Button>
         ) : null}
       </div>
+
+      {checklistRead.isError || mediaRead.isError || amenitiesRead.isError ? (
+        <div role="alert" className="rounded-control border border-default bg-surface p-3 text-sm text-secondary">
+          Some preview information is unavailable. No missing information or public visibility is inferred.
+          <Button size="sm" variant="outline" onClick={() => { void checklistRead.refetch(); void mediaRead.refetch(); void amenitiesRead.refetch(); }}>Retry preview details</Button>
+        </div>
+      ) : null}
 
       {/* Hero Preview Card */}
       <Card variant="outlined" padding="none" className="overflow-hidden">
@@ -195,7 +207,7 @@ export default function BusinessListingPreviewPage() {
         ) : (
           <div className="flex h-48 w-full flex-col items-center justify-center gap-2 bg-surface-muted text-secondary">
             <AppIcon name="image" size={28} />
-            <p className="text-xs">No cover photo uploaded yet</p>
+            <p className="text-xs">{mediaRead.isLoading ? 'Loading media…' : mediaRead.isError ? 'Cover photo unavailable' : 'No cover photo uploaded yet'}</p>
             <Button
               size="sm"
               variant="outline"
@@ -211,7 +223,7 @@ export default function BusinessListingPreviewPage() {
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="neutral" size="sm">
-                  {String(business.category || 'Stay').toUpperCase()}
+                  {business.category ? String(business.category).toUpperCase() : 'CATEGORY UNAVAILABLE'}
                 </Badge>
                 {publiclyVisible ? (
                   <Badge variant="success" size="sm">
@@ -308,7 +320,7 @@ export default function BusinessListingPreviewPage() {
       <Card variant="outlined" padding="md" className="space-y-3">
         <div className="flex items-center justify-between">
           <Typography variant="h3" weight="bold" color="textPrimary">
-            Services preview ({serviceError?'Unavailable':activeServices.length})
+            Services preview ({loadingServices?'Loading':serviceError?'Unavailable':activeServices.length})
           </Typography>
           <Button
             size="sm"
@@ -339,15 +351,15 @@ export default function BusinessListingPreviewPage() {
               const { imageUrl, facilities } = extractServiceDisplayFields(svc);
               const presentation = resolveServiceStatusPresentation(svc);
               const matchedType = catalog?.serviceTypes.find(
-                (opt) => normalizeCatalogSlug(opt.slug) === normalizeCatalogSlug(svc.serviceType),
+                (opt) => normalizeCatalogSlug(opt.slug) === normalizeCatalogSlug(svc.serviceType) && opt.isActive === true,
               );
-              const caps = matchedType?.capabilities ?? null;
+              const caps = mappedCatalog ? matchedType?.capabilities ?? null : null;
               const typeLabel = resolveServiceTypeLabel(svc.serviceType, catalog);
               const isUnmappedInCatalog = Boolean(catalog && !matchedType);
               const isQuoteOnly=caps?.isQuoteOnly===true;
               const priceMinor=servicePreviewPriceMinor(svc.basePriceMinor??svc.priceMinor);
-              const resolvedMode=servicePreviewBookingMode(business,svc,caps);
-              const mode=business.listingPaymentMode==='DIRECT'||resolvedMode==='quote'?resolvedMode:'unavailable';
+              const mode=servicePreviewBookingMode(business,svc,caps,publiclyVisible);
+              const exponent=previewCurrencyExponent(svc.currency);
               const unitLabel = resolvePriceUnitLabel(svc.priceUnit, catalog);
               return (
                 <div
@@ -406,7 +418,7 @@ export default function BusinessListingPreviewPage() {
                         'Quote on request'
                       ) : (
                         <>
-                          {priceMinor===null?'Price unavailable':serviceCurrencyCode(svc.currency)?formatCurrency(toMajorUnits(priceMinor,svc.currency),svc.currency):'Currency unavailable'}
+                          {priceMinor===null?'Price unavailable':exponent!==null?new Intl.NumberFormat('en-US',{style:'currency',currency:svc.currency!,minimumFractionDigits:exponent,maximumFractionDigits:exponent}).format(priceMinor/10**exponent):'Currency unavailable'}
                           <span className="ml-1 text-xs font-normal text-secondary">
                             {unitLabel}
                           </span>

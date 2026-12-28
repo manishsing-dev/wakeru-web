@@ -3,15 +3,16 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { joinRequestsApi } from '@/api/joinRequests';
+import { type InboxReview, sameInboxScope } from '@/lib/collaborationInbox';
 import {
+  currentCollaborationScope, captureInvitationReview,
   useAcceptInvitation,
   useCancelInvitation,
   useDeclineInvitation,
   usePendingInvitations,
   useSentInvitations,
 } from '@/hooks/useInvitations';
-import { useAdminJoinRequests } from '@/hooks/useJoinRequests';
+import { decideJoinRequest, refreshResolvedJoinRequest, useAdminJoinRequests } from '@/hooks/useJoinRequests';
 import { getInitials } from '@/lib/formatters';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
@@ -19,7 +20,7 @@ import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
-import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { SegmentedTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -27,6 +28,7 @@ type RequestTab = 'incoming' | 'join_requests' | 'sent';
 
 interface InvitationItem {
   _id: string;
+  updatedAt?:string;
   tripTitle?: string;
   fromName?: string;
   toEmail?: string;
@@ -39,6 +41,8 @@ interface InvitationItem {
 
 interface JoinRequestItem {
   _id: string;
+  updatedAt?:string;
+  status?:string;
   tripId: string | { _id: string; title?: string };
   tripTitle?: string;
   userName?: string;
@@ -52,33 +56,29 @@ export function RequestsClient() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<RequestTab>('incoming');
 
-  const { data: incomingData, isLoading: incomingLoading } = usePendingInvitations();
-  const { data: sentData, isLoading: sentLoading } = useSentInvitations();
-  const { data: joinReqData, isLoading: joinLoading } = useAdminJoinRequests();
+  const { data: incomingData, isLoading: incomingLoading, isError: incomingError, refetch: retryIncoming } = usePendingInvitations();
+  const { data: sentData, isLoading: sentLoading, isError: sentError, refetch: retrySent } = useSentInvitations();
+  const { data: joinReqData, isLoading: joinLoading, isError: joinError, refetch: retryJoin } = useAdminJoinRequests();
 
   const { mutate: acceptInvite, isPending: isAccepting } = useAcceptInvitation();
   const { mutate: declineInvite, isPending: isDeclining } = useDeclineInvitation();
   const { mutate: cancelInvite, isPending: isCancelling } = useCancelInvitation();
 
   const { mutate: approveJoin, isPending: isApproving } = useMutation({
-    mutationFn: ({ tripId, requestId }: { tripId: string; requestId: string }) =>
-      joinRequestsApi.approve(tripId, requestId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['admin-join-requests'] });
-      void queryClient.invalidateQueries({ queryKey: ['trips'] });
-      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      showToast.success('Approved', 'Traveler added to trip members.');
+    mutationFn: (review:InboxReview)=>decideJoinRequest(review,'approve'),
+    onSuccess: async (_response,review)=>{
+      await refreshResolvedJoinRequest(queryClient,review.tripId,review.id,review.scope);
+      showToast.success('Approved','Traveler added to trip members.');
     },
+    onError:error=>showToast.fromError(error,'Could not approve current request'),
   });
-
   const { mutate: rejectJoin, isPending: isRejecting } = useMutation({
-    mutationFn: ({ tripId, requestId }: { tripId: string; requestId: string }) =>
-      joinRequestsApi.reject(tripId, requestId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['admin-join-requests'] });
-      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
-      showToast.info('Rejected', 'Join request declined.');
+    mutationFn: (review:InboxReview)=>decideJoinRequest(review,'reject'),
+    onSuccess: async (_response,review)=>{
+      await refreshResolvedJoinRequest(queryClient,review.tripId,review.id,review.scope);
+      showToast.info('Rejected','Join request declined.');
     },
+    onError:error=>showToast.fromError(error,'Could not reject current request'),
   });
 
   const incoming = (Array.isArray(incomingData) ? incomingData : []) as InvitationItem[];
@@ -86,7 +86,9 @@ export function RequestsClient() {
   const joinRequests = (Array.isArray(joinReqData) ? joinReqData : []) as JoinRequestItem[];
 
   const handleAcceptInvite = (invitationId: string) => {
-    acceptInvite(invitationId, {
+    const review=captureInvitationReview(incoming.find(inv=>inv._id===invitationId));
+    if(!review)return;
+    acceptInvite(review, {
       onSuccess: () => showToast.success('Joined Trip', 'Invitation accepted.'),
       onError: (err: unknown) =>
         showToast.error('Error', err instanceof Error ? err.message : 'Unable to accept invite.'),
@@ -94,13 +96,15 @@ export function RequestsClient() {
   };
 
   const handleDeclineInvite = (invitationId: string) => {
+    const review=captureInvitationReview(incoming.find(inv=>inv._id===invitationId));if(!review)return;
     showConfirmDialog({
       title: 'Decline Invitation?',
       message: 'Are you sure you want to decline this trip invitation?',
       confirmLabel: 'Decline',
       destructive: true,
       onConfirm: () => {
-        declineInvite(invitationId, {
+        if(!sameInboxScope(review.scope,currentCollaborationScope()))return;
+        declineInvite(review, {
           onSuccess: () => showToast.info('Declined', 'Invitation declined.'),
         });
       },
@@ -108,13 +112,15 @@ export function RequestsClient() {
   };
 
   const handleCancelSent = (invitationId: string) => {
+    const review=captureInvitationReview(sent.find(inv=>inv._id===invitationId));if(!review)return;
     showConfirmDialog({
       title: 'Cancel Invitation?',
       message: 'This will revoke the pending trip invite.',
       confirmLabel: 'Revoke Invite',
       destructive: true,
       onConfirm: () => {
-        cancelInvite(invitationId, {
+        if(!sameInboxScope(review.scope,currentCollaborationScope()))return;
+        cancelInvite(review, {
           onSuccess: () => showToast.info('Cancelled', 'Sent invitation revoked.'),
         });
       },
@@ -122,19 +128,18 @@ export function RequestsClient() {
   };
 
   const handleApproveJoin = (req: JoinRequestItem) => {
-    const tripId = typeof req.tripId === 'string' ? req.tripId : req.tripId?._id || '';
-    approveJoin({ tripId, requestId: req._id });
+    const review=captureInvitationReview(req);if(review)approveJoin(review);
   };
 
   const handleRejectJoin = (req: JoinRequestItem) => {
-    const tripId = typeof req.tripId === 'string' ? req.tripId : req.tripId?._id || '';
+    const review=captureInvitationReview(req);if(!review)return;
     showConfirmDialog({
       title: 'Reject Join Request?',
       message: 'Are you sure you want to decline this join request?',
       confirmLabel: 'Reject',
       destructive: true,
       onConfirm: () => {
-        rejectJoin({ tripId, requestId: req._id });
+        if(sameInboxScope(review.scope,currentCollaborationScope()))rejectJoin(review);
       },
     });
   };
@@ -177,7 +182,7 @@ export function RequestsClient() {
         onChange={setActiveTab}
       />
 
-      {isLoading ? (
+      {(activeTab==='incoming'?incomingError:activeTab==='sent'?sentError:joinError) ? (<RetryErrorState title="Could not load current requests" message="Refresh the authorized inbox before taking action." onRetry={()=>void (activeTab==='incoming'?retryIncoming():activeTab==='sent'?retrySent():retryJoin())}/>) : isLoading ? (
         <div className="space-y-3">
           <Skeleton height={110} />
           <Skeleton height={110} />

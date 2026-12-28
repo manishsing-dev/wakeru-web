@@ -1,6 +1,5 @@
 'use client';
 import { useState } from "react";
-import Image from "next/image";
 import { SectionHead, Reveal, MaskLines, WaveBands, CardPattern, AmbientMist, type CardPatternKind } from "../lib/ui";
 import {
   IconArrow, IconCheck, IconRoute, IconReceipt, IconSplit, IconWallet, IconChart, IconUsers,
@@ -86,11 +85,11 @@ const FEATURES: { icon: React.ReactNode; title: string; copy: string }[] = [
   { icon: <IconCalendar size={19} />, title: "Day-by-Day Schedule", copy: "Organize each day into morning, afternoon, sunset and stay segments." },
   { icon: <IconCheck size={19} />, title: "Packing Checklist", copy: "Group packing list with real-time progress tracking." },
   { icon: <IconReceipt size={19} />, title: "Expense Tracking", copy: "Track every expense across the journey." },
-  { icon: <IconCamera size={19} />, title: "AI Receipt OCR", copy: "4-stage scanner parses dishes, prices, tax and tips automatically." },
+  { icon: <IconCamera size={19} />, title: "AI Receipt OCR", copy: "Extract receipt lines, then review prices, tax and optional tip." },
   { icon: <IconSplit size={19} />, title: "Smart Splitting", copy: "Equal, custom, or line-item assignment with proportional tax." },
   { icon: <IconCheck size={19} />, title: "Settlements", copy: "Greedy min-cash-flow algorithm simplifies who owes whom." },
   { icon: <IconLink size={19} />, title: "WhatsApp Ledger", copy: "1-click formatted settlement share via WhatsApp." },
-  { icon: <IconWallet size={19} />, title: "Multi-Currency", copy: "Live conversion across INR, USD, EUR, GBP, JPY, AED and THB." },
+  { icon: <IconWallet size={19} />, title: "Multi-Currency", copy: "Track expenses in INR, USD, EUR, GBP, JPY, AED and THB with reviewed exchange rates." },
   { icon: <IconChart size={19} />, title: "Budget Health", copy: "Real-time gauge of spend vs. budget with category breakdown." },
   { icon: <IconCompass size={19} />, title: "Discover Directory", copy: "Fuzzy search across verified stays, dining and adventures." },
   { icon: <IconEye size={19} />, title: "Comparison Matrix", copy: "Compare up to 4 venues side-by-side on price, rating and amenities." },
@@ -102,8 +101,8 @@ const FEATURES: { icon: React.ReactNode; title: string; copy: string }[] = [
   { icon: <IconMedal size={19} />, title: "Leaderboards", copy: "Compete with your travel crew." },
   { icon: <IconPin size={19} />, title: "Trip Stories", copy: "Turn completed trips into memories." },
   { icon: <IconSpark size={19} />, title: "Year in Review", copy: "See your entire travel year." },
-  { icon: <IconTicket size={19} />, title: "Vendor Commerce", copy: "Host portal with GPS capture, smart keys, CRM and flash offers." },
-  { icon: <IconLock size={19} />, title: "IoT Smart Key", copy: "Keyless check-in with 6-digit PIN, Wi-Fi and validity windows." },
+  { icon: <IconTicket size={19} />, title: "Vendor Commerce", copy: "Host portal with listing setup, location, inquiries and offers." },
+  { icon: <IconLock size={19} />, title: "IoT Smart Key", copy: "Digital stay-pass preview with sample access and validity information." },
   { icon: <IconShield size={19} />, title: "Admin Console", copy: "KPIs, verification queue, demand velocity and audit logs." },
   { icon: <IconPin size={19} />, title: "Direct Booking", copy: "Book villas, guides, and experiences directly from verified hosts. No middlemen." },
 ];
@@ -200,7 +199,7 @@ export function Pricing() {
                   <span className="h-px flex-1 bg-slate-200" />
                 </div>
                 <ul className="space-y-3">
-                  {["Everything in Drifter", "Receipt scanning & line-item splits", "Insights & spending analytics", "Host listing, bookings & CRM inbox", "IoT smart check-in pass workflows", "Unlimited travelers per trip"].map((f) => (
+                  {["Everything in Drifter", "Receipt scanning & line-item splits", "Insights & spending analytics", "Host listing, bookings & CRM inbox", "Digital stay-pass workflow preview", "Unlimited travelers per trip"].map((f) => (
                     <li key={f} className="flex items-center gap-3 text-[0.92rem] text-ink/65">
                       <span className="grid place-items-center rounded-full bg-coral/15 text-coral" style={{ height: 22, width: 22 }}><IconCheck size={12} /></span>
                       {f}
@@ -241,12 +240,12 @@ const FAQS = [
   { q: "Can I see my travel history?", a: "Yes. Completed trips become stories with stats, stops and memories, and everything feeds your personal travel history." },
   { q: "What are Wakeru achievements?", a: "Milestones you earn by traveling — trips completed, destinations visited, budgets honored, streaks kept. Fun, lightly competitive, never naggy." },
   { q: "Can I see my year in review?", a: "Yes. At year-end Wakeru wraps your trips, cities, friends, spending and achievements into a personal travel recap." },
-  { q: "Does Wakeru support multiple currencies?", a: "Yes. Live conversion between INR, USD, EUR, GBP, JPY, AED and THB — with a budget health gauge that tracks spend against your group's total in real time." },
+  { q: "Does Wakeru support multiple currencies?", a: "Yes. Track expenses across INR, USD, EUR, GBP, JPY, AED and THB with recorded exchange rates and trip budget information. The landing converter uses illustrative rates." },
   { q: "Can I share the settlement on WhatsApp?", a: "Yes. One tap generates a beautifully formatted settlement summary, copies it to your clipboard, and opens WhatsApp with the message pre-filled — ready to send to the group." },
   { q: "Is there a day-by-day itinerary planner?", a: "Yes. Organize each day into 4 segments — morning, afternoon, sunset and stay — with a group packing checklist that tracks progress in real time." },
   { q: "Can I discover and compare venues?", a: "Yes. The Discover Directory lets you search verified stays, dining and adventures, then compare up to 4 venues side-by-side on price, capacity, ratings and amenities." },
-  { q: "Can vendors and hosts list their properties?", a: "Yes. Wakeru Local equips boutique villas, beach clubs, dive schools and dining lounges with GPS capture, smart keys, CRM leads, flash offers, verified reviews, and a 5-stage conversion funnel." },
-  { q: "What is the IoT smart key?", a: "Every confirmed booking auto-generates a digital pass — a 6-digit PIN for the physical lock, Wi-Fi credentials, and a validity window that expires on checkout. No keys to lose, no queues to stand in." },
+  { q: "Can vendors and hosts list their properties?", a: "Yes. Wakeru Local supports listing setup for boutique villas, beach clubs, dive schools and dining lounges, with host inquiries, offers, verification and booking review." },
+  { q: "What is the IoT smart key?", a: "The sample digital stay pass shows how check-in details could be presented. Physical lock integration and automatic access credentials are not available in this preview. Follow the host’s confirmed check-in instructions." },
   { q: "Is there an admin console for platform operators?", a: "Yes. One console shows platform KPIs, partner verification queue, regional demand velocity intelligence, and immutable audit logs — everything trust & safety and investors need." },
   { q: "Can I book stays, guides, and experiences directly on Wakeru?", a: "Yes. Wakeru is designed to connect travelers directly with verified local hosts — boutique villas, local guides, activity providers, and dining venues — with transparent pricing and trip-expense linking." },
   { q: "How does Wakeru differ from standalone aggregators?", a: "Instead of treating planning, booking, group splitting, and settlement as separate apps, Wakeru unites direct local host discovery with group expense splitting and automated min-cash-flow settlements." },
@@ -304,7 +303,12 @@ export function FinalCta() {
           'linear-gradient(135deg, #ffffff 0%, color-mix(in oklab, var(--landing-primary) 9%, #f8fafc) 100%)',
       }}
     >
-      <Image src={IMG.ctaFinal} alt="" aria-hidden fill unoptimized className="object-cover opacity-55" />
+      <picture className="absolute inset-0 pointer-events-none">
+        <source type="image/webp" srcSet="/landing-cta-480.webp 480w, /landing-cta-768.webp 768w, /landing-cta-1260.webp 1260w" sizes="100vw" />
+        {/* Decorative local image, original PNG retained only as a format fallback. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={IMG.ctaFinal} alt="" aria-hidden loading="lazy" decoding="async" className="h-full w-full object-cover opacity-55" />
+      </picture>
       <div
         className="absolute inset-0"
         style={{
@@ -381,7 +385,7 @@ export function Footer() {
           <div>
             <a href="#top" className="flex items-center gap-2.5 w-fit group">
               <span className="transition-transform duration-500 group-hover:rotate-[14deg]"><Logo size={34} /></span>
-              <span className="font-display font-bold text-[1.5rem] tracking-tight text-ink">Wak<span className="text-sky2">eru</span></span>
+              <span className="font-display font-bold text-[1.5rem] tracking-tight text-ink">Wak<span className="text-ink/75">eru</span></span>
             </a>
             <p className="mt-4 font-display font-bold text-[1.1rem] text-ink/85">Travel together. Split smarter.</p>
             <p className="mt-2 text-[0.9rem] text-ink/65 max-w-xs leading-relaxed">
@@ -402,7 +406,7 @@ export function Footer() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
             {FOOT.map((col) => (
               <nav key={col.h} aria-label={col.h}>
-                <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-ink/45">{col.h}</p>
+                <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-ink/75">{col.h}</p>
                 <ul className="mt-4 space-y-2.5">
                   {col.links.map(([label, href]) => (
                     <li key={label}>
@@ -418,8 +422,8 @@ export function Footer() {
           </div>
         </div>
         <div className="mt-14 pt-7 border-t border-ink/8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p className="font-mono text-[11px] text-ink/45">© 2026 Wakeru. Made for better trips.</p>
-          <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-ink/35 flex items-center gap-2">
+          <p className="font-mono text-[11px] text-ink/75">© 2026 Wakeru. Made for better trips.</p>
+          <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-ink/75 flex items-center gap-2">
             GOA <IconPlane size={12} className="text-coral2/60" /> BALI <IconPlane size={12} className="text-coral2/60" /> NEXT?
           </p>
         </div>

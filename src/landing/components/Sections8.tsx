@@ -22,7 +22,7 @@ const FUNNEL = [
   { stage: "Detail Opened", detail: "Amenities & media" },
   { stage: "Rate / Split Check", detail: "Per-person calculator" },
   { stage: "Booking Request", detail: "Dates & party size" },
-  { stage: "Confirmed & Key Issued", detail: "Pass auto-generated" },
+  { stage: "Booking Confirmed", detail: "Confirmed host instructions" },
 ];
 
 const BOOKINGS = [
@@ -64,7 +64,7 @@ export function VendorCommerce() {
               dark={false}
               kicker="For hosts & vendors"
               title={[<>Turn your property</>, <>into a <span className="underline-stroke">booking machine.</span></>]}
-              copy="Wakeru Local equips boutique villas, beach clubs, dive schools and dining lounges with everything they need — GPS capture, smart keys, CRM leads, flash offers, and a 5-stage conversion funnel."
+              copy="Wakeru Local helps hosts set up listings, manage inquiries, offers and booking reviews in one place."
             />
 
             <Reveal delay={200}>
@@ -86,7 +86,7 @@ export function VendorCommerce() {
 
             <Reveal delay={320}>
               <div className="mt-6 flex flex-wrap gap-2.5">
-                {["📍 1-click GPS capture", "🔑 IoT smart keys", "💬 WhatsApp CRM", "🏷️ Flash offers", "⭐ Verified reviews"].map((f) => (
+                {["📍 1-click GPS capture", "🔑 Stay-pass preview", "💬 WhatsApp CRM", "🏷️ Flash offers", "⭐ Verified reviews"].map((f) => (
                   <span key={f} className="rounded-full bg-paper text-ink px-3.5 py-1.5 font-mono text-[10.5px] uppercase tracking-wider">{f}</span>
                 ))}
               </div>
@@ -264,9 +264,19 @@ export function VendorCommerce() {
    IoT SMART KEY — keyless check-in
    ═══════════════════════════════════════════════════════════════ */
 
+export async function copySampleStayWifi(clipboard?: Pick<Clipboard, "writeText">): Promise<"copied" | "unavailable"> {
+  try {
+    if (!clipboard) return "unavailable";
+    await clipboard.writeText("HostProperty_5G");
+    return "copied";
+  } catch {
+    return "unavailable";
+  }
+}
+
 export function SmartKey() {
   const [unlocked, setUnlocked] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "unavailable">("idle");
 
   return (
     <section id="smartkey" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
@@ -277,17 +287,17 @@ export function SmartKey() {
           <div>
             <SectionHead
               kicker="IoT smart key"
-              title={[<>Keyless check-in.</>, <><span className="text-coral">Zero front desk.</span></>]}
-              copy="Every confirmed booking auto-generates a digital pass — a 6-digit PIN for the physical lock, Wi-Fi credentials, and a validity window that expires on checkout. No keys to lose, no queues to stand in."
+              title={[<>Stay details.</>, <><span className="text-coral">One clear pass.</span></>]}
+              copy="Explore a sample digital stay pass for check-in information. This preview does not unlock a physical property or provide real access credentials. Follow confirmed host instructions."
             />
             <Reveal delay={200}>
               <ul className="mt-8 space-y-3 max-w-md">
                 {[
-                  ["🔐", "6-digit access PIN for Yale / August / Tuya locks"],
-                  ["📶", "Wi-Fi SSID + password with 1-click copy"],
-                  ["📱", "NFC tap-to-unlock simulation with haptic strike"],
-                  ["⏰", "Strict validFrom → validTo expiry windows"],
-                  ["🎫", "Auto-issued on booking confirmation"],
+                  ["🔐", "Illustrative access PIN (not a real lock credential)"],
+                  ["📶", "Sample guest Wi-Fi name"],
+                  ["📱", "Interactive simulated pass state"],
+                  ["⏰", "Illustrative validity window"],
+                  ["🎫", "Real access requires verified host instructions"],
                 ].map(([icon, text]) => (
                   <li key={text} className="flex items-center gap-3 text-[0.92rem] text-ink/65">
                     <span className="text-lg">{icon}</span>
@@ -310,7 +320,7 @@ export function SmartKey() {
                       <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink/65">Digital Pass</span>
                     </div>
                     <span className={`rounded-full px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider font-semibold ${unlocked ? "bg-sea/15 text-ink" : "bg-coral/10 text-coral"}`}>
-                      {unlocked ? "UNLOCKED" : "LOCKED"}
+                      {unlocked ? "PREVIEW OPEN" : "PREVIEW LOCKED"}
                     </span>
                   </div>
 
@@ -332,13 +342,15 @@ export function SmartKey() {
                     <div>
                       <p className="font-mono text-[9.5px] uppercase tracking-wider text-ink/65">Guest Wi-Fi</p>
                       <p className="font-display font-bold text-[0.95rem] text-ink mt-0.5">HostProperty_5G</p>
-                      <p className="font-mono text-[11px] text-ink/65 mt-0.5">Shared automatically upon confirmation</p>
+                      <p className="font-mono text-[11px] text-ink/65 mt-0.5">Illustrative Wi-Fi name only</p>
                     </div>
                     <button
-                      onClick={() => { setCopied(true); setTimeout(() => setCopied(false), 1600); }}
-                      className={`rounded-lg px-3 py-2 font-mono text-[10px] uppercase tracking-wider font-semibold transition-all duration-300 ${copied ? "bg-sea text-ink" : "bg-paper text-ink/65 hover:bg-paper"}`}
+                      type="button"
+                      aria-live="polite"
+                      onClick={async () => setCopyStatus(await copySampleStayWifi(navigator.clipboard))}
+                      className={`rounded-lg px-3 py-2 font-mono text-[10px] uppercase tracking-wider font-semibold transition-all duration-300 ${copyStatus === "copied" ? "bg-sea text-ink" : "bg-paper text-ink/65 hover:bg-paper"}`}
                     >
-                      {copied ? "✓ Copied" : "Copy"}
+                      {copyStatus === "copied" ? "✓ Copied" : copyStatus === "unavailable" ? "Copy unavailable" : "Copy sample"}
                     </button>
                   </div>
 
@@ -353,7 +365,7 @@ export function SmartKey() {
                     onClick={() => setUnlocked(!unlocked)}
                     className={`mt-5 w-full rounded-xl py-3.5 font-bold text-[0.92rem] transition-all duration-500 ${unlocked ? "bg-paper border border-ink/10 text-ink hover:bg-cream" : "bg-coral text-ink hover:bg-coral2 shadow-[0_8px_24px_-8px_var(--landing-primary-shadow)]"}`}
                   >
-                    {unlocked ? "🔒 Lock" : "🔓 Tap to Unlock"}
+                    {unlocked ? "🔒 Close preview" : "🔓 Open preview"}
                   </button>
                 </div>
               </div>
@@ -534,7 +546,7 @@ export function DirectBooking() {
               dark={false}
               kicker="Direct booking commerce"
               title={[<>Book the trip.</>, <><span className="underline-stroke">Don&apos;t just track it.</span></>]}
-              copy="Wakeru connects you directly with verified villas, local guides, dive schools, beach clubs and experiences. No middlemen. No 15% commission. No hidden convenience fees. The price you see is the price you pay."
+              copy="Explore verified venues and connect with hosts. Eligible listings support direct pay-at-host booking; other listings require a host quote. Review the confirmed price and terms before booking."
             />
 
             <Reveal delay={200}>

@@ -1,3 +1,4 @@
+import { workspaceChecklist } from './fixtures/vendorWorkspace';
 import { test, expect, type BrowserContext } from '@playwright/test';
 
 const LOCAL='http://localhost:3220',BIZ='fixture-a11y-business',BASE='/vendor/businesses/'+BIZ,API='/api/v1'+BASE;
@@ -326,8 +327,7 @@ test('WAK-VENDOR-LOC-001 separate launch actions, unavailable map manual verifie
   });
   await context.route('**'+API+'/setup-checklist',route=>{
     const missingItems=[...(typeof coords.latitude==='number'&&typeof coords.longitude==='number'?[]:['Map pin coordinates']),...(savedMedia.length?[]:['At least 1 venue photo'])];
-    const profile={key:'business_profile',title:'Business Profile & Photos',status:missingItems.length?'action_required':'completed',completed:!missingItems.length,ctaLabel:'Upload Photos',href:BASE,missingItems};
-    return route.fulfill({json:{success:true,data:{businessId:BIZ,businessName:business.businessName,completedCount:missingItems.length?0:1,totalCount:1,progressPercent:missingItems.length?0:100,lifecycle:{tone:'neutral',label:'Draft'},nextStep:missingItems.length?profile:null,steps:[profile]}}});
+    return route.fulfill({json:{success:true,data:workspaceChecklist(BIZ,business.businessName,{missingProfile:missingItems})}});
   });
   await context.route('**'+API+'/media',route=>{
     const request=route.request();
@@ -361,9 +361,9 @@ test('WAK-VENDOR-LOC-001 separate launch actions, unavailable map manual verifie
   await expect.poll(()=>mediaWrites.length).toBe(1);
   await expect(page.getByText('Photos & Videos (1)',{exact:false})).toBeVisible();
   await page.getByRole('link',{name:'Overview',exact:true}).click();
-  await expect(page.getByText('1 of 1 steps · 100%')).toBeVisible();
+  await expect(page.getByText('5 of 6 checkpoints recorded')).toBeVisible();
   await expect(requirements).toHaveCount(0);
-  await page.reload();await expect(page.getByText('1 of 1 steps · 100%')).toBeVisible();
+  await page.reload();await expect(page.getByText('5 of 6 checkpoints recorded')).toBeVisible();
   await page.goto(BASE+'#map-pin');
   await expect(latitude).toHaveValue('0');await expect(longitude).toHaveValue('73.8');
   expect(coords).toEqual({latitude:0,longitude:73.8});

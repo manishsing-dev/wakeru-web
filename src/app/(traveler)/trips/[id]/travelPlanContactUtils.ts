@@ -28,14 +28,15 @@ export function cleanContactField(value?: string | null): string {
 
 export function getContactTelHref(phone?: string | null): string | undefined {
   const clean = cleanContactField(phone);
-  if (!clean || !/\d/.test(clean)) return undefined;
-  const normalized = clean.replace(/[\s()-]+/g, '');
-  return normalized ? `tel:${normalized}` : undefined;
+  if (!clean || !/^[+0-9 ()-]+$/.test(clean)) return undefined;
+  const normalized = clean.replace(/[ ()-]+/g, '');
+  return /^\+?[0-9]{2,15}$/.test(normalized) ? `tel:${normalized}` : undefined;
 }
 
 export function getContactMailHref(email?: string | null): string | undefined {
   const clean = cleanContactField(email);
-  if (!clean || !clean.includes('@')) return undefined;
+  if (!clean || clean.length > 254 ||
+      !/^[A-Za-z0-9._+\-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/.test(clean)) return undefined;
   return `mailto:${clean}`;
 }
 
@@ -43,15 +44,15 @@ export function getContactDirectionsHref(
   address?: string | null,
 ): string | undefined {
   const clean = cleanContactField(address);
-  if (!clean) return undefined;
+  if (!clean || clean.length > 500 || Array.from(clean).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) return undefined;
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(clean)}`;
 }
 
 export function isUsableContact(contact: IContact): boolean {
   return Boolean(
-    cleanContactField(contact.phone) ||
-      cleanContactField(contact.email) ||
-      cleanContactField(contact.address),
+    getContactTelHref(contact.phone) ||
+      getContactMailHref(contact.email) ||
+      getContactDirectionsHref(contact.address),
   );
 }
 
@@ -71,4 +72,16 @@ export function partitionTravelPlanContacts(contacts: IContact[]): {
   }
 
   return { savedContacts, suggestedContacts };
+}
+
+/** A successfully loaded empty list is authoritative; never resurrect a stale plan or another trip. */
+export function currentContactRows(result: {
+  data?: IContact[];
+  isSuccess: boolean;
+  isError: boolean;
+  isPlaceholderData?: boolean;
+  isFetching?: boolean;
+}): IContact[] {
+  return result.isSuccess && !result.isError && !result.isPlaceholderData && !result.isFetching && Array.isArray(result.data)
+    ? result.data : [];
 }

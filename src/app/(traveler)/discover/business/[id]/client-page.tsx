@@ -1212,7 +1212,7 @@ export default function BusinessDetailClientPage() {
               }}
             >
               <Typography variant="caption" weight="semibold" color="textSecondary">
-                Live Availability Check
+                Current inventory estimate · Not reserved
               </Typography>
               {checkingAvailability ? (
                 <Badge variant="neutral" size="sm" label="Checking..." />
@@ -1224,12 +1224,12 @@ export default function BusinessDetailClientPage() {
                     availabilityData.available === false
                       ? 'Limited / Unavailable'
                       : typeof availabilityData.availableUnits === 'number'
-                        ? `${availabilityData.availableUnits} units available`
-                        : 'Available'
+                        ? `${availabilityData.availableUnits} units indicated`
+                        : 'Inventory indicated'
                   }
                 />
               ) : (
-                <Badge variant="neutral" size="sm" label="On request" />
+                <Badge variant="neutral" size="sm" label={checkOut ? 'Not verified' : 'Select end date'} />
               )}
             </div>
           ) : null}

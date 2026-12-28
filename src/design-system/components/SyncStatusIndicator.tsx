@@ -40,7 +40,7 @@ export function SyncStatusIndicator({ className = '' }: SyncStatusIndicatorProps
       }}
       title={
         isOnline
-          ? 'Live cloud synchronization active'
+          ? 'Network connection detected; synchronization status is not verified'
           : 'Network offline — waiting for connection'
       }
     >
@@ -54,7 +54,7 @@ export function SyncStatusIndicator({ className = '' }: SyncStatusIndicatorProps
             : 'var(--token-semantic-colors-feedback-danger)',
         }}
       />
-      <span>{isOnline ? 'Live Sync' : 'Offline'}</span>
+      <span>{isOnline ? 'Online' : 'Offline'}</span>
     </div>
   );
 }

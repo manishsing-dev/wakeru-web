@@ -1,6 +1,9 @@
 'use client';
 
+import { verifiedPackingReadiness } from '@/lib/plannerPackingScope';
 import React, { useMemo, useState } from 'react';
+import { captureInvitationReview } from '@/hooks/useInvitations';
+import { getActiveQueryScope } from '@/lib/queryScope';
 import { settlementDisplayStatus } from '@/lib/settlementDisplayStatus';
 import { joinRequesterName } from '@/lib/joinRequester';
 import { hasCompleteOverviewExpensePages } from './tripOverviewSnapshot';
@@ -47,6 +50,7 @@ import {
   buildTripTextReport,
   downloadTripReportFile,
   printTripReportPdf,
+  type TripReportOptions,
 } from '@/lib/tripReport';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
@@ -54,6 +58,7 @@ import { BackgroundPattern } from '@/components/background-patterns';
 import { PublishBlueprintModal } from '@/components/community/PublishBlueprintModal';
 import { TravelPlanWorkspace } from './TravelPlanWorkspace';
 import { SpendReconciliationPanel } from './SpendReconciliationPanel';
+import { GroupFinancialTimelinePanel } from './GroupFinancialTimelinePanel';
 import { mayRetainPlannerDraft } from './bookingScheduleOwnership';
 import { TripExpenseTimeline } from './TripExpenseTimeline';
 import { TripOverviewDashboard } from './TripOverviewDashboard';
@@ -125,6 +130,9 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [publishBlueprintOpen, setPublishBlueprintOpen] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [reportGate,setReportGate]=useState<{request:symbol|null;proof:string|null;refreshing:boolean}>({request:null,proof:null,refreshing:false});
+  const reportProof=reportGate.proof;
+  const reportRefreshing=reportGate.refreshing;
   const reconciliation = useTripSpendReconciliation(tripId, activeTab === 'Expenses' || reportModalOpen);
   const [memberQuery, setMemberQuery] = useState('');
   const debouncedQuery = useDebounce(memberQuery, 300);
@@ -132,6 +140,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   const {
     data: trip,
     isPlaceholderData: tripPlaceholder,
+    isFetching: tripFetching,
     isLoading,
     isError,
     error,
@@ -338,9 +347,47 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
     }
   };
 
-  const reportOptions = { settlement: settlementData?.settlement, reconciliation: reconciliation.state };
+  // Export is an explicitly refreshed, read-only snapshot. A failed current
+  // membership request must not unlock a cached trip. Request sequences fence
+  // overlapping open/refresh actions and account/region changes.
+  const refreshReport = async () => {
+    const request=Symbol('trip-report');
+    setReportGate({request,proof:null,refreshing:true});
+    const expected=getActiveQueryScope();
+    const token=JSON.stringify([expected.userId,expected.region,tripId]);
+    const aliases=[user?._id,user?.id,user?.firebaseUid].filter(Boolean);
+    const results=await Promise.allSettled([refetch(),refetchExpenses(),refetchSettlement(),reconciliation.refetch()]);
+    const active=getActiveQueryScope(),first=results[0];
+    const fresh=first.status==='fulfilled'&&!first.value.isError?first.value.data:null;
+    const verified=expected.userId!=='anon'&&active.userId===expected.userId&&active.region===expected.region&&
+      fresh&&(fresh._id||fresh.id)===tripId&&fresh.members?.some(member=>member.isActive===true&&aliases.includes(member.userId));
+    setReportGate(current=>current.request===request?{request,proof:verified?token:null,refreshing:false}:current);
+  };
+  const openReport=()=>{setReportModalOpen(true);void refreshReport();};
+  const reportScope = getActiveQueryScope();
+  const reportScopeReady = isAuthenticated && isInitialized && Boolean(user) &&
+    reportScope.userId !== 'anon' && reportScope.userId === user?._id &&
+    !tripPlaceholder && (trip._id || trip.id) === tripId &&
+    reportProof === JSON.stringify([reportScope.userId,reportScope.region,tripId]);
+  const reportLoading = reportRefreshing || tripFetching || expensesLoading || expensesFetching ||
+    settlementLoading || settlementFetching || calcSettlementMutation.isPending ||
+    reconciliation.state.status === 'loading';
+  const reportCanShare = Boolean(reportScopeReady && !reportLoading);
+  const reportOptions: TripReportOptions = {
+    settlement: reportScopeReady && settlementStatus === 'ready' ? settlementData?.settlement : null,
+    reconciliation: reportScopeReady ? reconciliation.state : {status:'unavailable'},
+    expenseCoverage: !reportScopeReady || expensesLoading || expensesFetching || expensesError || expensesPlaceholder ? 'unavailable'
+      : hasCompleteOverviewExpensePages(expensesData?.pages,tripId) ? 'complete' : 'partial',
+  };
+  const reportAllowed = (): boolean => {
+    const currentScope = getActiveQueryScope();
+    return reportCanShare && currentScope.userId === reportScope.userId && currentScope.region === reportScope.region;
+  };
+  const reportText = reportScopeReady && !reportLoading ? buildTripTextReport(trip,expenses,reportOptions) : '';
+
 
   const handlePrintPdfReport = () => {
+    if (!reportAllowed()) return;
     const started = printTripReportPdf(trip, expenses, reportOptions);
     if (!started) {
       downloadTripReportFile(trip, expenses, reportOptions);
@@ -354,12 +401,14 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   };
 
   const handleDownloadReport = () => {
+    if (!reportAllowed()) return;
     downloadTripReportFile(trip, expenses, reportOptions);
     showToast.success('Report Downloaded', 'Open the downloaded file to print or archive.');
     setReportModalOpen(false);
   };
 
   const handleCopyTextReport = async () => {
+    if (!reportAllowed()) return;
     const ok = await copyToClipboard(buildTripTextReport(trip, expenses, reportOptions));
     if (ok) {
       showToast.success('Report Copied', 'Trip text report copied to clipboard.');
@@ -373,6 +422,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   };
 
   const handleShareTextReport = async () => {
+    if (!reportAllowed()) return;
     const res = await shareContent({
       title: `${trip.title} — Trip Report`,
       text: buildTripTextReport(trip, expenses, reportOptions),
@@ -661,7 +711,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
           size="sm"
           className="shrink-0"
           style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-          onClick={() => setReportModalOpen(true)}
+          onClick={openReport}
           leftIcon={<AppIcon name="file-text" size={16} />}
         >
           PDF Report
@@ -705,9 +755,8 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               trip?.planningSummary?.plannedBudget
             }
             planningProgressOverall={
-              travelPlan?.planningProgress?.overall ??
-              travelPlanOverview?.planningProgress?.overall ??
-              trip?.planningSummary?.planningProgressOverall
+              verifiedPackingReadiness(travelPlan) ??
+              verifiedPackingReadiness(travelPlanOverview)
             }
             pendingSettlementsCount={pendingSettlementsCount}
             pendingSettlementAmount={pendingSettlementAmount}
@@ -910,6 +959,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
           </div>
 
           <SpendReconciliationPanel state={reconciliation.state} stops={stops} onRetry={() => void reconciliation.refetch()} />
+          <GroupFinancialTimelinePanel tripId={tripId} />
 
           {expensesLoading && expenses.length === 0 ? (
             <div className="space-y-3">
@@ -1093,7 +1143,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                         variant="primary"
                         size="sm"
                         disabled={approveJoinMutation.isPending || rejectJoinMutation.isPending}
-                        onClick={() => approveJoinMutation.mutate(req._id)}
+                        onClick={() => {const review=captureInvitationReview(req);if(review)approveJoinMutation.mutate(review);}}
                       >
                         Approve
                       </Button>
@@ -1101,7 +1151,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
                         variant="outline"
                         size="sm"
                         disabled={approveJoinMutation.isPending || rejectJoinMutation.isPending}
-                        onClick={() => rejectJoinMutation.mutate(req._id)}
+                        onClick={() => {const review=captureInvitationReview(req);if(review)rejectJoinMutation.mutate(review);}}
                       >
                         Decline
                       </Button>
@@ -1683,7 +1733,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               color: '#0891b2',
               onClick: () => {
                 setMoreToolsOpen(false);
-                setReportModalOpen(true);
+                openReport();
               },
             },
             {
@@ -1787,7 +1837,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
       <Modal
         isOpen={reportModalOpen}
         onClose={() => setReportModalOpen(false)}
-        title="Trip Report & PDF Export"
+        title={trip.status === 'completed' ? "Trip Completion Report & PDF Export" : "Trip Report & PDF Export"}
         description="Save a formatted PDF report via your browser print dialog or share a clean text summary."
         size="sm"
       >
@@ -1796,6 +1846,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             type="button"
             variant="primary"
             fullWidth
+            disabled={!reportCanShare}
             onClick={handlePrintPdfReport}
             leftIcon={<AppIcon name="file-text" size={16} />}
           >
@@ -1805,6 +1856,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             type="button"
             variant="outline"
             fullWidth
+            disabled={!reportCanShare}
             onClick={handleDownloadReport}
             leftIcon={<AppIcon name="download" size={16} />}
           >
@@ -1814,6 +1866,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             type="button"
             variant="outline"
             fullWidth
+            disabled={!reportCanShare}
             onClick={() => void handleShareTextReport()}
             leftIcon={<AppIcon name="share-2" size={16} />}
           >
@@ -1823,6 +1876,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
             type="button"
             variant="ghost"
             fullWidth
+            disabled={!reportCanShare}
             onClick={() => void handleCopyTextReport()}
             leftIcon={<AppIcon name="copy" size={16} />}
           >
@@ -1842,7 +1896,7 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
               role="status"
             >
-              Settle Up unavailable; showing net before settlements.
+              Settle Up unavailable; outstanding balances will not be guessed.
             </p>
           ) : null}
           {reconciliation.state.status !== 'ready' ? (
@@ -1851,10 +1905,19 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               {reconciliation.state.status === 'unavailable' ? <Button type="button" variant="outline" size="sm" onClick={() => void reconciliation.refetch()}>Retry reconciliation</Button> : null}
             </div>
           ) : null}
+          <p role="status" className="text-xs">
+            {reportLoading ? 'Checking current report data…' :
+              !reportScopeReady ? 'Current trip and account could not be verified.' :
+                'Export uses only verified shared, non-archived expense records. Missing or partial evidence is labeled in the report.'}
+          </p>
+          <Button type="button" variant="outline" size="sm" disabled={!isAuthenticated || reportLoading}
+            onClick={() => void refreshReport()}>
+            Refresh report data
+          </Button>
           <textarea
             readOnly
             aria-label="Text report preview"
-            value={buildTripTextReport(trip, expenses, reportOptions)}
+            value={reportText}
             rows={5}
             onFocus={(e) => e.currentTarget.select()}
             className="w-full rounded-xl border p-2.5 text-xs font-mono"

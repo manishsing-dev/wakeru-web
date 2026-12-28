@@ -1,3 +1,4 @@
+import {verifiesLocalReservationFilter,type VendorReservationFilter} from '@/lib/vendorReservationProof';
 import { verifiedListingPage } from '@/lib/vendorDraftFlow';
 import { verifiedLeadPage, type NormalizedLeadStatus } from '@/lib/verifiedVendorLeads';
 import apiClient, { APIError, fetchClient, type RequestOptions } from './client';
@@ -182,6 +183,11 @@ export const localVendorApi = {
       `/vendor/businesses/${id}`,
       data,
       options,
+    ),
+
+  setListingTimeZone: (id: string, data: { timeZone: string; expectedTimeZone: string | null }, options?: Pick<RequestOptions,'regionCode'|'skipRetry'|'skipAuthRefresh'>) =>
+    apiClient.patch<{ success: boolean; data: { id: string; vendorId: string; regionCode: string; timeZone: string } }>(
+      `/vendor/businesses/${id}/time-zone`, data, options,
     ),
 
   getOverview: (id: string) =>
@@ -386,13 +392,13 @@ export const localVendorApi = {
       `/vendor/offers/${offerId}`,
     ),
 
-  createOffer: (businessId: string, data: Partial<BusinessOffer>) =>
+  createOffer: (businessId: string, data: Partial<BusinessOffer> & {expectedListingTimeZone?:string}) =>
     apiClient.post<{ success: boolean; data: BusinessOffer }>(
       `/vendor/businesses/${businessId}/offers`,
       data,
     ),
 
-  updateOffer: (offerId: string, data: Partial<BusinessOffer>) =>
+  updateOffer: (offerId: string, data: Partial<BusinessOffer> & {expectedListingTimeZone?:string}) =>
     apiClient.put<{ success: boolean; data: BusinessOffer }>(
       `/vendor/offers/${offerId}`,
       data,
@@ -465,6 +471,18 @@ export const localVendorApi = {
       ...(vendorNotes !== undefined ? { vendorNotes } : {}),
     }, { ...options, skipRetry: true, skipAuthRefresh: true }),
 
+  updateLeadFollowUpDate: (
+    businessId: string,
+    leadId: string,
+    followUpDate: string | null,
+    expectedFollowUpDate: string | null,
+    options?: Pick<RequestOptions, 'signal' | 'regionCode'>,
+    expectedListingTimeZone?:string,
+  ) => apiClient.patch<unknown>(
+    `/vendor/businesses/${encodeURIComponent(businessId)}/leads/${encodeURIComponent(leadId)}/follow-up`,
+    {followUpDate, expectedFollowUpDate,...(expectedListingTimeZone?{expectedListingTimeZone}:{})}, { ...options, skipRetry: true, skipAuthRefresh: true },
+  ),
+
   getAllBookingRequests: (params?: {
     statusGroup?: 'new' | 'accepted' | 'upcoming' | 'past' | 'all';
     status?: string;
@@ -530,14 +548,14 @@ export const localVendorApi = {
 
   getReservations: async (
     businessId: string,
-    params?: { status?: string; page?: number; limit?: number; arrivalFromUtc?: string; arrivalThroughUtc?: string },
+    params?: VendorReservationFilter & { page?: number; limit?: number },
     options?:Pick<RequestOptions,'signal'|'regionCode'>,
   ) => {
     const res = await apiClient.get<{
       success: boolean;
       data:
         | Reservation[]
-        | { reservations: Reservation[]; pagination?: Record<string, unknown>; arrivalFilter?: {fromUtc?:unknown;throughUtc?:unknown;timezone?:unknown} };
+        | { reservations: Reservation[]; pagination?: Record<string, unknown>; arrivalFilter?: {fromUtc?:unknown;throughUtc?:unknown;timezone?:unknown;fromLocal?:unknown;throughLocal?:unknown;startAt?:unknown;endBefore?:unknown} };
       pagination?: Record<string, unknown>;
     }>(
       `/vendor/businesses/${businessId}/reservations`,
@@ -549,6 +567,7 @@ export const localVendorApi = {
         const proof=Array.isArray(data)?undefined:data?.arrivalFilter;
         if(!params.arrivalFromUtc||!params.arrivalThroughUtc||proof?.fromUtc!==params.arrivalFromUtc||proof?.throughUtc!==params.arrivalThroughUtc||proof?.timezone!=='UTC')throw Error('Current server cannot verify the UTC arrival filter.');
       }
+      if(params&&(params.arrivalFromLocal||params.arrivalThroughLocal||params.arrivalTimeZone)&&!verifiesLocalReservationFilter(Array.isArray(data)?undefined:data?.arrivalFilter,params))throw Error('Current server cannot verify the listing-local arrival filter.');
       const requestedPage=params?.page??1,requestedLimit=params?.limit??20;
       if(res.success!==true||!Array.isArray(items)||!meta||!Number.isSafeInteger(meta.total)||!Number.isSafeInteger(meta.page)||!Number.isSafeInteger(meta.limit)||meta.page!==requestedPage||meta.limit!==requestedLimit||Number(meta.total)<0||items.length!==Math.min(requestedLimit,Math.max(0,Number(meta.total)-(requestedPage-1)*requestedLimit))||!Number.isSafeInteger(meta.totalPages)||(Number(meta.total)===0?!(meta.totalPages===0||meta.totalPages===1):meta.totalPages!==Math.ceil(Number(meta.total)/requestedLimit)))throw Error('Current reservation page unavailable');
     }

@@ -22,6 +22,8 @@ import {
   type Auth,
 } from 'firebase/auth';
 import { getFirebaseWebConfig, publicEnv } from '@/env/public';
+import { createCodedAuthError, isFirebaseConfigured, type CodedAuthError } from './firebaseAuthConfig';
+export { createCodedAuthError, isFirebaseConfigured, type CodedAuthError } from './firebaseAuthConfig';
 
 export interface FirebaseSignInResult {
   idToken: string;
@@ -29,27 +31,6 @@ export interface FirebaseSignInResult {
   firebaseUid: string;
   emailVerified: boolean;
   displayName?: string;
-}
-
-export interface CodedAuthError extends Error {
-  code?: string;
-}
-
-export function createCodedAuthError(message: string, code?: string): CodedAuthError {
-  const err = new Error(message) as CodedAuthError;
-  if (code) {
-    err.code = code;
-  }
-  return err;
-}
-
-function isAuthConfigAvailable(): boolean {
-  return Boolean(
-    publicEnv.NEXT_PUBLIC_FIREBASE_API_KEY &&
-      publicEnv.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN &&
-      publicEnv.NEXT_PUBLIC_FIREBASE_PROJECT_ID &&
-      publicEnv.NEXT_PUBLIC_FIREBASE_APP_ID,
-  );
 }
 
 let authInstance: Auth | undefined;
@@ -391,7 +372,7 @@ export async function firebaseSendVerificationEmailCurrent(): Promise<void> {
 }
 
 export async function firebaseReloadCurrentUser(): Promise<void> {
-  if (!isAuthConfigAvailable()) return;
+  if (!isFirebaseConfigured()) return;
   const auth = getFirebaseAuth();
   if (auth.currentUser) {
     await auth.currentUser.reload();
@@ -399,10 +380,6 @@ export async function firebaseReloadCurrentUser(): Promise<void> {
 }
 
 export async function firebaseSignOut(): Promise<void> {
-  if (!isAuthConfigAvailable()) return;
+  if (!isFirebaseConfigured()) return;
   await signOut(getFirebaseAuth());
-}
-
-export function isFirebaseConfigured(): boolean {
-  return isAuthConfigAvailable();
 }

@@ -20,8 +20,10 @@ import { CurrencyBalances } from '@/components/finance/CurrencyBalances';
 import { useAuth } from '@/features/auth/AuthContext';
 import { dashboardApi } from '@/api/dashboard';
 import { getDashboardActionRoute } from '@/lib/dashboardNavigation';
-import { queryKeys } from '@/hooks/queryKeys';
-import { useDashboard } from '@/hooks/useDashboard';
+import { useDashboard, readDashboardResponse } from '@/hooks/useDashboard';
+import { ActionCenterPreview } from '@/components/dashboard/ActionCenterPreview';
+import { currentCollaborationScope } from '@/hooks/useInvitations';
+import { sameNotificationScope } from '@/lib/notificationReview';
 import { useUserJourneyState } from '@/hooks/useUserJourneyState';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
@@ -270,13 +272,11 @@ export function DashboardClient() {
         sections: 'balances,trips,analytics,actions',
         refresh: '1',
       });
-      if (response.data) {
-        queryClient.setQueryData(
-          queryKeys.dashboard.full(dashboardFilters),
-          response.data,
-        );
-      }
+      if(!sameNotificationScope(dashboardQuery.scope,currentCollaborationScope()))return;
+      queryClient.setQueryData(dashboardQuery.queryKey,readDashboardResponse(response,'quickStats'));
       await Promise.all([
+        queryClient.invalidateQueries({queryKey:['notifications']}),
+        queryClient.invalidateQueries({queryKey:['reminders']}),
         queryClient.refetchQueries({
           queryKey: ['finance', 'overview'],
           type: 'active',
@@ -290,6 +290,8 @@ export function DashboardClient() {
           type: 'active',
         }),
       ]);
+    } catch {
+      if(sameNotificationScope(dashboardQuery.scope,currentCollaborationScope()))void dashboardQuery.refetch();
     } finally {
       setRefreshing(false);
     }
@@ -424,6 +426,7 @@ export function DashboardClient() {
         </div>
       ) : (
         <>
+          <ActionCenterPreview />
           {/* Pending Action Alerts */}
           {pendingActions.length > 0 ? (
             <div className="flex flex-wrap gap-2.5">

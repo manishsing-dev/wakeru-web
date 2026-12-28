@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { NotificationItem } from '../api/notifications';
-import { getActiveQueryScope, type QueryScope } from './queryScope.ts';
+import { notificationKeyMatches, notificationUnreadKey } from './notificationReview.ts';
+import { getActiveQueryScope, getActiveQueryScopeRevision, type QueryScope } from './queryScope.ts';
 
 export interface ClaimWithdrawal {
   accountId: string;
@@ -13,7 +14,7 @@ interface NotificationPayload {notifications:NotificationItem[];unreadCount?:num
 export function sameClaimScope(a:QueryScope,b:QueryScope):boolean {
   return a.userId===b.userId && a.region===b.region && a.userId!=='anon';
 }
-const guardKey=(scope:QueryScope)=>['notifications','verified-withdrawals',scope] as const;
+const guardKey=(scope:QueryScope)=>['notifications','verified-withdrawals',{userId:scope.userId,region:scope.region}] as const;
 const sameWithdrawal=(a:ClaimWithdrawal,b:ClaimWithdrawal)=>a.accountId===b.accountId&&a.tripId===b.tripId&&a.transactionId===b.transactionId&&a.claimId===b.claimId;
 
 function matches(item:NotificationItem,claim:ClaimWithdrawal) {
@@ -55,13 +56,12 @@ export function knownClaimWithdrawals(queryClient:QueryClient,scope:QueryScope):
  * during this session cannot make this exact closed claim actionable again. */
 export async function applyCommittedClaimWithdrawal(queryClient:QueryClient,scope:QueryScope,claim:ClaimWithdrawal) {
   if(claim.accountId!==scope.userId||!sameClaimScope(scope,getActiveQueryScope()))return;
-  const listFilter={predicate:(query:{queryKey:readonly unknown[]})=>{
-    const key=query.queryKey,tail=key[key.length-1] as QueryScope|undefined;
-    return key[0]==='notifications'&&key[1]==='list'&&Boolean(tail&&sameClaimScope(scope,tail));
-  }};
+  const current={...scope,revision:getActiveQueryScopeRevision()};
+  const listFilter={predicate:(query:{queryKey:readonly unknown[]})=>notificationKeyMatches(query.queryKey,current,'list')};
+  const unreadKey=notificationUnreadKey(current);
   await queryClient.cancelQueries(listFilter);
-  await queryClient.cancelQueries({queryKey:['notifications','unreadCount'],exact:true});
-  if(!sameClaimScope(scope,getActiveQueryScope()))return;
+  await queryClient.cancelQueries({queryKey:unreadKey,exact:true});
+  if(!sameClaimScope(scope,getActiveQueryScope())||current.revision!==getActiveQueryScopeRevision())return;
   queryClient.setQueryData<ClaimWithdrawal[]>(guardKey(scope),old=>old?.some(existing=>sameWithdrawal(existing,claim))?old:[...(old||[]),claim]);
   const unread=new Set<string>();
   for(const [key,payload] of queryClient.getQueriesData(listFilter)){
@@ -69,6 +69,6 @@ export async function applyCommittedClaimWithdrawal(queryClient:QueryClient,scop
     for(const id of patched.unreadIds)unread.add(id);
     if(patched.payload!==payload)queryClient.setQueryData(key,patched.payload);
   }
-  if(unread.size>0)queryClient.setQueryData<number>(['notifications','unreadCount'],old=>
+  if(unread.size>0)queryClient.setQueryData<number>(unreadKey,old=>
     typeof old==='number'&&Number.isFinite(old)?Math.max(0,old-unread.size):old);
 }

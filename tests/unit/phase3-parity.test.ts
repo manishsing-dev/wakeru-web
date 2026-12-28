@@ -30,7 +30,7 @@ function loadTsModule<T>(relPathFromRoot: string): T {
 
   const localRequire = (specifier: string) => {
     const resolveBase = (base: string) => {
-      for (const candidate of [`${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')]) {
+      for (const candidate of [...(/\.tsx?$/.test(base) ? [base] : []), `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts')]) {
         if (fs.existsSync(candidate)) {
           return loadTsModule<Record<string, unknown>>(
             path.relative(process.cwd(), candidate),

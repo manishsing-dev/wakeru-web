@@ -345,8 +345,9 @@ export const tripsApi = {
 
   generateItinerary: async (
     tripId: string,
+    expectedVersion: number,
   ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
-    return apiClient.post(`/trips/${tripId}/plan/itinerary/generate`);
+    return apiClient.post(`/trips/${tripId}/plan/itinerary/generate`, { expectedVersion }, { skipRetry: true, skipAuthRefresh: true });
   },
 
   linkManualBooking: async (
@@ -359,19 +360,19 @@ export const tripsApi = {
 
   addItineraryDay: async (
     tripId: string,
-    data: Record<string, unknown>,
+    data: Record<string, unknown> & { expectedVersion: number },
     options?: Pick<RequestOptions, 'regionCode' | 'skipAuthRefresh' | 'skipRetry' | 'idempotencyKey' | 'headers'>,
   ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
-    return apiClient.post(`/trips/${tripId}/plan/itinerary`, data, options);
+    return apiClient.post(`/trips/${tripId}/plan/itinerary`, data, { ...options, skipRetry: true, skipAuthRefresh: true });
   },
 
   updateItineraryDay: async (
     tripId: string,
     dayId: string,
-    data: Record<string, unknown>,
+    data: Record<string, unknown> & { expectedVersion: number },
     options?: Pick<RequestOptions, 'regionCode' | 'skipAuthRefresh' | 'skipRetry' | 'idempotencyKey' | 'headers'>,
   ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
-    return apiClient.patch(`/trips/${tripId}/plan/itinerary/${dayId}`, data, options);
+    return apiClient.patch(`/trips/${tripId}/plan/itinerary/${dayId}`, data, { ...options, skipRetry: true, skipAuthRefresh: true });
   },
 
   moveItineraryActivity: async (
@@ -392,8 +393,9 @@ export const tripsApi = {
   deleteItineraryDay: async (
     tripId: string,
     dayId: string,
+    expectedVersion: number,
   ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
-    return apiClient.delete(`/trips/${tripId}/plan/itinerary/${dayId}`);
+    return apiClient.delete(`/trips/${tripId}/plan/itinerary/${dayId}`, { params: { expectedVersion }, skipRetry: true, skipAuthRefresh: true });
   },
 
   getUpcomingFlights: async (
@@ -481,6 +483,13 @@ export const tripsApi = {
     data: Record<string, unknown>,
   ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
     return apiClient.post(`/trips/${tripId}/plan/packing`, data);
+  },
+
+  assignPackingItem: async (
+    tripId: string, categoryId: string, itemId: string,
+    data: { assignedTo: string | null; expectedAssignedTo: string | null },
+  ): Promise<ApiResponse<ITravelPlan | { plan: ITravelPlan }>> => {
+    return apiClient.patch(`/trips/${tripId}/plan/packing/${encodeURIComponent(categoryId)}/items/${encodeURIComponent(itemId)}/assignment`, data);
   },
 
   togglePackingItem: async (

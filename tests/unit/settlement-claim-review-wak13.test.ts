@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { QueryClient } from '@tanstack/react-query';
 import { confirmsReviewedReversal, isExactReversalActor, isExactSettlementParticipant, reviewSettlementReversal, reviewedClaimId, reversalReceipt } from '../../src/lib/settlementClaimReview.ts';
 import { applyClaimWithdrawals, applyCommittedClaimWithdrawal, knownClaimWithdrawals } from '../../src/lib/settlementClaimNotifications.ts';
-import { setActiveQueryScope } from '../../src/lib/queryScope.ts';
+import { notificationListKey, notificationUnreadKey } from '../../src/lib/notificationReview.ts';
+import { getActiveQueryScopeRevision, setActiveQueryScope } from '../../src/lib/queryScope.ts';
 
 const tx={_id:'txn',from:'owner',to:'recipient',fromName:'Same Display Name',status:'initiated',claimId:'claim_A',version:7};
 const actorIds=new Set(['owner']);
@@ -76,13 +77,14 @@ test('WAK13 scoped query cache patches matching lists and one header decrement, 
   const qc=new QueryClient({defaultOptions:{queries:{gcTime:Infinity}}});
   try{
     setActiveQueryScope('owner','IN');
-    const key1=['notifications','list',{limit:50},scope],key2=['notifications','list',{unreadOnly:true},scope];
-    const other=['notifications','list',{limit:50},{userId:'recipient',region:'IN'}];
+    const scoped={...scope,revision:getActiveQueryScopeRevision()};
+    const key1=notificationListKey(scoped,{page:1,limit:50}),key2=notificationListKey(scoped,{unreadOnly:true,page:1,limit:50});
+    const other=notificationListKey({...scoped,userId:'recipient'},{page:1,limit:50}),unreadKey=notificationUnreadKey(scoped);
     const payload={notifications:[notice('old'),notice('new','claim_B')],unreadCount:2};
     qc.setQueryData(key1,payload);qc.setQueryData(key2,payload);qc.setQueryData(other,{notifications:[notice('other','claim_A','txn','trip','recipient')],unreadCount:1});
-    qc.setQueryData(['notifications','unreadCount'],2);
+    qc.setQueryData(unreadKey,2);
     await applyCommittedClaimWithdrawal(qc,scope,closure);
-    assert.equal(qc.getQueryData(['notifications','unreadCount']),1);
+    assert.equal(qc.getQueryData(unreadKey),1);
     assert.equal(qc.getQueryData<typeof payload>(key1)?.unreadCount,1);
     assert.equal(qc.getQueryData<typeof payload>(key2)?.unreadCount,1);
     assert.equal(qc.getQueryData<typeof payload>(other)?.notifications[0].isActionable,true);
@@ -91,7 +93,7 @@ test('WAK13 scoped query cache patches matching lists and one header decrement, 
     assert.equal(stale.payload.notifications[1].isActionable,true);
     assert.equal(stale.payload.unreadCount,1);
     await applyCommittedClaimWithdrawal(qc,scope,closure);
-    assert.equal(qc.getQueryData(['notifications','unreadCount']),1);
+    assert.equal(qc.getQueryData(unreadKey),1);
     setActiveQueryScope('recipient','IN');
     await applyCommittedClaimWithdrawal(qc,scope,closure);
     assert.equal(qc.getQueryData<typeof payload>(other)?.notifications[0].isActionable,true);

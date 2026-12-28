@@ -1,9 +1,8 @@
 'use client';
 import { useState } from "react";
-import Image from "next/image";
 import { SectionHead, Reveal, inr, MaskLines, BtnLink, CardPattern, AmbientMist, type CardPatternKind } from "../lib/ui";
-import { IconArrow, IconTrophy, IconSpark, IconMedal, IconPin, IconCompass } from "../lib/icons";
-import { IMG } from "../lib/images";
+import { IconArrow, IconTrophy, IconSpark, IconMedal, IconCompass } from "../lib/icons";
+import storyStyles from "./PassportPreview.module.css";
 
 /* ================= INSIGHTS ================= */
 const MONTHS = [
@@ -214,74 +213,27 @@ export function Achievements() {
 }
 
 /* ================= TRIP STORY ================= */
-const STORY = [
-  { day: "Day 1", img: IMG.storyBeach, cap: "Sunrise boats at Baga", emoji: "🌅" },
-  { day: "Day 2", img: IMG.storyFood, cap: "The ₹4,820 feast", emoji: "🍛" },
-  { day: "Day 3", img: IMG.storyScooter, cap: "Scooters to Anjuna", emoji: "🛵" },
-  { day: "Day 4", img: IMG.storySunset, cap: "Last sunset, loud cheers", emoji: "🌊" },
-];
-
 export function Story() {
-  return (
-    <section id="story" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist flip />
-      <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8 pt-16 lg:pt-22 pb-10">
-        <SectionHead
-          dark={false}
-          kicker="Trip stories"
-          title={[<>Don&apos;t just finish the trip.</>, <>Remember it.</>]}
-          copy="When a trip ends, Wakeru wraps it into a story — the stats, the stops, the moments — ready to rewatch with the crew."
-        />
-
-        <Reveal delay={150}>
-          <div className="mt-10 flex flex-wrap items-center gap-x-8 gap-y-3">
-            <p className="font-display font-bold text-[1.9rem] tracking-tight flex items-center gap-3">
-              <IconPin size={24} className="text-coral" /> Sample Story Recap
-            </p>
-            {[
-              ["Route", "Stops & Timeline"], ["Ledger", "Final Splits"], ["Photos", "Shared Reel"], ["Status", "Zero Balances"],
-            ].map(([v, k]) => (
-              <p key={v} className="flex items-baseline gap-2">
-                <span className="font-display font-bold text-[1.1rem] text-coral">{v}</span>
-                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink/55">{k}</span>
-              </p>
-            ))}
+  return <section id="story" className={storyStyles.section} aria-labelledby="public-story-heading">
+    <div className={storyStyles.layout}>
+      <div className={storyStyles.copy}>
+        <span className={storyStyles.kicker}>TRAVEL PASSPORT / WAKERU JOURNAL</span>
+        <h2 id="public-story-heading">The journey ends.<br/><em>The story stays.</em></h2>
+        <p>Revisit the places you planned and the details you recorded in a personal keepsake. Your trip history stays in your private Wakeru workspace, ready when you return.</p>
+        <a href="/dashboard">Explore your trips <IconArrow size={18} aria-hidden="true"/></a>
+      </div>
+      <div className={storyStyles.art}>
+        <div className={storyStyles.book} aria-hidden="true">
+          <div className={storyStyles.cover}><span>W A K E R U</span><div className={storyStyles.seal}><IconCompass size={58}/></div><small>EXPLORER EDITION</small><strong>Travel Passport</strong><span>GOA WEEKEND</span><div className={storyStyles.rule}/><small>FIELD JOURNAL / 01</small></div>
+          <div className={storyStyles.spread}>
+            <div className={storyStyles.paper}><small>FIELD JOURNAL / 02</small><h3>The recorded route</h3><IconCompass size={42}/><span>GOA · INDIA</span></div>
+            <div className={storyStyles.paper}><small>ITINERARY</small><h3>Three planned days.</h3><ol><li>01 / Panaji</li><li>02 / Old Goa</li><li>03 / Beach day</li></ol><small>A TRAVEL RECORD, NOT PROOF OF VISITS.</small></div>
           </div>
-        </Reveal>
-      </div>
-
-      {/* filmstrip */}
-      <div className="relative z-10 mt-8 pb-16 lg:pb-22">
-        <div className="flex gap-5 overflow-x-auto scrollbar-none px-5 sm:px-8 lg:px-[max(1.25rem,calc((100vw-80rem)/2+2rem))] snap-x snap-mandatory">
-          {STORY.map((s, i) => (
-            <Reveal key={s.day} delay={i * 110} className="snap-center shrink-0">
-              <figure className="group relative w-[240px] sm:w-[280px] rounded-2xl overflow-hidden shadow-card rotate-(--rot) transition-all duration-500 hover:rotate-0 hover:-translate-y-2" style={{ ["--rot" as string]: i % 2 ? "1.2deg" : "-1.2deg" }}>
-                <Image src={s.img} alt={s.cap} width={280} height={340} unoptimized className="h-[300px] sm:h-[340px] w-full object-cover transition-transform duration-700 group-hover:scale-110" />
-                <div className="absolute inset-0 bg-gradient-to-t from-ink/85 via-transparent to-transparent" />
-                <figcaption className="absolute bottom-0 inset-x-0 p-4">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-sun">{s.day} {s.emoji}</p>
-                  <p className="font-display font-bold text-paper text-[1.02rem] mt-1">{s.cap}</p>
-                </figcaption>
-              </figure>
-            </Reveal>
-          ))}
-          {/* receipt tile */}
-          <Reveal delay={460} className="snap-center shrink-0">
-            <div className="w-[240px] sm:w-[280px] h-[300px] sm:h-[340px] rounded-2xl bg-paper text-ink p-6 shadow-card rotate-[1.4deg] transition-all duration-500 hover:rotate-0 hover:-translate-y-2 flex flex-col">
-              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-coral">Day 5 · The wrap-up</p>
-              <p className="mt-3 font-display font-bold text-[1.35rem] leading-snug text-ink">Everyone settled. Zero drama.</p>
-              <div className="mt-auto space-y-2 font-mono text-[11.5px] text-ink/65">
-                <p className="flex justify-between"><span>3 payments</span><span className="text-ink">✓ done</span></p>
-                <p className="flex justify-between"><span>27 expenses</span><span className="text-ink">✓ logged</span></p>
-                <p className="flex justify-between"><span>1 story</span><span className="text-ink">✓ wrapped</span></p>
-              </div>
-              <span className="stamp mt-5 text-ink text-[9px] px-3 py-2 uppercase w-fit">Trip complete</span>
-            </div>
-          </Reveal>
         </div>
+        <p className={storyStyles.caption}>Illustrative passport preview / fictional trip</p>
       </div>
-    </section>
-  );
+    </div>
+  </section>;
 }
 
 /* ================= YEAR IN REVIEW ================= */

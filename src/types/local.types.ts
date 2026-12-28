@@ -106,8 +106,8 @@ export interface BusinessOffer {
   status: 'active' | 'inactive' | 'expired';
   terms?: string;
   redemptionInstructions?: string;
-  startAt?: string;
-  endAt?: string;
+  startAt?: string | null;
+  endAt?: string | null;
   createdAt?: string;
 }
 
@@ -248,6 +248,8 @@ export interface VendorOrganizationSummary {
 
 export interface Business {
   id: string;
+  timeZone?: string | null;
+  businessDetailsAccess?: 'editor' | 'read_only';
   listingPaymentMode?: 'DIRECT' | 'WAKERU_COLLECTED' | null;
   vendorId: string;
   ownerMongoUserId?: string | null;
@@ -823,6 +825,8 @@ export interface BusinessLead {
   travelerContext?: { enquiryNote?: string | null } | null;
   interactionType: 'call' | 'whatsapp' | 'directions' | 'enquiry' | 'availability_request';
   status: LeadStatus;
+  /** ISO UTC calendar date; missing means server support unverified. */
+  followUpDate?: string | null;
   notes?: string;
   createdAt: string;
 }

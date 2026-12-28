@@ -4,9 +4,11 @@ import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { TripInvitationItem } from '@/api/invitations';
-import { joinRequestsApi } from '@/api/joinRequests';
+import { useAuth } from '@/features/auth/AuthContext';
+import { sameInboxScope, type InboxReview } from '@/lib/collaborationInbox';
 import { useDebounce } from '@/hooks/useDebounce';
 import {
+  currentCollaborationScope, captureInvitationReview,
   useAcceptInvitation,
   useCancelInvitation,
   useDeclineInvitation,
@@ -15,7 +17,7 @@ import {
   useSendInvitation,
   useSentInvitations,
 } from '@/hooks/useInvitations';
-import { refreshResolvedJoinRequest, useAdminJoinRequests } from '@/hooks/useJoinRequests';
+import { decideJoinRequest, refreshResolvedJoinRequest, useAdminJoinRequests } from '@/hooks/useJoinRequests';
 import { joinRequesterName } from '@/lib/joinRequester';
 import { useMyTrips } from '@/hooks/useTrips';
 import { useSearchUsers } from '@/hooks/useUsers';
@@ -40,12 +42,18 @@ import { Typography } from '@/design-system/components/Typography';
 
 export type InviteTab = 'received' | 'sent' | 'join_requests';
 
-export function InvitationsClient({
+export function InvitationsClient(props: { initialTab?: InviteTab } = {}) {
+  const {user}=useAuth();
+  return <InvitationsPane key={JSON.stringify([user?._id,currentCollaborationScope()])} {...props}/>;
+}
+
+function InvitationsPane({
   initialTab = 'received',
 }: {
   initialTab?: InviteTab;
 } = {}) {
   const router = useRouter();
+  const {user}=useAuth();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<InviteTab>(initialTab);
   const [selectedInviteId, setSelectedInviteId] = useState('');
@@ -67,6 +75,7 @@ export function InvitationsClient({
   const {
     data: sentInvitations = [],
     isLoading: sentLoading,
+    isError: sentError,
     refetch: refetchSent,
   } = useSentInvitations();
   const {
@@ -93,10 +102,9 @@ export function InvitationsClient({
     useCancelInvitation();
   const { mutateAsync: sendInv, isPending: isSending } = useSendInvitation();
   const { mutate: approveJoin, isPending: isApprovingJoin } = useMutation({
-    mutationFn: ({ tripId, requestId }: { tripId: string; requestId: string }) =>
-      joinRequestsApi.approve(tripId, requestId),
-    onSuccess: async (_response, {tripId, requestId}) => {
-      await refreshResolvedJoinRequest(queryClient, tripId, requestId);
+    mutationFn: (review:InboxReview) => decideJoinRequest(review,'approve'),
+    onSuccess: async (_response, review) => {
+      await refreshResolvedJoinRequest(queryClient, review.tripId, review.id, review.scope);
       showToast.success('Approved', 'Traveler added to trip members.');
     },
     onError: (err) => {
@@ -104,10 +112,9 @@ export function InvitationsClient({
     },
   });
   const { mutate: rejectJoin, isPending: isRejectingJoin } = useMutation({
-    mutationFn: ({ tripId, requestId }: { tripId: string; requestId: string }) =>
-      joinRequestsApi.reject(tripId, requestId),
-    onSuccess: async (_response, {tripId, requestId}) => {
-      await refreshResolvedJoinRequest(queryClient, tripId, requestId);
+    mutationFn: (review:InboxReview) => decideJoinRequest(review,'reject'),
+    onSuccess: async (_response, review) => {
+      await refreshResolvedJoinRequest(queryClient, review.tripId, review.id, review.scope);
       showToast.info('Declined', 'Join request declined.');
     },
     onError: (err) => {
@@ -117,10 +124,12 @@ export function InvitationsClient({
 
   const isResponding = isAccepting || isDeclining;
 
-  const trips = useMemo<ITrip[]>(
-    () => tripsPages?.pages.flatMap((p) => p?.trips || []) ?? [],
-    [tripsPages],
-  );
+  const trips = useMemo<ITrip[]>(() => {
+    const ids=new Set([user?._id,user?.id,user?.firebaseUid].filter(Boolean));
+    return (tripsPages?.pages.flatMap((p)=>p?.trips||[])??[]).filter(trip=>
+      ['planning','active'].includes(trip.status)&&trip.members?.some(member=>
+        member.isActive===true&&ids.has(member.userId)&&['owner','admin'].includes(member.role)));
+  },[tripsPages,user?._id,user?.id,user?.firebaseUid]);
   const pendingInvites = invitations.filter((i) => i.status === 'pending');
 
   const handleAction = (
@@ -128,25 +137,26 @@ export function InvitationsClient({
     action: 'accept' | 'decline',
     tripId?: string,
   ) => {
+    const review=captureInvitationReview(pendingInvites.find(inv=>inv._id===invitationId));
+    if(!review || (tripId && review.tripId!==tripId)){showToast.warning('Invitation unavailable','Refresh the current inbox.');return;}
     const run = () => {
+      if(!sameInboxScope(review.scope,currentCollaborationScope()))return;
       if (action === 'accept') {
-        acceptInv(invitationId, {
+        acceptInv(review, {
           onSuccess: () => {
             showToast.success(
               'Trip Joined Successfully',
               'You are now part of this expedition.',
             );
             setSelectedInviteId('');
-            if (tripId) {
-              router.push(`/trips/${tripId}`);
-            }
+            if(sameInboxScope(review.scope,currentCollaborationScope()))router.push(`/trips/${review.tripId}`);
           },
           onError: (err) => {
             showToast.fromError(err, 'Failed to accept invitation');
           },
         });
       } else {
-        declineInv(invitationId, {
+        declineInv(review, {
           onSuccess: () => {
             showToast.info('Invitation Declined', 'Removed from pending list.');
             setSelectedInviteId('');
@@ -174,8 +184,8 @@ export function InvitationsClient({
 
   const handleSendInvitation = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetTrip = selectedTripId || trips[0]?._id || '';
-    if (!targetTrip) {
+    const targetTrip = selectedTripId;
+    if (!targetTrip || !trips.some(t=>t._id===targetTrip)) {
       showToast.warning('Select a Trip', 'Choose a trip before sending an invitation.');
       return;
     }
@@ -201,13 +211,15 @@ export function InvitationsClient({
   };
 
   const handleCancelSent = (inv: TripInvitationItem) => {
+    const review=captureInvitationReview(inv);if(!review){showToast.warning('Invitation unavailable','Refresh the current inbox.');return;}
     showConfirmDialog({
       title: 'Cancel Invitation',
       message: 'Revoke this pending trip invitation?',
       confirmLabel: 'Cancel Invite',
       destructive: true,
       onConfirm: () => {
-        void cancelInv(inv._id).catch((err) =>
+        if(!sameInboxScope(review.scope,currentCollaborationScope()))return;
+        void cancelInv(review).catch((err) =>
           showToast.fromError(err, 'Could not cancel invitation'),
         );
       },
@@ -241,9 +253,7 @@ export function InvitationsClient({
             variant="primary"
             size="sm"
             onClick={() => {
-              if (!selectedTripId && trips[0]?._id) {
-                setSelectedTripId(trips[0]._id);
-              }
+              setSelectedTripId('');
               setSendModalOpen(true);
             }}
             leftIcon={<AppIcon name="user-plus" size={16} />}
@@ -390,7 +400,7 @@ export function InvitationsClient({
           </div>
         )
       ) : activeTab === 'sent' ? (
-        sentLoading ? (
+        sentError ? (<RetryErrorState title="Unable to load sent invitations" message="Current sent invitations are unavailable." onRetry={()=>void refetchSent()} />) : sentLoading ? (
           <div className="space-y-3">
             <Skeleton height={96} />
           </div>
@@ -511,7 +521,7 @@ export function InvitationsClient({
                     size="sm"
                     disabled={isApprovingJoin || isRejectingJoin || !resolvedTripId}
                     onClick={() =>
-                      approveJoin({ tripId: resolvedTripId, requestId: req._id })
+                      {const review=captureInvitationReview(req);if(review)approveJoin(review);}
                     }
                   >
                     Approve
@@ -521,7 +531,7 @@ export function InvitationsClient({
                     size="sm"
                     disabled={isApprovingJoin || isRejectingJoin || !resolvedTripId}
                     onClick={() =>
-                      rejectJoin({ tripId: resolvedTripId, requestId: req._id })
+                      {const review=captureInvitationReview(req);if(review)rejectJoin(review);}
                     }
                   >
                     Reject
@@ -603,7 +613,7 @@ export function InvitationsClient({
               variant="primary"
               size="sm"
               loading={isSending}
-              disabled={!selectedRecipientValid || isSending}
+              disabled={!selectedTripId || !selectedRecipientValid || isSending}
             >
               Send Invite
             </Button>
@@ -621,7 +631,7 @@ export function InvitationsClient({
           >
             Trip
             <select
-              value={selectedTripId || trips[0]?._id || ''}
+              value={selectedTripId}
               onChange={(e) => setSelectedTripId(e.target.value)}
               className="min-h-11 rounded-xl border bg-transparent px-3 text-sm"
               style={{
@@ -629,6 +639,7 @@ export function InvitationsClient({
                 color: 'var(--token-semantic-colors-text-primary)',
               }}
             >
+              <option value="" disabled>Select a trip</option>
               {trips.map((t) => (
                 <option key={t._id} value={t._id}>
                   {t.title}

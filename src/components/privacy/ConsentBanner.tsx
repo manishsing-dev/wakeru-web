@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useId, useState, useSyncExternalStore } from 'react';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useUpdateUserConsent, useUserConsent } from '@/hooks/useUsers';
 import {
@@ -39,6 +39,11 @@ function getServerDecisionSnapshot(): boolean {
 }
 
 export function ConsentBanner() {
+  const { user, isAuthenticated } = useAuth();
+  return <ScopedConsentBanner key={isAuthenticated && user?._id ? user._id : 'anonymous'} />;
+}
+
+function ScopedConsentBanner() {
   const pathname = usePathname();
   const router = useRouter();
   const headingId = useId();
@@ -52,52 +57,15 @@ export function ConsentBanner() {
     getClientDecisionSnapshot,
     getServerDecisionSnapshot,
   );
-  const syncedAnonymousRef = useRef<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingBannerAction>(null);
   const [minimized, setMinimized] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  const { data: serverConsent, isLoading: consentLoading } =
-    useUserConsent(isLoggedIn && !localDecisionRecorded);
-  const { mutateAsync: updateConsent, isPending: isSaving } =
-    useUpdateUserConsent();
-
-  // When an anonymous visitor already answered the banner and later signs in,
-  // persist that decision server-side if the account has no saved record yet.
-  useEffect(() => {
-    if (!isLoggedIn || !user?._id || consentLoading || !serverConsent) {
-      return;
-    }
-    if (serverConsent.hasRecordedDecision) {
-      writeAnonymousConsent(
-        {
-          location: serverConsent.location,
-          camera: serverConsent.camera,
-          contacts: serverConsent.contacts,
-          marketing: serverConsent.marketing,
-          analytics: serverConsent.analytics,
-        },
-        serverConsent.source === 'banner' ? 'banner' : 'settings',
-      );
-      return;
-    }
-
-    const pendingLocal = readAnonymousConsent();
-    if (!pendingLocal || syncedAnonymousRef.current === user._id) {
-      return;
-    }
-    syncedAnonymousRef.current = user._id;
-
-    void updateConsent({
-      location: pendingLocal.location,
-      camera: pendingLocal.camera,
-      contacts: pendingLocal.contacts,
-      marketing: pendingLocal.marketing,
-      analytics: pendingLocal.analytics,
-      source: pendingLocal.source,
-    }).catch(() => {
-      syncedAnonymousRef.current = null;
-    });
-  }, [consentLoading, isLoggedIn, serverConsent, updateConsent, user?._id]);
+  // The account's server record and the browser's anonymous preference are separate.
+  // An existing browser decision must never opt another person into processing.
+  const { data: serverConsent, isLoading: consentLoading, isError: consentError, refetch } =
+    useUserConsent(isLoggedIn);
+  const { mutateAsync: updateConsent, isPending: isSaving } = useUpdateUserConsent();
 
   if (authLoading) {
     return null;
@@ -109,7 +77,7 @@ export function ConsentBanner() {
   }
 
   const serverDecided = Boolean(isLoggedIn && serverConsent?.hasRecordedDecision);
-  if (serverDecided || localDecisionRecorded) {
+  if (serverDecided || (!isLoggedIn && localDecisionRecorded)) {
     return null;
   }
 
@@ -149,23 +117,18 @@ export function ConsentBanner() {
   ) => {
     if (isBusy) return;
     setPendingAction(action);
-    writeAnonymousConsent(values, 'banner');
-
-    if (isLoggedIn) {
-      try {
-        await updateConsent({
-          ...values,
-          source: 'banner',
-        });
-      } catch {
-        // Anonymous localStorage record already captured; banner remains dismissed.
-      } finally {
-        setPendingAction(null);
+    setSaveError(null);
+    try {
+      if (isLoggedIn) {
+        await updateConsent({ ...values, source: 'banner' });
+      } else if (!writeAnonymousConsent(values, 'banner')) {
+        setSaveError('Your browser blocked saving preferences. Optional permissions remain off.');
       }
-      return;
+    } catch {
+      setSaveError('Could not confirm your privacy choices. Please retry.');
+    } finally {
+      setPendingAction(null);
     }
-
-    setPendingAction(null);
   };
 
   return (
@@ -254,7 +217,13 @@ export function ConsentBanner() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {saveError && <p role="alert" className="text-xs text-ink">{saveError}</p>}
+          {isLoggedIn && consentError && !serverConsent ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="status" className="text-xs">Could not load your account privacy choices.</p>
+              <Button size="sm" variant="outline" onClick={() => void refetch()}>Try again</Button>
+            </div>
+          ) : <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               variant="outline"
@@ -285,7 +254,7 @@ export function ConsentBanner() {
             >
               Accept all
             </Button>
-          </div>
+          </div>}
         </div>
       </aside>
     </div>

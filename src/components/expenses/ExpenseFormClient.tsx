@@ -14,6 +14,9 @@ import {
 import { useMyTrips, useTrip } from '@/hooks/useTrips';
 import { useSettlement } from '@/hooks/useSettlements';
 import { expenseClaimNotice } from './expenseClaimNotice';
+import {RecentExpensePicker} from './RecentExpensePicker';
+import {reviewedRecentSplit} from './recentExpenseSuggestions';
+import { QUICK_EXPENSE_PRESETS, quickExpensePreset } from './quickExpensePreset';
 import { formatExpenseStopOptions } from '@/app/(traveler)/trips/[id]/tripDestinationUtils';
 import { formatCurrency, getInitials } from '@/lib/formatters';
 import { useExpenseSave } from './useExpenseSave';
@@ -1305,6 +1308,41 @@ function ExpenseFormInner({
                       />
                     </div>
                   </div>
+
+                  {mode === 'add' && !title.trim() && !presetTitle && !presetAmount && !presetBookingCurrency && !presetCategory && !presetNotes && (
+                    <div className="space-y-1.5">
+                      <Typography variant="caption" weight="semibold" color="textSecondary">
+                        Quick expense · name and category only
+                      </Typography>
+                      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick expense templates">
+                        {QUICK_EXPENSE_PRESETS.map((preset) => (
+                          <Button
+                            key={preset.id}
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            onClick={() => {
+                              const draft = quickExpensePreset(preset.id, title, Boolean(presetTitle || presetAmount || presetBookingCurrency || presetCategory || presetNotes));
+                              if (!draft) return;
+                              setTitle(draft.title);
+                              setCategory(draft.category);
+                              amountInputRef.current?.focus();
+                            }}
+                          >
+                            {preset.title}
+                          </Button>
+                        ))}
+                      </div>
+                      {trip?._id===selectedTripId&&user?._id&&<RecentExpensePicker tripId={selectedTripId} userId={user._id} paidBy={paidBy} members={activeMembers} onUse={(suggestion,useSplit)=>{
+                        if(title.trim()||presetTitle||presetAmount||presetBookingCurrency||presetCategory||presetNotes)return;
+                        const split=useSplit?reviewedRecentSplit(suggestion,activeMembers.map(member=>member.userId),paidBy,user._id):null;
+                        if(useSplit&&!split)return;
+                        setTitle(suggestion.title);setCategory(suggestion.category);
+                        if(split){setSplitMethod(split.method);if(split.method==='equal')setEqualMemberIdsState(split.memberIds);}
+                        amountInputRef.current?.focus();
+                      }}/>}
+                    </div>
+                  )}
 
                   {/* Compact Category Strip */}
                   <div className="space-y-1.5">

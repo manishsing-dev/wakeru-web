@@ -65,7 +65,7 @@ const marketplaceItems = new Set(['explore', 'community', 'bookings', 'reminders
 const shortcuts = new Set(['trips', 'expenses', 'finance']);
 
 export function travelerNavigation(marketplaceEnabled: boolean, collapsed: boolean) {
-  const primary = [home];
+  const primary: NavItem[] = [home, {id:'search',label:'Search travel',icon:'search',route:'/search'}];
   const visible = sections.flatMap(section => {
     const items = section.items.filter(item => {
       if (!marketplaceEnabled && marketplaceItems.has(item.id)) return false;

@@ -14,6 +14,7 @@ import { TripItineraryTimeline } from './TripItineraryTimeline';
 import type { BookingEditTarget } from './bookingScheduleOwnership';
 import { TravelPlanOverviewBar } from './TravelPlanOverviewBar';
 import { TravelPlanLogisticsSections } from './TravelPlanLogisticsSections';
+import { getActiveQueryScope } from '@/lib/queryScope';
 import { partitionTravelPlanContacts } from './travelPlanContactUtils';
 import { isCancelledBooking } from '@/lib/bookingCostSummary';
 import { initialTripDate, selectPlannerBookingHighlight } from './travelPlanTimelineUtils';
@@ -296,6 +297,7 @@ export function TravelPlanWorkspace({
               stops={stops}
               days={itineraryDays}
               planVersion={plan.version}
+              itineraryRevisionProtocol={plan.itineraryRevisionProtocol}
               flights={flights}
               accommodations={accommodations}
               transportDetails={transports}
@@ -467,16 +469,18 @@ export function TravelPlanWorkspace({
 
       {section === 'preparation' ? (
         <TravelPlanPackingAndDocs
+          key={JSON.stringify([tripId, getActiveQueryScope()])}
           tripId={tripId}
           plan={plan}
           canEdit={canEdit}
+          members={members}
         />
       ) : null}
 
       {section === 'contacts' ? (
         <TravelPlanContactsPanel
+          key={JSON.stringify([tripId, getActiveQueryScope()])}
           tripId={tripId}
-          planContacts={plan.importantContacts ?? plan.emergencyContacts ?? []}
           canEdit={canEdit}
         />
       ) : null}

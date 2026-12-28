@@ -124,7 +124,8 @@ export function writeAnonymousConsent(
     window.localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(payload));
     window.dispatchEvent(new CustomEvent(CONSENT_CHANGED_EVENT, { detail: payload }));
   } catch {
-    // Ignore storage quota errors in restricted browsing contexts.
+    // Do not report a saved preference when storage is unavailable.
+    return null;
   }
   return payload;
 }

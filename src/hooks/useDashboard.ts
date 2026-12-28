@@ -2,93 +2,33 @@ import { useQuery } from '@tanstack/react-query';
 import { dashboardApi, type DashboardQueryParams } from '@/api/dashboard';
 import { useAuth } from '@/features/auth/AuthContext';
 import { queryKeys } from './queryKeys';
+import { currentCollaborationScope } from './useInvitations';
+import { sameNotificationScope } from '@/lib/notificationReview';
 
+import { readDashboardResponse } from '@/lib/dashboardReview';
+export { readDashboardResponse } from '@/lib/dashboardReview';
+function useDashboardQuery<T>(key:readonly unknown[],fetcher:()=>Promise<{success?:boolean;data?:T}>,staleTime:number,required?:keyof T){
+  const {isAuthenticated,isInitialized}=useAuth(),scope=currentCollaborationScope(),enabled=isAuthenticated&&isInitialized&&scope.userId!=='anon';
+  const queryKey=[...key,scope] as const;
+  const query=useQuery({queryKey,enabled,staleTime,refetchOnWindowFocus:true,retry:false,
+    queryFn:async()=>{const response=await fetcher();if(!sameNotificationScope(scope,currentCollaborationScope()))throw new Error('Account or region changed.');return readDashboardResponse(response,required);}});
+  return {...query,scope,queryKey,data:enabled&&sameNotificationScope(scope,currentCollaborationScope())&&query.isSuccess&&!query.isError?query.data:undefined};
+}
 export function useDashboard(filters?: DashboardQueryParams) {
-  const { isAuthenticated, isInitialized } = useAuth();
-
-  return useQuery({
-    queryKey: queryKeys.dashboard.full(filters),
-    enabled: isInitialized && isAuthenticated,
-    queryFn: async () => {
-      const response = await dashboardApi.getDashboard(filters);
-      return response.data;
-    },
-    staleTime: 30_000,
-    refetchOnWindowFocus: false,
-  });
+  return useDashboardQuery(queryKeys.dashboard.full(filters),()=>dashboardApi.getDashboard(filters),30_000,'quickStats');
 }
-
 export function useDashboardSummary(filters?: DashboardQueryParams) {
-  const { isAuthenticated, isInitialized } = useAuth();
-
-  return useQuery({
-    queryKey: queryKeys.dashboard.summary(filters),
-    enabled: isInitialized && isAuthenticated,
-    queryFn: async () => {
-      const response = await dashboardApi.getSummary(filters);
-      return response.data;
-    },
-    staleTime: 30_000,
-    refetchOnWindowFocus: false,
-  });
+  return useDashboardQuery(queryKeys.dashboard.summary(filters),()=>dashboardApi.getSummary(filters),30_000,'quickStats');
 }
-
 export function useDashboardBalances(filters?: DashboardQueryParams) {
-  const { isAuthenticated, isInitialized } = useAuth();
-
-  return useQuery({
-    queryKey: queryKeys.dashboard.balances(filters),
-    enabled: isInitialized && isAuthenticated,
-    queryFn: async () => {
-      const response = await dashboardApi.getBalances(filters);
-      return response.data;
-    },
-    staleTime: 25_000,
-    refetchOnWindowFocus: false,
-  });
+  return useDashboardQuery(queryKeys.dashboard.balances(filters),()=>dashboardApi.getBalances(filters),25_000,'balances');
 }
-
 export function useDashboardTrips(filters?: DashboardQueryParams) {
-  const { isAuthenticated, isInitialized } = useAuth();
-
-  return useQuery({
-    queryKey: queryKeys.dashboard.trips(filters),
-    enabled: isInitialized && isAuthenticated,
-    queryFn: async () => {
-      const response = await dashboardApi.getTrips(filters);
-      return response.data;
-    },
-    staleTime: 30_000,
-    refetchOnWindowFocus: false,
-  });
+  return useDashboardQuery(queryKeys.dashboard.trips(filters),()=>dashboardApi.getTrips(filters),30_000,'activeTrips');
 }
-
 export function useDashboardAnalytics(filters?: DashboardQueryParams) {
-  const { isAuthenticated, isInitialized } = useAuth();
-
-  return useQuery({
-    queryKey: queryKeys.dashboard.analytics(filters),
-    enabled: isInitialized && isAuthenticated,
-    queryFn: async () => {
-      const response = await dashboardApi.getAnalytics(filters);
-      return response.data;
-    },
-    staleTime: 60_000,
-    refetchOnWindowFocus: false,
-  });
+  return useDashboardQuery(queryKeys.dashboard.analytics(filters),()=>dashboardApi.getAnalytics(filters),60_000,'categories');
 }
-
 export function useDashboardActions(filters?: DashboardQueryParams) {
-  const { isAuthenticated, isInitialized } = useAuth();
-
-  return useQuery({
-    queryKey: queryKeys.dashboard.actions(filters),
-    enabled: isInitialized && isAuthenticated,
-    queryFn: async () => {
-      const response = await dashboardApi.getActions(filters);
-      return response.data;
-    },
-    staleTime: 25_000,
-    refetchOnWindowFocus: false,
-  });
+  return useDashboardQuery(queryKeys.dashboard.actions(filters),()=>dashboardApi.getActions(filters),25_000,'pendingActions');
 }

@@ -459,14 +459,17 @@ function ScopedVendorBookingsPage({scope}:{scope:VendorFinanceScope}) {
         title="Booking Inbox"
         subtitle="Review guest requests, upcoming stays, and completed bookings."
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void refetch()}
-            leftIcon={<AppIcon name="refresh-cw" size={14} />}
-          >
-            Refresh
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={()=>router.push('/vendor/bookings/handovers')}>Daily handover</Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void refetch()}
+              leftIcon={<AppIcon name="refresh-cw" size={14} />}
+            >
+              Refresh
+            </Button>
+          </div>
         }
       />
 

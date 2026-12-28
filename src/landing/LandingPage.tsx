@@ -1,5 +1,4 @@
-'use client';
-
+import styles from "./LandingPage.module.css";
 import Nav from "./components/Nav";
 import Hero from "./components/Hero";
 import { Problem, ValueModules } from "./components/Sections1";
@@ -14,38 +13,39 @@ import { AIReceipt, WhatsAppSettlement, ExpeditionSchedule, MultiCurrency, Disco
 
 export default function LandingPage() {
   return (
-    <div className="landing-page w-full min-w-0 max-w-none m-0 font-body bg-white text-ink selection:bg-coral selection:text-white min-h-screen">
+    <div className={`${styles.root} landing-page w-full min-w-0 max-w-none m-0 font-body bg-white text-ink selection:bg-coral selection:text-white min-h-screen`}>
+      <a href="#landing-main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:bg-white focus:p-3 focus:text-ink">Skip to content</a>
       <Nav />
-      <main className="w-full min-w-0">
+      <main id="landing-main" className="w-full min-w-0">
         <Hero />
-        <Problem />
+        <HowItWorks />
         <ValueModules />
-        <Comparison />
+        <Problem />
         <Planner />
         <ExpeditionSchedule />
         <Splitter />
+        <Settlement />
+        <DirectBooking />
+        <DiscoverDirectory />
+        <Story />
         <Timeline />
         <Finance />
         <MultiCurrency />
-        <AIReceipt />
-        <Settlement />
-        <WhatsAppSettlement />
         <Receipts />
+        <AIReceipt />
+        <WhatsAppSettlement />
         <MapSection />
-        <DiscoverDirectory />
         <Friends />
         <Reminders />
         <Insights />
         <Achievements />
-        <Story />
         <YearReview />
         <VendorCommerce />
         <SmartKey />
         <AdminConsole />
-        <DirectBooking />
-        <HowItWorks />
         <Mobile />
         <Security />
+        <Comparison />
         <Testimonials />
         <FeatureGrid />
         <Pricing />

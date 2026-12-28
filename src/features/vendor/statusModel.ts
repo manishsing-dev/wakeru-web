@@ -34,7 +34,7 @@ export function resolveUnifiedBusinessLifecycle(input: {
   if (
     vendorSt === 'suspended' ||
     st === 'suspended' ||
-    verif === 'suspended' ||
+    ['suspended', 'revoked'].includes(verif) ||
     kyc === 'SUSPENDED_DOCS_EXPIRED'
   ) {
     return {
@@ -64,7 +64,20 @@ export function resolveUnifiedBusinessLifecycle(input: {
     };
   }
 
-  if (kyc === 'APPROVED_LIVE' || verif === 'verified' || verif === 'approved') {
+  const approvalFlag = kyc === 'APPROVED_LIVE' || verif === 'verified' || verif === 'approved';
+  const approved = input.kycState === 'APPROVED_LIVE' && input.verificationStatus === 'verified' && ['active', 'inactive'].includes(input.status ?? '');
+  if (approvalFlag && !approved) {
+    return {
+      stage: 'draft',
+      label: 'Approval unconfirmed',
+      description: 'Listing approval fields do not agree. Refresh or contact support before publishing.',
+      tone: 'warning',
+      isPubliclyVisible: false,
+      canSubmitForReview: false,
+      isLiveOrApproved: false,
+    };
+  }
+  if (approved) {
     if (st === 'inactive' || input.isOpen === false) {
       return {
         stage: 'approved',
@@ -76,10 +89,21 @@ export function resolveUnifiedBusinessLifecycle(input: {
         isLiveOrApproved: true,
       };
     }
+    if (input.isOpen !== true || (vendorSt && vendorSt !== 'active')) {
+      return {
+        stage: 'approved',
+        label: 'Approved · availability unconfirmed',
+        description: 'Approval passed, but current availability could not be confirmed.',
+        tone: 'warning',
+        isPubliclyVisible: false,
+        canSubmitForReview: false,
+        isLiveOrApproved: true,
+      };
+    }
     return {
       stage: 'live',
       label: 'Live',
-      description: 'Verified and visible to travelers across Wakeru discovery and bookings.',
+      description: 'Listing is marked approved and open. Service booking eligibility is checked separately.',
       tone: 'success',
       isPubliclyVisible: true,
       canSubmitForReview: false,
@@ -154,8 +178,14 @@ export function resolveServiceStatusPresentation(input: {
   if (normalized === 'archived') {
     return { status: 'archived', label: 'Archived', variant: 'neutral', canSubmit: false };
   }
-  if (normalized === 'paused' || input.isAvailable === false) {
+  if (normalized === 'paused' || (normalized === 'published' && input.isAvailable === false)) {
     return { status: 'paused', label: 'Paused', variant: 'warning', canSubmit: false };
   }
-  return { status: 'published', label: 'Published', variant: 'success', canSubmit: false };
+  if (normalized === 'published' && input.isAvailable === true) {
+    return { status: 'published', label: 'Published', variant: 'success', canSubmit: false };
+  }
+  if (normalized === 'published') {
+    return { status: 'published', label: 'Published · availability unconfirmed', variant: 'warning', canSubmit: false };
+  }
+  return { status: 'unknown', label: 'Status unavailable', variant: 'neutral', canSubmit: false };
 }

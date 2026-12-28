@@ -1,0 +1,83 @@
+/* Offscreen sections preserve real HTML, navigation, and controls.
+ * Intrinsic sizes are rounded from observed 390px/1440px rendered sections.
+ * Once measured, the browser remembers the actual size for later scrolls. */
+@supports (content-visibility: auto) {
+  .root > main > section:not(:global(#top), :global(#how)) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto var(--landing-section-estimate, 1200px);
+  }
+  .root > main > section:is(:target, :focus-within) {
+    content-visibility: visible;
+  }
+  @media screen and (min-width: 1024px) {
+    .root > main > :global(#features) { --landing-section-estimate: 1200px; }
+    .root > main > :global(#problem) { --landing-section-estimate: 900px; }
+    .root > main > :global(#planner) { --landing-section-estimate: 600px; }
+    .root > main > :global(#expedition) { --landing-section-estimate: 900px; }
+    .root > main > :global(#split) { --landing-section-estimate: 1000px; }
+    .root > main > :global(#settle) { --landing-section-estimate: 1000px; }
+    .root > main > :global(#book) { --landing-section-estimate: 1100px; }
+    .root > main > :global(#discover) { --landing-section-estimate: 700px; }
+    .root > main > :global(#story) { --landing-section-estimate: 600px; }
+    .root > main > :global(#timeline) { --landing-section-estimate: 700px; }
+    .root > main > :global(#finance) { --landing-section-estimate: 800px; }
+    .root > main > :global(#multi-currency) { --landing-section-estimate: 1000px; }
+    .root > main > :global(#receipts) { --landing-section-estimate: 800px; }
+    .root > main > :global(#ai-receipt) { --landing-section-estimate: 500px; }
+    .root > main > :global(#whatsapp-settle) { --landing-section-estimate: 500px; }
+    .root > main > :global(#explore) { --landing-section-estimate: 1300px; }
+    .root > main > :global(#friends) { --landing-section-estimate: 1000px; }
+    .root > main > :global(#reminders) { --landing-section-estimate: 700px; }
+    .root > main > :global(#insights) { --landing-section-estimate: 900px; }
+    .root > main > :global(#achievements) { --landing-section-estimate: 900px; }
+    .root > main > :global(#year) { --landing-section-estimate: 500px; }
+    .root > main > :global(#vendor) { --landing-section-estimate: 800px; }
+    .root > main > :global(#smartkey) { --landing-section-estimate: 700px; }
+    .root > main > :global(#admin) { --landing-section-estimate: 800px; }
+    .root > main > :global(#mobile) { --landing-section-estimate: 700px; }
+    .root > main > :global(#security) { --landing-section-estimate: 600px; }
+    .root > main > :global(#compare) { --landing-section-estimate: 800px; }
+    .root > main > :global(#stories) { --landing-section-estimate: 700px; }
+    .root > main > :global(#all-features) { --landing-section-estimate: 1300px; }
+    .root > main > :global(#pricing) { --landing-section-estimate: 1000px; }
+    .root > main > :global(#faq) { --landing-section-estimate: 2300px; }
+    .root > main > :global(#get-started) { --landing-section-estimate: 700px; }
+  }
+  @media screen and (max-width: 1023px) {
+    .root > main > :global(#features) { --landing-section-estimate: 2400px; }
+    .root > main > :global(#problem) { --landing-section-estimate: 1500px; }
+    .root > main > :global(#planner) { --landing-section-estimate: 1100px; }
+    .root > main > :global(#expedition) { --landing-section-estimate: 1400px; }
+    .root > main > :global(#split) { --landing-section-estimate: 1500px; }
+    .root > main > :global(#settle) { --landing-section-estimate: 1600px; }
+    .root > main > :global(#book) { --landing-section-estimate: 2600px; }
+    .root > main > :global(#discover) { --landing-section-estimate: 1300px; }
+    .root > main > :global(#story) { --landing-section-estimate: 1000px; }
+    .root > main > :global(#timeline) { --landing-section-estimate: 1200px; }
+    .root > main > :global(#finance) { --landing-section-estimate: 1300px; }
+    .root > main > :global(#multi-currency) { --landing-section-estimate: 1400px; }
+    .root > main > :global(#receipts) { --landing-section-estimate: 1100px; }
+    .root > main > :global(#ai-receipt) { --landing-section-estimate: 1000px; }
+    .root > main > :global(#whatsapp-settle) { --landing-section-estimate: 1000px; }
+    .root > main > :global(#explore) { --landing-section-estimate: 1300px; }
+    .root > main > :global(#friends) { --landing-section-estimate: 1600px; }
+    .root > main > :global(#reminders) { --landing-section-estimate: 1100px; }
+    .root > main > :global(#insights) { --landing-section-estimate: 1600px; }
+    .root > main > :global(#achievements) { --landing-section-estimate: 2200px; }
+    .root > main > :global(#year) { --landing-section-estimate: 1000px; }
+    .root > main > :global(#vendor) { --landing-section-estimate: 1600px; }
+    .root > main > :global(#smartkey) { --landing-section-estimate: 1200px; }
+    .root > main > :global(#admin) { --landing-section-estimate: 1700px; }
+    .root > main > :global(#mobile) { --landing-section-estimate: 1200px; }
+    .root > main > :global(#security) { --landing-section-estimate: 1200px; }
+    .root > main > :global(#compare) { --landing-section-estimate: 1300px; }
+    .root > main > :global(#stories) { --landing-section-estimate: 1300px; }
+    .root > main > :global(#all-features) { --landing-section-estimate: 3200px; }
+    .root > main > :global(#pricing) { --landing-section-estimate: 1400px; }
+    .root > main > :global(#faq) { --landing-section-estimate: 2500px; }
+    .root > main > :global(#get-started) { --landing-section-estimate: 700px; }
+  }
+  @media print {
+    .root > main > section { content-visibility: visible; }
+  }
+}

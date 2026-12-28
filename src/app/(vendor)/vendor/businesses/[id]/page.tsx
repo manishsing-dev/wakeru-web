@@ -4,6 +4,7 @@ import { listingReadFailure } from '@/lib/vendorDraftFlow';
 import React, { useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { LeafletMap } from '@/components/map/LeafletMap';
+import { ListingTimeZoneEditor } from '@/features/vendor/ListingTimeZoneEditor';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
 import {
   GeoCascadingSelects,
@@ -247,6 +248,8 @@ export default function VendorBusinessManagePage() {
             </Typography>
           ) : null}
         </Card>
+
+        <ListingTimeZoneEditor key={`${business.id}:${business.vendorId}:${business.regionCode}:${business.timeZone}`} business={business} refresh={() => { void refetch(); }} />
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {[

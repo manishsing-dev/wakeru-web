@@ -1,6 +1,8 @@
 'use client';
 
 import { bookingCostsByStatus } from '@/lib/bookingCostSummary';
+import { formatReconciliationMinor } from '@/lib/spendReconciliation';
+import { paceAlertLabel } from '@/lib/budgetSpendingPace';
 
 import React, { useId, useMemo, useState } from 'react';
 import {
@@ -242,6 +244,7 @@ export function TravelPlanOverviewBar({
     ? undefined : budgetAnalysis?.overview;
   const displayCurrency =
     analysisOverview?.currency || plan.budgetOverview?.currency || baseCurrency;
+  const pace = analysisOverview ? budgetAnalysis?.spendingPace : null;
   const totalBudget = analysisOverview?.totalBudget ?? plan.budgetOverview?.total ?? 0;
   const totalEstimated = analysisOverview?.totalEstimated ?? 0;
   const bookingCosts = bookingCostsByStatus([
@@ -443,6 +446,19 @@ export function TravelPlanOverviewBar({
           </div>
         </GlassCard>
       </div>
+
+      <GlassCard variant="medium" padding="sm" className="space-y-2" role="region" aria-label="Verified budget guidance">
+        <Typography variant="subtitle" weight="bold">Verified budget guidance</Typography>
+        {pace?.status === 'available' ? <>
+          <p className="text-xs text-secondary">Shared non-archived net spending · {pace.asOfUtcDay} UTC. Guidance only, not a reservation or future charge.</p>
+          <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
+            <div><dt className="text-xs text-secondary">Remaining shared budget</dt><dd className="font-semibold tabular-nums">{formatReconciliationMinor(pace.remainingMinor,pace.currency,pace.exponent)}</dd></div>
+            <div><dt className="text-xs text-secondary">Daily allowance · {pace.remainingDays} days</dt><dd className="font-semibold tabular-nums">{pace.dailyAllowanceMinor === null ? 'Not applicable' : formatReconciliationMinor(pace.dailyAllowanceMinor,pace.currency,pace.exponent)}</dd></div>
+            <div><dt className="text-xs text-secondary">Projected total</dt><dd className="font-semibold tabular-nums">{pace.projectedTotalMinor === null ? 'Not available' : formatReconciliationMinor(pace.projectedTotalMinor,pace.currency,pace.exponent)}</dd></div>
+          </dl>
+          {pace.alert ? <p role="status" className="text-sm font-medium">{paceAlertLabel(pace.alert)}</p> : null}
+        </> : <p role="status" className="text-xs text-secondary">{budgetFetching ? 'Checking verified shared spending…' : pace?.status === 'no_budget' ? 'Set a plan budget to calculate guidance.' : 'Verified budget guidance unavailable.'}</p>}
+      </GlassCard>
 
       {/* Edit Overview Modal */}
       <Modal

@@ -7,6 +7,7 @@ import {
   useAddContact,
   useAddDocument,
   useAddPackingItem,
+  useAssignPackingItem,
   useDeleteChecklistItem,
   useDeleteContact,
   useDeletePackingItem,
@@ -20,22 +21,25 @@ import {
   useUpdateContact,
   useVerifyDocument,
 } from '@/hooks/useTravelPlan';
+import { visiblePackingCategories, packingCounts, packingRowId, packingMutationReceipt, confirmsPackingAssignment } from '@/lib/plannerPackingScope';
+import { getActiveQueryScope, getActiveQueryScopeRevision } from '@/lib/queryScope';
 import { formatShortDate } from '@/lib/formatters';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import {
   cleanContactField,
+  currentContactRows,
   getContactDirectionsHref,
   getContactMailHref,
   getContactTelHref,
   partitionTravelPlanContacts,
 } from './travelPlanContactUtils';
+import { ownsTravelDocument, visibleTravelDocuments } from './travelPlanDocumentPrivacy';
 import type {
   IChecklistItem,
   IContact,
   IDocumentDetail,
   IPackingCategory,
-  IPackingItem,
   ITravelPlan,
 } from '@/types/travelPlan.types';
 import type { ITripMember } from '@/types/trip.types';
@@ -47,9 +51,6 @@ import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
 
-function isPackingCategory(entry: IPackingCategory | IPackingItem): entry is IPackingCategory {
-  return 'items' in entry && Array.isArray(entry.items);
-}
 
 const CONTACT_TYPES: Array<{
   value: NonNullable<IContact['type']>;
@@ -543,12 +544,14 @@ interface PackingAndDocsProps {
   tripId: string;
   plan: ITravelPlan;
   canEdit: boolean;
+  members?: ITripMember[];
 }
 
 export function TravelPlanPackingAndDocs({
   tripId,
   plan,
   canEdit,
+  members = [],
 }: PackingAndDocsProps) {
   const { user } = useAuth();
   const currentUserIds = useMemo(
@@ -560,9 +563,21 @@ export function TravelPlanPackingAndDocs({
       ),
     [user?._id, user?.id, user?.firebaseUid],
   );
-  const { data: expiringDocs = [] } = useExpiringDocuments(tripId);
+  const account = getActiveQueryScope();
+  const revision = getActiveQueryScopeRevision();
+  const packingAuthorized = plan.tripId === tripId && currentUserIds.has(account.userId);
+  const stillCurrent = () => packingAuthorized && getActiveQueryScopeRevision() === revision &&
+    getActiveQueryScope().userId === account.userId && getActiveQueryScope().region === account.region;
+  const activeMembers = (packingAuthorized ? members : []).filter(m => m.isActive === true && typeof m.userId === 'string' && m.userId.trim() === m.userId);
+  const currentMember = activeMembers.find(m => currentUserIds.has(m.userId));
+  const manager = currentMember?.role === 'owner' || currentMember?.role === 'admin';
+  const assignmentOptions = manager ? activeMembers : currentMember ? [currentMember] : [];
+  const expiringQuery = useExpiringDocuments(tripId);
+  const expiringDocs = expiringQuery.isSuccess && !expiringQuery.isError && !expiringQuery.isPlaceholderData && !expiringQuery.isFetching
+    ? visibleTravelDocuments(expiringQuery.data, currentUserIds) : [];
   const initPackingMutation = useInitializePackingList(tripId);
   const addPackingMutation = useAddPackingItem(tripId);
+  const assignPackingMutation = useAssignPackingItem(tripId);
   const togglePackingMutation = useTogglePackingItem(tripId);
   const deletePackingMutation = useDeletePackingItem(tripId);
 
@@ -575,6 +590,7 @@ export function TravelPlanPackingAndDocs({
   const [packCategory, setPackCategory] = useState('Essentials');
   const [packName, setPackName] = useState('');
   const [packQty, setPackQty] = useState('1');
+  const [packAssignee, setPackAssignee] = useState('');
   const [packPriority, setPackPriority] = useState<'essential' | 'recommended' | 'optional'>(
     'recommended',
   );
@@ -591,33 +607,21 @@ export function TravelPlanPackingAndDocs({
     isPrivate: true,
   });
 
-  const packingCategories = useMemo<IPackingCategory[]>(() => {
-    const raw = plan.packingList ?? [];
-    if (raw.length === 0) return [];
-    const baseCats = isPackingCategory(raw[0])
-      ? (raw as IPackingCategory[])
-      : [{ category: 'Packing Items', items: raw as IPackingItem[] }];
-    return baseCats
-      .map((c) => ({
-        ...c,
-        items: (c.items || []).filter((i) => {
-          if (packScopeFilter === 'shared') {
-            return i.scope === 'shared';
-          }
-          if (i.scope === 'shared') return false;
-          if (i.ownerUserId && currentUserIds.size > 0) {
-            return currentUserIds.has(String(i.ownerUserId));
-          }
-          return true;
-        }),
-      }))
-      .filter((c) => c.items.length > 0);
-  }, [plan.packingList, packScopeFilter, currentUserIds]);
+  const allPacking = useMemo<IPackingCategory[]>(() => packingAuthorized
+    ? visiblePackingCategories(plan.packingList, currentUserIds) : [], [plan.packingList, packingAuthorized, currentUserIds]);
+  const packingCategories = useMemo<IPackingCategory[]>(() => packingAuthorized
+    ? visiblePackingCategories(allPacking, currentUserIds, packScopeFilter) : [], [allPacking, currentUserIds, packingAuthorized, packScopeFilter]);
+  const counts = packingCounts(packingCategories);
+  const personalCount = packingCounts(visiblePackingCategories(allPacking, currentUserIds, 'personal')).total;
+  const allPackingCounts = packingCounts(allPacking);
 
   const handleInitPacking = async () => {
+    if (!canEdit || !stillCurrent() || initPackingMutation.isPending) return;
     try {
-      await initPackingMutation.mutateAsync();
-      showToast.success('Starter packing list ready', 'Standard categories added.');
+      const result = await initPackingMutation.mutateAsync();
+      if (!stillCurrent()) return;
+      if (!packingMutationReceipt(result, tripId)) throw new Error('Starter list could not be confirmed.');
+      showToast.success('Starter packing list ready', 'Standard personal categories added.');
     } catch (err) {
       showToast.fromError(err, 'Could not initialize packing list');
     }
@@ -625,33 +629,64 @@ export function TravelPlanPackingAndDocs({
 
   const handleAddPacking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!packName.trim() || !packCategory.trim()) return;
+    const quantity = Number(packQty);
+    if (!canEdit || !stillCurrent() || !packName.trim() || !packCategory.trim() ||
+        !Number.isInteger(quantity) || quantity < 1 || quantity > 9999 || addPackingMutation.isPending) return;
+    if (packingScope === 'shared' && packAssignee && !assignmentOptions.some(m => m.userId === packAssignee)) return;
     try {
-      await addPackingMutation.mutateAsync({
+      const result = await addPackingMutation.mutateAsync({
         category: packCategory.trim(),
         name: packName.trim(),
-        quantity: Math.max(1, Number.parseInt(packQty, 10) || 1),
+        quantity,
         priority: packPriority,
         scope: packingScope,
+        ...(packingScope === 'shared' && packAssignee ? { assignedTo: packAssignee } : {}),
       });
+      if (!stillCurrent()) return;
+      if (!packingMutationReceipt(result, tripId)) throw new Error('Packing item could not be confirmed.');
       setPackName('');
       setPackQty('1');
+      setPackAssignee('');
       setPackScopeFilter(packingScope);
       setPackingModalOpen(false);
       showToast.success('Packing item added');
     } catch (err) {
-      showToast.fromError(err, 'Could not add packing item');
+      if (stillCurrent()) showToast.fromError(err, 'Could not add packing item');
+    }
+  };
+
+  const handleAssignment = async (categoryId: string, itemId: string, assignedTo: string | null, expectedAssignedTo: string | null) => {
+    if (!canEdit || !stillCurrent() || !categoryId || !itemId || assignPackingMutation.isPending ||
+        (assignedTo && !assignmentOptions.some(m => m.userId === assignedTo))) return;
+    try {
+      const result = await assignPackingMutation.mutateAsync({ categoryId, itemId, assignedTo, expectedAssignedTo });
+      if (!stillCurrent()) return;
+      if (!confirmsPackingAssignment(result, tripId, categoryId, itemId, assignedTo)) throw new Error('Assignment could not be confirmed.');
+      showToast.success('Assignment saved');
+    } catch (err) {
+      if (stillCurrent()) showToast.fromError(err, 'Could not assign shared gear. Refresh and try again.');
+    }
+  };
+
+  const handlePackingAction = async (categoryId: string, itemId: string, action: 'toggle' | 'delete') => {
+    if (!canEdit || !stillCurrent() || !categoryId || !itemId || togglePackingMutation.isPending || deletePackingMutation.isPending) return;
+    try {
+      const mutation = action === 'toggle' ? togglePackingMutation : deletePackingMutation;
+      const result = await mutation.mutateAsync({ categoryId, itemId });
+      if (stillCurrent() && !packingMutationReceipt(result, tripId)) throw new Error('Packing change could not be confirmed.');
+    } catch (err) {
+      if (stillCurrent()) showToast.fromError(err, 'Packing change unavailable. Refresh before retrying.');
     }
   };
 
   const handleAddDocument = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!docDraft.name.trim()) return;
+    if (!canEdit || plan.tripId !== tripId || !currentUserIds.size || !docDraft.name.trim()) return;
     try {
       await addDocMutation.mutateAsync({
         name: docDraft.name.trim(),
         type: docDraft.type,
-        isPrivate: docDraft.isPrivate,
+        isPrivate: true,
         ...(docDraft.documentNumber.trim()
           ? { documentNumber: docDraft.documentNumber.trim() }
           : {}),
@@ -684,7 +719,7 @@ export function TravelPlanPackingAndDocs({
     }
   };
 
-  const docs = plan.documents ?? [];
+  const docs = plan.tripId === tripId ? visibleTravelDocuments(plan.documents, currentUserIds) : [];
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -722,9 +757,9 @@ export function TravelPlanPackingAndDocs({
               })}
             </div>
           </div>
-          {canEdit ? (
+          {canEdit && packingAuthorized ? (
             <div className="flex flex-wrap items-center gap-2">
-              {(plan.packingList?.length ?? 0) === 0 ? (
+              {packScopeFilter === 'personal' && personalCount === 0 ? (
                 <Button
                   variant="outline"
                   size="sm"
@@ -740,6 +775,7 @@ export function TravelPlanPackingAndDocs({
                 size="sm"
                 onClick={() => {
                   setPackingScope(packScopeFilter);
+                  setPackAssignee('');
                   setPackingModalOpen(true);
                 }}
                 leftIcon={<AppIcon name="plus" size={14} />}
@@ -750,6 +786,9 @@ export function TravelPlanPackingAndDocs({
           ) : null}
         </div>
 
+        {packingAuthorized ? <p className="text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+          {counts.done}/{counts.total} packed in this list · {counts.essentialRemaining} essentials remaining · {allPackingCounts.percent}% readiness across my packing and shared gear
+        </p> : null}
         {packingCategories.length === 0 ? (
           <p
             className="rounded-xl border border-dashed px-4 py-6 text-center text-sm"
@@ -758,14 +797,14 @@ export function TravelPlanPackingAndDocs({
               color: 'var(--token-semantic-colors-text-tertiary)',
             }}
           >
-            {packScopeFilter === 'shared'
+            {!packingAuthorized ? 'Packing is unavailable for this account.' : packScopeFilter === 'shared'
               ? 'No shared group gear added yet (e.g. first-aid kit, charger hub).'
               : 'No personal packing items here yet. Generate a starter list or add an item.'}
           </p>
         ) : (
           <div className="max-h-[380px] space-y-3 overflow-y-auto pr-1">
             {packingCategories.map((cat) => {
-              const categoryId = cat._id || '';
+              const categoryId = packingRowId(cat);
               return (
                 <div
                   key={categoryId || cat.category}
@@ -782,12 +821,16 @@ export function TravelPlanPackingAndDocs({
                     <Badge
                       variant="neutral"
                       size="sm"
-                      label={`${cat.items.filter((i) => i.checked).length}/${cat.items.length}`}
+                      label={`${cat.items.filter((i) => i.checked === true).length}/${cat.items.length}`}
                     />
                   </div>
                   <div className="space-y-1.5">
                     {cat.items.map((item, idx) => {
-                      const itemId = item._id || item.id || '';
+                      const itemId = packingRowId(item);
+                      const assignedTo = typeof item.assignedTo === 'string' ? item.assignedTo : null;
+                      const assignee = activeMembers.find(m => m.userId === assignedTo);
+                      const canAssign = item.scope === 'shared' && canEdit && packingAuthorized && categoryId && itemId &&
+                        Boolean(currentMember && (manager || (!assignedTo || assignedTo === currentMember.userId)));
                       return (
                         <div
                           key={itemId || `${item.name}-${idx}`}
@@ -798,15 +841,8 @@ export function TravelPlanPackingAndDocs({
                         >
                           <button
                             type="button"
-                            disabled={!canEdit || !categoryId || !itemId}
-                            onClick={() =>
-                              categoryId &&
-                              itemId &&
-                              void togglePackingMutation.mutateAsync({
-                                categoryId,
-                                itemId,
-                              })
-                            }
+                            disabled={!canEdit || !packingAuthorized || !categoryId || !itemId || togglePackingMutation.isPending}
+                            onClick={() => void handlePackingAction(categoryId, itemId, 'toggle')}
                             className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-xs disabled:cursor-default"
                           >
                             <AppIcon
@@ -833,18 +869,35 @@ export function TravelPlanPackingAndDocs({
                                 : ''}
                             </span>
                           </button>
-                          {canEdit && categoryId && itemId ? (
+                          {item.scope === 'shared' ? (
+                            <div className="min-w-0 shrink-0 text-[11px]">
+                              <span>{assignedTo ? (assignee?.displayName || assignee?.name || 'Assigned traveler') : 'Unassigned'}</span>
+                              {canAssign ? (
+                                <details>
+                                  <summary className="cursor-pointer">Assign gear</summary>
+                                  <form onSubmit={e => {
+                                    e.preventDefault();
+                                    const value = String(new FormData(e.currentTarget).get('assignee') || '');
+                                    void handleAssignment(categoryId, itemId, value || null, assignedTo);
+                                  }}>
+                                    <select aria-label={`Assign ${item.name} to`} name="assignee" defaultValue={assignedTo || ''} key={assignedTo || 'unassigned'} className="max-w-[130px] rounded border bg-transparent">
+                                      <option value="">Unassigned</option>
+                                      {assignmentOptions.map(m => <option key={m.userId} value={m.userId}>{m.displayName || m.name || (m.userId === currentMember?.userId ? 'Me' : 'Traveler')}</option>)}
+                                      {assignedTo && !assignmentOptions.some(m => m.userId === assignedTo) ? <option value={assignedTo} disabled>Previous assignee</option> : null}
+                                    </select>
+                                    <button disabled={assignPackingMutation.isPending} type="submit" className="ml-1 underline">Save</button>
+                                  </form>
+                                </details>
+                              ) : null}
+                            </div>
+                          ) : null}
+                          {canEdit && packingAuthorized && categoryId && itemId ? (
                             <Button
                               variant="ghost"
                               size="sm"
                               aria-label={`Remove ${item.name}`}
                               loading={deletePackingMutation.isPending}
-                              onClick={() =>
-                                void deletePackingMutation.mutateAsync({
-                                  categoryId,
-                                  itemId,
-                                })
-                              }
+                              onClick={() => void handlePackingAction(categoryId, itemId, 'delete')}
                             >
                               <AppIcon name="trash-2" size={12} />
                             </Button>
@@ -948,7 +1001,7 @@ export function TravelPlanPackingAndDocs({
                       variant={doc.verified ? 'success' : 'warning'}
                       label={doc.verified ? 'Verified' : 'Unverified'}
                     />
-                    {canEdit && doc._id && !doc.verified ? (
+                    {canEdit && ownsTravelDocument(doc, currentUserIds) && doc._id && !doc.verified ? (
                       <Button
                         variant="outline"
                         size="sm"
@@ -1001,7 +1054,7 @@ export function TravelPlanPackingAndDocs({
               <button
                 key={sKey}
                 type="button"
-                onClick={() => setPackingScope(sKey)}
+                onClick={() => { setPackingScope(sKey); setPackAssignee(''); }}
                 className="cursor-pointer rounded-xl border px-3 py-2 text-xs font-semibold text-left"
                 style={{
                   borderColor:
@@ -1019,6 +1072,15 @@ export function TravelPlanPackingAndDocs({
               </button>
             ))}
           </div>
+          {packingScope === 'shared' && assignmentOptions.length > 0 ? (
+            <label className="flex flex-col gap-1 text-xs font-semibold">
+              Assigned traveler (optional)
+              <select aria-label="Assigned traveler" value={packAssignee} onChange={e => setPackAssignee(e.target.value)} className="rounded-xl border bg-transparent p-2">
+                <option value="">Unassigned</option>
+                {assignmentOptions.map(m => <option key={m.userId} value={m.userId}>{m.displayName || m.name || (m.userId === currentMember?.userId ? 'Me' : 'Traveler')}</option>)}
+              </select>
+            </label>
+          ) : null}
           <Input
             label="Category"
             placeholder="e.g. Clothing, Electronics, Essentials"
@@ -1038,6 +1100,7 @@ export function TravelPlanPackingAndDocs({
               label="Quantity"
               type="number"
               min={1}
+              max={9999}
               value={packQty}
               onChangeText={setPackQty}
             />
@@ -1172,22 +1235,21 @@ export function TravelPlanPackingAndDocs({
 
 interface ContactsSectionProps {
   tripId: string;
-  planContacts: IContact[];
   canEdit: boolean;
 }
 
 export function TravelPlanContactsPanel({
   tripId,
-  planContacts,
   canEdit,
 }: ContactsSectionProps) {
-  const { data: fetchedContacts = [] } = useGetContacts(tripId);
+  const contactsQuery = useGetContacts(tripId);
   const addMutation = useAddContact(tripId);
   const updateMutation = useUpdateContact(tripId);
   const deleteMutation = useDeleteContact(tripId);
   const setPrimaryMutation = useSetPrimaryContact(tripId);
 
-  const rawContacts = fetchedContacts.length > 0 ? fetchedContacts : planContacts;
+  const rawContacts = currentContactRows(contactsQuery);
+  const contactsReady = contactsQuery.isSuccess && !contactsQuery.isError && !contactsQuery.isPlaceholderData && !contactsQuery.isFetching;
   const { savedContacts, suggestedContacts } = useMemo(
     () => partitionTravelPlanContacts(rawContacts),
     [rawContacts],
@@ -1208,6 +1270,7 @@ export function TravelPlanContactsPanel({
   });
 
   const openModal = (contact?: IContact) => {
+    if (!canEdit || !contactsReady) return;
     setEditingId(contact?._id || contact?.id || null);
     setDraft({
       type: contact?.type ?? 'emergency',
@@ -1225,28 +1288,31 @@ export function TravelPlanContactsPanel({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft.name.trim()) return;
+    if (!canEdit || !contactsReady || !draft.name.trim()) return;
     const cleanedPhone = cleanContactField(draft.phone);
     const cleanedEmail = cleanContactField(draft.email);
     const cleanedAddress = cleanContactField(draft.address);
+    if ((cleanedPhone && !getContactTelHref(cleanedPhone)) ||
+        (cleanedEmail && !getContactMailHref(cleanedEmail)) ||
+        (cleanedAddress && !getContactDirectionsHref(cleanedAddress))) {
+      showToast.warning('Check contact details', 'Use a valid phone number, email or address.');
+      return;
+    }
+    if (!cleanedPhone && !cleanedEmail && !cleanedAddress) {
+      showToast.warning('Contact details required', 'Enter a phone number, email or address.');
+      return;
+    }
+    if (editingId && !rawContacts.some(c => (c._id || c.id) === editingId)) return;
     const payload: Partial<IContact> = {
       type: draft.type,
       name: draft.name.trim(),
       phone: cleanedPhone,
-      ...(cleanedEmail ? { email: cleanedEmail } : {}),
-      ...(cleanContactField(draft.relation)
-        ? { relation: cleanContactField(draft.relation) }
-        : {}),
-      ...(cleanContactField(draft.provider)
-        ? { provider: cleanContactField(draft.provider) }
-        : {}),
-      ...(cleanContactField(draft.policyNo)
-        ? { policyNo: cleanContactField(draft.policyNo) }
-        : {}),
-      ...(cleanedAddress ? { address: cleanedAddress } : {}),
-      ...(cleanContactField(draft.notes)
-        ? { notes: cleanContactField(draft.notes) }
-        : {}),
+      email: cleanedEmail,
+      relation: cleanContactField(draft.relation),
+      provider: cleanContactField(draft.provider),
+      policyNo: cleanContactField(draft.policyNo),
+      address: cleanedAddress,
+      notes: cleanContactField(draft.notes),
     };
 
     try {
@@ -1264,12 +1330,16 @@ export function TravelPlanContactsPanel({
   };
 
   const handleDelete = (contactId: string, name: string) => {
+    if (!canEdit || !contactsReady || !rawContacts.some(c => (c._id || c.id) === contactId)) return;
+    const reviewedScope = getActiveQueryScope();
     showConfirmDialog({
       title: 'Delete contact',
       message: `Remove ${name} from trip contacts?`,
       confirmLabel: 'Delete',
       destructive: true,
       onConfirm: () => {
+        const current = getActiveQueryScope();
+        if (current.userId !== reviewedScope.userId || current.region !== reviewedScope.region) return;
         void deleteMutation
           .mutateAsync(contactId)
           .then(() => showToast.success('Contact removed'))
@@ -1289,7 +1359,7 @@ export function TravelPlanContactsPanel({
             Usable contacts with phone numbers or addresses get direct Call and Directions actions.
           </Typography>
         </div>
-        {canEdit ? (
+        {canEdit && contactsReady ? (
           <Button
             variant="primary"
             size="sm"
@@ -1301,7 +1371,11 @@ export function TravelPlanContactsPanel({
         ) : null}
       </div>
 
-      {savedContacts.length === 0 ? (
+      {!contactsReady ? (
+        <p role="status" className="px-4 py-5 text-center text-sm">
+          {contactsQuery.isError ? 'Could not load current trip contacts. Please refresh.' : 'Loading current trip contacts…'}
+        </p>
+      ) : savedContacts.length === 0 ? (
         <p
           className="rounded-xl border border-dashed px-4 py-5 text-center text-xs"
           style={{

@@ -601,3 +601,65 @@ test('WAK-VENDOR-RES-001: server-paged status and explicit UTC arrival range, re
   await expect(page.getByText('Could not load reservations',{exact:true})).toBeVisible();
   expect(writes).toBe(0);
 });
+
+test('WEB-62 next follow-up uses verified listing dates, UTC due filters and explicit save/change/clear without contact',async({page,baseURL})=>{
+  test.skip(!['http://localhost:3220','http://localhost:3226'].includes(baseURL??''),'Synthetic loopback only');
+  await authenticateAsVendor(page,baseURL!);
+  const day=(offset:number)=>new Date(Date.now()+offset*86400000).toISOString().slice(0,10);
+  const rows=[
+    {id:'active',businessId:'biz_qa',regionCode:'IN',travelerName:'Active fixture',interactionType:'enquiry',status:'new',createdAt:'2026-12-27T07:00:00Z',followUpDate:null as string|null},
+    {id:'due',businessId:'biz_qa',regionCode:'IN',travelerName:'Due fixture',interactionType:'enquiry',status:'contacted',createdAt:'2026-12-27T07:00:00Z',followUpDate:day(0)},
+    {id:'late',businessId:'biz_qa',regionCode:'IN',travelerName:'Overdue fixture',interactionType:'enquiry',status:'interested',createdAt:'2026-12-27T07:00:00Z',followUpDate:day(-1)},
+    {id:'closed',businessId:'biz_qa',regionCode:'IN',travelerName:'Closed fixture',interactionType:'enquiry',status:'closed',createdAt:'2026-12-27T07:00:00Z',followUpDate:day(0)},
+    {id:'converted',businessId:'biz_qa',regionCode:'IN',travelerName:'Converted fixture',interactionType:'enquiry',status:'converted',createdAt:'2026-12-27T07:00:00Z',followUpDate:day(-1)},
+  ];
+  let legacy=false,wrongReceipt=false;
+  const writes:unknown[]=[];const unexpected:string[]=[];
+  page.on('request',request=>{if(request.method()!=='GET'&&/inbox\/|messages|notify|\/leads\//.test(request.url())&&!request.url().endsWith('/follow-up')) unexpected.push(request.url());});
+  await page.route(/\/api\/v1\/vendor\/businesses\/biz_qa\/leads(?:\?.*)?$/,route=>{
+    const data=legacy?rows.map(({followUpDate:ignored,...r})=>{void ignored;return r;}):rows;
+    return route.fulfill({json:{success:true,data,leads:data,pagination:{page:1,limit:50,total:rows.length,totalPages:1}}});
+  });
+  await page.route('**/api/v1/vendor/businesses/biz_qa/leads/active/follow-up',route=>{
+    const body=route.request().postDataJSON();writes.push(body);
+    expect(body.expectedFollowUpDate).toBe(rows[0].followUpDate);
+    if(wrongReceipt)return route.fulfill({json:{success:true,data:{...rows[0],id:'someone-else',followUpDate:body.followUpDate}}});
+    rows[0].followUpDate=body.followUpDate;
+    return route.fulfill({json:{success:true,data:rows[0]}});
+  });
+  await page.goto('/vendor/businesses/biz_qa/leads');
+  const filter=page.getByLabel('Follow-up date (UTC)',{exact:true});
+  await expect(page.getByRole('row',{name:/Active fixture/})).toContainText('Not scheduled');
+  await filter.selectOption('today');await expect(page.getByRole('row',{name:/Due fixture/})).toBeVisible();
+  await expect(page.getByRole('row',{name:/Closed fixture/})).toHaveCount(0);
+  await filter.selectOption('overdue');await expect(page.getByRole('row',{name:/Overdue fixture/})).toBeVisible();
+  await expect(page.getByRole('row',{name:/Converted fixture/})).toHaveCount(0);
+  await filter.selectOption('all');
+  const activeRow=page.getByRole('row',{name:/Active fixture/});
+  await activeRow.click();
+  const dialog=page.getByRole('dialog');
+  const date=dialog.getByLabel('Next follow-up date (UTC)');
+  await date.fill(day(1));await dialog.getByRole('button',{name:'Save follow-up date'}).click();
+  await expect(activeRow).toContainText(day(1));
+  await page.reload();await expect(activeRow).toContainText(day(1));
+  await activeRow.click();await date.fill(day(2));await dialog.getByRole('button',{name:'Save follow-up date'}).click();
+  await expect(activeRow).toContainText(day(2));
+  await expect(dialog.getByLabel('Next follow-up date (UTC)')).toHaveValue(day(2));
+  await dialog.getByRole('button',{name:'Clear follow-up date'}).click();
+  await expect(activeRow).toContainText('Not scheduled');
+  await expect(dialog.getByLabel('Next follow-up date (UTC)')).toHaveValue('');
+  wrongReceipt=true;await date.fill(day(1));await dialog.getByRole('button',{name:'Save follow-up date'}).click();
+  await expect(page.getByText('The follow-up date could not be confirmed. Refresh the inquiry before retrying.',{exact:true}).first()).toBeVisible();
+  await expect(activeRow).toContainText('Not scheduled');
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toEqual([
+    {followUpDate:day(1),expectedFollowUpDate:null},
+    {followUpDate:day(2),expectedFollowUpDate:day(1)},
+    {followUpDate:null,expectedFollowUpDate:day(2)},
+    {followUpDate:day(1),expectedFollowUpDate:null},
+  ]);
+  expect(unexpected).toEqual([]);
+  legacy=true;await page.reload();await expect(page.getByText('Follow-up dates unavailable on this server.')).toBeVisible();
+  await expect(filter).toBeDisabled();await activeRow.click();
+  await expect(dialog.getByLabel('Next follow-up date (UTC)')).toHaveCount(0);
+});

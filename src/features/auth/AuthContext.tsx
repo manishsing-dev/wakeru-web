@@ -9,7 +9,6 @@ import React, {
   useState,
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { onAuthStateChanged } from 'firebase/auth';
 import type { IUser, UserActiveMode } from '@/types/user.types';
 import { authApi } from '@/api/auth';
 import { usersApi } from '@/api/users';
@@ -34,9 +33,8 @@ import {
   firebaseSignInWithGoogle,
   firebaseSignOut,
   firebaseSignUp,
-  getFirebaseAuth,
   isFirebaseConfigured,
-} from '@/lib/firebaseAuth';
+} from '@/lib/firebaseAuthLazy';
 import { normalizeApiError } from '@/lib/error';
 import {
   clearPersistedActiveMode,
@@ -557,14 +555,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [runStartupCheck]);
 
-  useEffect(() => {
-    if (!isFirebaseConfigured()) return;
-    return onAuthStateChanged(getFirebaseAuth(), (firebaseUser) => {
-      setUserState((current) =>
-        current ? { ...current, firebaseUid: firebaseUser?.uid } : current,
-      );
-    });
-  }, []);
+  // The backend session supplies the authoritative user identifier and aliases.
+  // Do not infer identity or permissions from an unrelated cached Firebase account.
 
   const completeFirebaseLogin = async (
     idToken: string,

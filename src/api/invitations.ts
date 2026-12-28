@@ -12,8 +12,9 @@ export interface TripInvitationItem {
   toEmail?: string;
   email?: string;
   message?: string;
-  status: 'pending' | 'accepted' | 'declined' | 'cancelled';
+  status: 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired';
   createdAt?: string;
+  updatedAt?: string;
   expiresAt?: string;
 }
 
@@ -43,12 +44,12 @@ export const invitationsApi = {
     });
   },
 
-  accept: async (invitationId: string): Promise<ApiResponse<void>> => {
-    return apiClient.post(`/invitations/${invitationId}/accept`);
+  accept: async (invitationId: string, expectedUpdatedAt?: string): Promise<ApiResponse<{tripId?:string;trip?:{_id?:string;id?:string}}>> => {
+    return apiClient.post(`/invitations/${invitationId}/accept`, {expectedUpdatedAt});
   },
 
-  decline: async (invitationId: string): Promise<ApiResponse<void>> => {
-    return apiClient.post(`/invitations/${invitationId}/decline`);
+  decline: async (invitationId: string, expectedUpdatedAt?: string): Promise<ApiResponse<void>> => {
+    return apiClient.post(`/invitations/${invitationId}/decline`, {expectedUpdatedAt});
   },
 
   getSent: async (): Promise<
@@ -63,7 +64,7 @@ export const invitationsApi = {
     return apiClient.get(`/invitations/${invitationId}`);
   },
 
-  cancel: async (invitationId: string): Promise<ApiResponse<void>> => {
-    return apiClient.delete(`/invitations/${invitationId}`);
+  cancel: async (invitationId: string, expectedUpdatedAt?: string): Promise<ApiResponse<void>> => {
+    return apiClient.post(`/invitations/${invitationId}/cancel`, {expectedUpdatedAt});
   },
 };

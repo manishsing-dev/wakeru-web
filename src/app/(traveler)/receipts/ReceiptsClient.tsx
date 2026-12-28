@@ -12,6 +12,7 @@ import {
   useUpdateReceipt,
 } from '@/hooks/useReceipts';
 import { useMyTrips } from '@/hooks/useTrips';
+import { getActiveQueryScope } from '@/lib/queryScope';
 import { formatCurrency, formatShortDate } from '@/lib/formatters';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
@@ -28,8 +29,6 @@ import {
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
-
-const PENDING_RECEIPT_STORAGE_KEY = 'wakeru_pending_receipt';
 
 const STATUS_BADGES: Record<
   ReceiptStatus,
@@ -134,44 +133,18 @@ export function ReceiptsClient({ initialTripId }: { initialTripId?: string }) {
   };
 
   const handleConvert = async (receipt: ReceiptItem) => {
-    const tripId = receipt.tripId || selectedTripId || trips[0]?._id || '';
+    const tripId = receipt.tripId || selectedTripId || '';
     if (!tripId) {
       showToast.warning('Select a trip', 'Filter or create a trip before converting a receipt.');
       return;
     }
 
+    const scope = getActiveQueryScope();
+    if (scope.userId === 'anon') return;
     try {
-      const result = await convertMutation.mutateAsync({
-        receiptId: receipt.receiptId,
-        tripId,
-      });
-      const expenseData = result?.expenseData as
-        | {
-            merchantName?: string;
-            amountLocal?: number;
-            date?: string;
-            extractedItems?: Array<{ name?: string; price?: number; quantity?: number }>;
-          }
-        | undefined;
-      if (typeof window !== 'undefined' && expenseData) {
-        window.sessionStorage.setItem(
-          PENDING_RECEIPT_STORAGE_KEY,
-          JSON.stringify({
-            receiptId: receipt.receiptId,
-            tripId,
-            merchant: expenseData.merchantName || receipt.ocrData?.merchantName,
-            totalAmount: expenseData.amountLocal ?? receipt.ocrData?.totalAmount,
-            date: expenseData.date
-              ? String(expenseData.date).slice(0, 10)
-              : undefined,
-            items: (expenseData.extractedItems ?? []).map((item) => ({
-              name: item.name || 'Item',
-              price: Number(item.price || 0),
-              quantity: Number(item.quantity || 1),
-            })),
-          }),
-        );
-      }
+      await convertMutation.mutateAsync({ receiptId: receipt.receiptId, tripId });
+      const current = getActiveQueryScope();
+      if (current.userId !== scope.userId || current.region !== scope.region) return;
       router.push(`/receipts/confirm?receiptId=${encodeURIComponent(receipt.receiptId)}&tripId=${encodeURIComponent(tripId)}`);
     } catch (err) {
       showToast.fromError(err, 'Could not convert receipt');

@@ -23,7 +23,7 @@ function loadTsModule<T>(relPathFromRoot: string): T {
   const mod: { exports: Record<string, unknown> } = { exports: {} };
   const localRequire = (specifier: string) => {
     if (specifier.startsWith('.')) {
-      const candidate = path.resolve(path.dirname(absPath), `${specifier}.ts`);
+      const candidate = path.resolve(path.dirname(absPath), /\.tsx?$/.test(specifier) ? specifier : `${specifier}.ts`);
       if (fs.existsSync(candidate)) {
         return loadTsModule<Record<string, unknown>>(path.relative(process.cwd(), candidate));
       }

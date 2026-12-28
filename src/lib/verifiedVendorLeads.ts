@@ -29,11 +29,32 @@ function inRegion(row: Record<string, unknown>, region?: string): boolean {
   return row.regionCode == null || !region || row.regionCode === region;
 }
 
+export type LeadFollowUpFilter = 'all' | 'today' | 'overdue';
+
+export function validLeadFollowUpDate(value: unknown): value is string | null {
+  if (value === null) return true;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) return false;
+  const date = new Date(value + 'T00:00:00.000Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value;
+}
+
+export function activeLeadFollowUpStatus(status: unknown): boolean {
+  return typeof status === 'string' && ['new','contacted','interested'].includes(status.toLowerCase());
+}
+
+export function matchesLeadFollowUp(lead: BusinessLead, filter: LeadFollowUpFilter, utcDay: string): boolean {
+  if (filter === 'all') return true;
+  return activeLeadFollowUpStatus(lead.status) && validLeadFollowUpDate(utcDay) &&
+    typeof lead.followUpDate === 'string' && validLeadFollowUpDate(lead.followUpDate) &&
+    (filter === 'today' ? lead.followUpDate === utcDay : lead.followUpDate < utcDay);
+}
+
 function scopedLead(value: unknown, businessId: string): BusinessLead {
   if (!record(value) || !token(value.id) || value.businessId !== businessId ||
       !token(value.status) || !statuses.has(value.status.toLowerCase()) ||
       !token(value.interactionType) || !interactions.has(value.interactionType.toLowerCase()) ||
       !validDate(value.createdAt) ||
+      (value.followUpDate !== undefined && !validLeadFollowUpDate(value.followUpDate)) ||
       !['travelerHash', 'travelerPhone', 'travelerEmail', 'travelerName', 'notes', 'vendorNotes', 'inquiry', 'message']
         .every(key => optionalText(value[key])) ||
       (value.travelerContext != null && (!record(value.travelerContext) || !optionalText(value.travelerContext.enquiryNote)))) {
@@ -64,6 +85,7 @@ function parsePagination(value: unknown, page: number, requestedLimit: number) {
 function leadView(row: BusinessLead): unknown[] {
   return [
     row.id, row.businessId, row.status, row.interactionType, row.createdAt,
+    row.followUpDate === undefined ? {unavailable: true} : row.followUpDate,
     row.travelerName, row.travelerHash, row.travelerPhone, row.travelerEmail,
     row.inquiry, row.message, row.notes, row.vendorNotes, row.travelerContext?.enquiryNote,
   ];
@@ -154,6 +176,24 @@ export function verifiedLeadUpdate(
     throw new Error('The inquiry update could not be confirmed. Refresh the list before retrying.');
   }
   return row;
+}
+
+export function verifiedLeadFollowUpUpdate(
+  response: unknown,
+  businessId: string,
+  leadId: string,
+  followUpDate: string | null,
+  region?: string,
+): BusinessLead {
+  if (!validLeadFollowUpDate(followUpDate) || !record(response) || response.success !== true ||
+      !record(response.data) || !inRegion(response.data, region)) {
+    throw new Error('The follow-up date could not be confirmed. Refresh the inquiry before retrying.');
+  }
+  const lead = scopedLead(response.data, businessId);
+  if (lead.id !== leadId || !activeLeadFollowUpStatus(lead.status) || lead.followUpDate !== followUpDate) {
+    throw new Error('The follow-up date could not be confirmed. Refresh the inquiry before retrying.');
+  }
+  return lead;
 }
 
 export function verifiedListingChoices(response: unknown, region?: string, vendorId?: string): Business[] {

@@ -160,12 +160,14 @@ export interface IPackingItem {
   category?: string;
   scope?: 'personal' | 'shared';
   ownerUserId?: string;
-  assignedTo?: string;
+  isPrivate?: boolean;
+  assignedTo?: string | null;
   assignedToName?: string;
 }
 
 export interface IPackingCategory {
   _id?: string;
+  id?: string;
   category: string;
   icon?: string;
   items: IPackingItem[];
@@ -209,6 +211,7 @@ export interface IBudgetOverview {
 }
 
 export interface IBudgetAnalysis {
+  spendingPace?: import('@/lib/budgetSpendingPace').BudgetSpendingPace | null;
   overview: {
     totalBudget: number;
     totalEstimated: number;
@@ -292,6 +295,7 @@ export interface IPlanningProgress {
 export interface ITravelPlan {
   _id: string;
   version?: number;
+  itineraryRevisionProtocol?: string;
   tripId: string;
   tripStatus?: 'planning' | 'active' | 'completed' | 'cancelled';
   tripDaysUntil?: number;
@@ -299,6 +303,8 @@ export interface ITravelPlan {
   purpose?: string;
   travelStyle?: 'budget' | 'comfort' | 'luxury' | 'backpacking' | 'business';
   budgetOverview?: IBudgetOverview;
+  /** Server computed readiness with current requester-scoped personal and shared packing. */
+  packingScopeVersion?: 1;
   planningProgress?: IPlanningProgress;
   checklist?: IChecklistItem[];
   itinerary: IItineraryDay[];

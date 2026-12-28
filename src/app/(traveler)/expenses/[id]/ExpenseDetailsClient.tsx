@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ExpenseAuditHistoryPanel } from '@/components/expense/ExpenseAuditHistoryPanel';
 import { expensesApi } from '@/api/expenses';
 import { queryKeys } from '@/hooks/queryKeys';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -885,6 +886,8 @@ export function ExpenseDetailsClient({ expenseId }: { expenseId: string }) {
               </Button>
             )}
           </GlassCard>
+
+          <ExpenseAuditHistoryPanel expenseId={expenseId} tripId={resolvedTripId} />
 
           {/* Comments Discussion Feed */}
           <GlassCard variant="medium" padding="md" className="space-y-4">

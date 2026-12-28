@@ -99,19 +99,21 @@ export function HowItWorks() {
 
           <ol className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {STEPS.map((s, i) => (
-              <Reveal key={s.n} delay={i * 140}>
-                <li className="landing-glass group relative h-full rounded-[1.4rem] p-6 pt-8 transition-all duration-500 hover:border-coral/45 hover:-translate-y-2 overflow-hidden">
-                  <CardPattern kind={(["waves", "sun", "dunes", "rings"] as CardPatternKind[])[i % 4]} />
-                  <span className="relative z-10 mb-3 inline-grid place-items-center h-10 w-10 rounded-full bg-coral text-white font-mono font-semibold text-[13px] shadow-[0_10px_26px_-8px_var(--landing-primary-shadow)] transition-transform duration-500 group-hover:scale-110 group-hover:-rotate-6">
-                    {s.n}
-                  </span>
-                  <div className="relative z-10">
-                    <span className="block text-[1.7rem]">{s.icon}</span>
-                    <h3 className="mt-2 font-display font-bold text-[1.2rem] text-ink">{s.title}</h3>
-                    <p className="mt-2 text-[0.9rem] leading-relaxed text-ink/65">{s.copy}</p>
+              <li key={s.n} className="h-full">
+                <Reveal delay={i * 140} className="h-full">
+                  <div className="landing-glass group relative h-full rounded-[1.4rem] p-6 pt-8 transition-all duration-500 hover:border-coral/45 hover:-translate-y-2 overflow-hidden">
+                    <CardPattern kind={(["waves", "sun", "dunes", "rings"] as CardPatternKind[])[i % 4]} />
+                    <span className="relative z-10 mb-3 inline-grid place-items-center h-10 w-10 rounded-full bg-coral text-white font-mono font-semibold text-[13px] shadow-[0_10px_26px_-8px_var(--landing-primary-shadow)] transition-transform duration-500 group-hover:scale-110 group-hover:-rotate-6">
+                      {s.n}
+                    </span>
+                    <div className="relative z-10">
+                      <span className="block text-[1.7rem]">{s.icon}</span>
+                      <h3 className="mt-2 font-display font-bold text-[1.2rem] text-ink">{s.title}</h3>
+                      <p className="mt-2 text-[0.9rem] leading-relaxed text-ink/65">{s.copy}</p>
+                    </div>
                   </div>
-                </li>
-              </Reveal>
+                </Reveal>
+              </li>
             ))}
           </ol>
         </div>

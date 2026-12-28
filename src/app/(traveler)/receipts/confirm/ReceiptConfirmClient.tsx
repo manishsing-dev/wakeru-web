@@ -1,7 +1,7 @@
 'use client';
 
 import apiClient from '@/api/client';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useCreateExpense } from '@/hooks/useExpenses';
@@ -12,8 +12,10 @@ import {
   useValidateReceiptExpense,
 } from '@/hooks/useReceipts';
 import { useMyTrips, useTrip } from '@/hooks/useTrips';
-import { formatCurrency } from '@/lib/formatters';
-import { showConfirmDialog } from '@/stores/dialog.store';
+import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { useRegionStore } from '@/stores/region.store';
+import { reviewedDestinationRate, reviewedRateLabel } from '@/components/expenses/expenseRateReview';
+import { parseReceiptAmount, receiptAmountLabel, receiptCurrencyDecimals, receiptAmountMayPrefill, receiptValidationApproved, reviewReceiptExpense, type ReviewedReceiptDraft } from '@/components/expenses/receiptExpenseReview';
 import { showToast } from '@/stores/toast.store';
 import type { ExpenseCategory } from '@/types/expense.types';
 import type { ITrip, ITripMember } from '@/types/trip.types';
@@ -25,9 +27,6 @@ import { Skeleton } from '@/design-system/components/Feedback';
 import { GlassCard } from '@/design-system/components/GlassCard';
 import { Input } from '@/design-system/components/Input';
 import { Typography } from '@/design-system/components/Typography';
-import type { StagedReceiptPayload } from '../upload/ReceiptUploadClient';
-
-const PENDING_RECEIPT_STORAGE_KEY = 'wakeru_pending_receipt';
 
 interface EditableLineItem {
   id: string;
@@ -47,32 +46,29 @@ const CATEGORIES: Array<{ key: ExpenseCategory; label: string }> = [
   { key: 'other', label: 'Other' },
 ];
 
-function readStagedReceipt(): StagedReceiptPayload | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.sessionStorage.getItem(PENDING_RECEIPT_STORAGE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as StagedReceiptPayload;
-  } catch {
-    return null;
-  }
+interface ReceiptConfirmProps { receiptId?: string; initialTripId?: string }
+
+function scopeMatches(scope: QueryScope) {
+  const current = getActiveQueryScope();
+  return scope.userId !== 'anon' && current.userId === scope.userId && current.region === scope.region;
 }
 
-export function ReceiptConfirmClient({
-  receiptId,
-  initialTripId,
-}: {
-  receiptId?: string;
-  initialTripId?: string;
-}) {
+export function ReceiptConfirmClient(props: ReceiptConfirmProps) {
+  const { user, isInitialized } = useAuth();
+  const region = useRegionStore(state => state.regionCode);
+  const scope = getActiveQueryScope();
+  if (!isInitialized) return <Skeleton height={240} />;
+  if (!user?._id || user._id !== scope.userId) return <p>Sign in to review receipts.</p>;
+  return <ReceiptConfirmForm key={JSON.stringify([scope.userId, scope.region, region, props.receiptId, props.initialTripId])} {...props} scope={scope} />;
+}
+
+function ReceiptConfirmForm({ receiptId, initialTripId, scope }: ReceiptConfirmProps & { scope: QueryScope }) {
   const router = useRouter();
-  const { user } = useAuth();
-
-  const [staged] = useState<StagedReceiptPayload | null>(() => readStagedReceipt());
-
   const {
     data: fetchedReceipt,
     isLoading: receiptLoading,
+    isError: receiptError,
+    isPlaceholderData: receiptPlaceholder,
     refetch: refetchReceipt,
   } = useReceipt(receiptId || '');
   const { mutate: reprocessReceipt, isPending: isReprocessing } =
@@ -83,104 +79,88 @@ export function ReceiptConfirmClient({
     mutateAsync: validateReceiptExpense,
     isPending: isValidatingReceipt,
   } = useValidateReceiptExpense();
-  const { data: tripsPages } = useMyTrips();
+  const { data: tripsPages, isPlaceholderData: tripsPlaceholder, isError: tripsError } = useMyTrips();
   const trips = useMemo<ITrip[]>(
-    () => tripsPages?.pages.flatMap((p) => p?.trips || []) ?? [],
-    [tripsPages],
+    () => tripsPlaceholder || tripsError ? [] : tripsPages?.pages.flatMap((p) => p?.trips || []) ?? [],
+    [tripsPages, tripsPlaceholder, tripsError],
   );
-
-  const [selectedTripIdState, setSelectedTripIdState] = useState<string>(
-    () => initialTripId || staged?.tripId || '',
-  );
-  const selectedTripId = selectedTripIdState || trips[0]?._id || '';
-
-  const { data: selectedTripData } = useTrip(selectedTripId);
-  const activeTrip = useMemo(
-    () => selectedTripData ?? trips.find((t) => t._id === selectedTripId) ?? null,
-    [selectedTripData, trips, selectedTripId],
-  );
-
-  const members = useMemo<ITripMember[]>(
-    () => (activeTrip?.members || []).filter((m) => m.isActive !== false),
-    [activeTrip],
-  );
-
-  const receiptRecord = fetchedReceipt?.receipt;
+  // Only the authenticated exact receipt response is used; no prior sessionStorage draft.
+  const candidate = fetchedReceipt?.receipt;
+  const receiptRecord = !receiptError && !receiptPlaceholder && receiptId && candidate?.receiptId === receiptId &&
+    (!candidate.userId || candidate.userId === scope.userId) ? candidate : undefined;
   const ocrData = receiptRecord?.ocrData;
+  const [selectedTripIdState, setSelectedTripIdState] = useState(initialTripId || '');
+  const selectedTripId = receiptRecord?.tripId || selectedTripIdState;
+  const { data: selectedTripData, isError: tripError, isPlaceholderData: tripPlaceholder, refetch: refetchTrip } = useTrip(selectedTripId);
+  const activeTrip = !tripError && !tripPlaceholder && selectedTripData?._id === selectedTripId ? selectedTripData : null;
+  const members = useMemo<ITripMember[]>(() => (activeTrip?.members || []).filter(m => m.isActive !== false), [activeTrip]);
+  const [selectedStopId, setSelectedStopId] = useState('');
+  const selectedStop = activeTrip?.stops?.find(stop => stop._id === selectedStopId);
+  const reviewedRate = reviewedDestinationRate(selectedStopId, selectedStop, activeTrip?.baseCurrency);
+  const currency = reviewedRate?.proof.localCurrency || '';
+  const decimals = receiptCurrencyDecimals(currency);
+  const ocrCurrencyMatches = receiptAmountMayPrefill(ocrData?.currency, currency);
   const receiptStatus = receiptRecord?.status;
+  const receiptRevision = JSON.stringify([receiptRecord?.updatedAt, receiptRecord?.status, receiptRecord?.ocrData]);
+  const moneyScope = JSON.stringify([selectedTripId, selectedStopId, currency, receiptRevision]);
   const isOcrPending =
     receiptStatus === 'UPLOADED' || receiptStatus === 'PROCESSING';
 
   const [merchantOverride, setMerchantOverride] = useState<string | null>(null);
-  const [totalOverride, setTotalOverride] = useState<string | null>(null);
-  const [taxOverride, setTaxOverride] = useState<string | null>(null);
+  const [totalOverride, setTotalOverride] = useState<{scope:string; value:string} | null>(null);
+  const [tipOverride, setTipOverride] = useState<{scope:string; value:string} | null>(null);
+  const [taxOverride, setTaxOverride] = useState<{scope:string; value:string} | null>(null);
   const [dateOverride, setDateOverride] = useState<string | null>(null);
   const [categoryOverride, setCategoryOverride] = useState<ExpenseCategory | null>(null);
   const [paidByOverride, setPaidByOverride] = useState<string | null>(null);
-  const [splitMethod, setSplitMethod] = useState<'equal' | 'personal'>('equal');
+  const [splitMethod, setSplitMethod] = useState<'equal' | 'personal' | 'itemized'>('equal');
 
-  const [customLineItems, setCustomLineItems] = useState<EditableLineItem[] | null>(null);
+  const [customItems, setCustomItems] = useState<{scope:string; value:EditableLineItem[]} | null>(null);
+  const customLineItems = customItems?.scope === moneyScope ? customItems.value : null;
+  const setCustomLineItems = (value: EditableLineItem[] | null) => setCustomItems(value ? {scope: moneyScope, value} : null);
+  const [reviewedLineScope, setReviewedLineScope] = useState('');
+  const lineTotalsReviewed = reviewedLineScope === moneyScope;
+  const setLineTotalsReviewed = (reviewed: boolean) => setReviewedLineScope(reviewed ? moneyScope : '');
+  const [submitPending, setSubmitPending] = useState(false);
+  const submitLock = useRef(false);
+  const pendingCreate = useRef<{fingerprint: string; key: string} | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const { mutateAsync: createExpense, isPending: isSaving } = useCreateExpense();
 
-  const { mutate: createExpense, isPending: isSaving } = useCreateExpense();
+  const merchant = merchantOverride ?? ocrData?.merchantName ?? '';
+  const totalStr = (totalOverride?.scope === moneyScope ? totalOverride.value : null) ?? (ocrCurrencyMatches && ocrData?.totalAmount !== undefined ? String(ocrData.totalAmount) : '');
+  const taxStr = (taxOverride?.scope === moneyScope ? taxOverride.value : null) ?? (ocrCurrencyMatches && ocrData?.taxAmount !== undefined ? String(ocrData.taxAmount) : '');
+  const tipStr = tipOverride?.scope === moneyScope ? tipOverride.value : '';
+  const dateStr = dateOverride ?? (ocrData?.date ? String(ocrData.date).slice(0, 10) : new Date().toISOString().slice(0, 10));
+  const rawCategory = categoryOverride ?? (ocrData?.extractedItems?.[0]?.category || 'food').toLowerCase();
+  const category: ExpenseCategory = CATEGORIES.some(c => c.key === rawCategory)
+    ? rawCategory as ExpenseCategory : rawCategory === 'groceries' ? 'food' : 'other';
+  const paidBy = paidByOverride ?? (members.some(m => m.userId === scope.userId) ? scope.userId : '');
 
-  const merchant =
-    merchantOverride ??
-    ocrData?.merchantName ??
-    staged?.merchant ??
-    '';
-  const totalStr =
-    totalOverride ??
-    (ocrData?.totalAmount !== undefined
-      ? String(ocrData.totalAmount)
-      : staged?.totalAmount !== undefined
-        ? String(staged.totalAmount)
-        : '');
-  const taxStr =
-    taxOverride ??
-    (ocrData?.taxAmount !== undefined
-      ? String(ocrData.taxAmount)
-      : staged?.taxAmount !== undefined
-        ? String(staged.taxAmount)
-        : '');
-  const dateStr =
-    dateOverride ??
-    (ocrData?.date ? String(ocrData.date).slice(0, 10) : undefined) ??
-    staged?.date?.slice(0, 10) ??
-    new Date().toISOString().slice(0, 10);
-
-  const rawCategory =
-    categoryOverride ??
-    (ocrData?.extractedItems?.[0]?.category || staged?.category || 'food').toLowerCase();
-  const category: ExpenseCategory = CATEGORIES.some((c) => c.key === rawCategory)
-    ? (rawCategory as ExpenseCategory)
-    : rawCategory === 'groceries'
-      ? 'food'
-      : 'other';
-
-  const paidBy =
-    paidByOverride ??
-    (user?._id && members.some((m) => m.userId === user._id)
-      ? user._id
-      : members[0]?.userId ?? user?._id ?? '');
-
-  const lineItems = useMemo<EditableLineItem[]>(() => {
-    if (customLineItems) return customLineItems;
-    const source = ocrData?.extractedItems?.map((item, idx) => ({
+  const lineItems: EditableLineItem[] = customLineItems ?? (ocrData?.extractedItems || []).map((item, idx) => ({
       id: `item_${idx}`,
       name: item.name || 'Item',
-      price: String(item.price ?? 0),
+      price: ocrCurrencyMatches && Number.isFinite(item.price) ? String(item.price) : '',
       quantity: String(item.quantity ?? 1),
-      assignedMemberIds: members.map((m) => m.userId),
+      assignedMemberIds: [],
     }));
-    if (source && source.length > 0) return source;
-    return (staged?.items || []).map((item, idx) => ({
-      id: `staged_${idx}`,
-      name: item.name,
-      price: String(item.price),
-      quantity: String(item.quantity),
-      assignedMemberIds: members.map((m) => m.userId),
-    }));
-  }, [customLineItems, ocrData, staged, members]);
+
+  const draft: ReviewedReceiptDraft = {
+    tripId: selectedTripId, stopId: selectedStopId, ownerId: scope.userId, paidBy,
+    merchant, date: dateStr, category, total: totalStr, tax: taxStr, tip: tipStr, splitMethod,
+    lineTotalsReviewed, items: lineItems,
+  };
+  const review = reviewReceiptExpense(activeTrip, draft);
+  const fingerprint = review.ok ? JSON.stringify([scope.userId, scope.region, receiptId, receiptRevision, review.fingerprint]) : '';
+  const latestFingerprint = useRef(fingerprint);
+  useEffect(() => { latestFingerprint.current = fingerprint; }, [fingerprint]);
+  const alive = () => mounted.current && scopeMatches(scope);
+  const sameReview = (expected: string) => alive() && expected === latestFingerprint.current;
+  const busy = submitPending || isSaving || isValidatingReceipt || isUpdatingReceipt || isReprocessing;
+  const resetMoney = () => {
+    setTotalOverride(null); setTaxOverride(null); setTipOverride(null); setCustomLineItems(null); setLineTotalsReviewed(false);
+  };
 
   const [image, setImage] = useState<{ id: string; url: string }>();
   const imageId = receiptRecord?.receiptId;
@@ -200,10 +180,9 @@ export function ReceiptConfirmClient({
       if (url) URL.revokeObjectURL(url);
     };
   }, [imageId]);
-  const previewUrl = (image && image.id === imageId ? image.url : staged?.previewDataUrl) || '';
-  const currency = activeTrip?.baseCurrency || 'INR';
+  const previewUrl = image && image.id === imageId ? image.url : '';
 
-  if (receiptId && receiptLoading && !receiptRecord && !staged) {
+  if (receiptId && receiptLoading && !receiptRecord) {
     return (
       <div className="mx-auto max-w-3xl space-y-4">
         <Skeleton height={48} />
@@ -213,143 +192,108 @@ export function ReceiptConfirmClient({
     );
   }
 
+  if (receiptId && !receiptRecord) {
+    return <Card variant="outlined" padding="md"><p role="alert">This receipt could not be verified for your current account. Reload it before continuing.</p>
+      <Button type="button" onClick={() => void refetchReceipt()}>Retry</Button></Card>;
+  }
+  if (receiptRecord?.expenseId) {
+    return <Card variant="outlined" padding="md"><p>This receipt is already linked to an expense. Review the ledger instead of creating a duplicate.</p>
+      <Button type="button" onClick={() => router.push(`/expenses/${encodeURIComponent(receiptRecord.expenseId!)}`)}>View expense</Button></Card>;
+  }
+
   const handleAddLineItem = () => {
-    setCustomLineItems([
-      ...lineItems,
-      {
-        id: `custom_${lineItems.length + 1}`,
-        name: '',
-        price: '0',
-        quantity: '1',
-        assignedMemberIds: members.map((m) => m.userId),
-      },
-    ]);
+    if (!globalThis.crypto?.randomUUID) return showToast.warning('Secure context required', 'Use HTTPS or localhost to add receipt items.');
+    setLineTotalsReviewed(false);
+    setCustomLineItems([...lineItems, { id: crypto.randomUUID(), name: '', price: '', quantity: '1', assignedMemberIds: [] }]);
   };
-
-  const handleUpdateLineItem = (
-    idx: number,
-    patch: Partial<EditableLineItem>,
-  ) => {
-    const next = [...lineItems];
-    next[idx] = { ...next[idx], ...patch };
-    setCustomLineItems(next);
+  const handleUpdateLineItem = (idx: number, patch: Partial<EditableLineItem>) => {
+    if (patch.price !== undefined || patch.quantity !== undefined) setLineTotalsReviewed(false);
+    setCustomLineItems(lineItems.map((item, i) => i === idx ? {...item, ...patch} : item));
   };
-
   const handleRemoveLineItem = (idx: number) => {
+    setLineTotalsReviewed(false);
     setCustomLineItems(lineItems.filter((_, i) => i !== idx));
   };
-
-  const submitExpensePayload = (payload: Record<string, unknown>) => {
-    createExpense(payload, {
-      onSuccess: () => {
-        try {
-          window.sessionStorage.removeItem(PENDING_RECEIPT_STORAGE_KEY);
-        } catch {
-          // ignore storage cleanup errors
-        }
-        showToast.success('Expense Created', 'Receipt saved as a trip expense.');
-        router.push(`/trips/${selectedTripId}/expenses`);
-      },
-      onError: (err: unknown) => {
-        showToast.error(
-          'Save Failed',
-          err instanceof Error ? err.message : 'Unable to create expense from receipt.',
-        );
-      },
-    });
-  };
-
   const handleSaveReceiptEdits = async () => {
-    if (!receiptId) return;
-    const numericTotal = Number.parseFloat(totalStr);
-    const numericTax = Number.parseFloat(taxStr);
-    try {
-      await updateReceipt({
-        receiptId,
-        data: {
-          ocrData: {
-            merchantName: merchant.trim() || undefined,
-            totalAmount: Number.isFinite(numericTotal) ? numericTotal : undefined,
-            taxAmount: Number.isFinite(numericTax) ? numericTax : undefined,
-            currency,
-            date: dateStr || undefined,
-            extractedItems: lineItems.map((item) => ({
-              name: item.name.trim() || 'Item',
-              price: Number.parseFloat(item.price) || 0,
-              quantity: Math.max(1, Number.parseInt(item.quantity, 10) || 1),
-            })),
-          },
-          status: 'REVIEWED',
-          message: 'Reviewed by traveler',
-        },
-      });
-      showToast.success('Receipt Updated', 'Manual OCR corrections saved.');
-    } catch (err) {
-      showToast.fromError(err, 'Could not save receipt updates');
+    if (!receiptId || !receiptRecord || !alive() || busy || isOcrPending || decimals === null) return;
+    const total = parseReceiptAmount(totalStr, decimals);
+    const tax = parseReceiptAmount(taxStr.trim() || '0', decimals);
+    const tip = parseReceiptAmount(tipStr.trim() || '0', decimals);
+    // Receipt OCR storage has no separate tip field. Avoid claiming a corrected
+    // OCR record can persist the review-only tip component.
+    if (!tip || tip.minor > 0) {
+      showToast.warning('Tip is review-only', 'Save the expense to keep the exact total and splits. OCR corrections do not support a separate tip.');
+      return;
     }
+    const items = lineItems.map(item => ({ name: item.name.trim() || 'Item', price: parseReceiptAmount(item.price, decimals)?.amount, quantity: Number(item.quantity) }));
+    if (!total || !total.minor || !tax || tax.minor > total.minor ||
+        (items.length > 0 && !lineTotalsReviewed) ||
+        items.some(item => item.price === undefined || !Number.isSafeInteger(item.quantity) || item.quantity < 1) ||
+        (items.length > 0 && lineItems.reduce((sum,item) => sum + (parseReceiptAmount(item.price, decimals)?.minor ?? -1),0) + tax.minor !== total.minor) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(dateStr) ||
+        !Number.isFinite(new Date(`${dateStr}T12:00:00.000Z`).getTime()) ||
+        new Date(`${dateStr}T12:00:00.000Z`).toISOString().slice(0,10) !== dateStr) {
+      showToast.warning('Review receipt values', 'Confirm the currency, amounts and line totals before saving OCR corrections.');
+      return;
+    }
+    try {
+      await updateReceipt({receiptId, data: {ocrData: {
+        merchantName: merchant.trim() || undefined, totalAmount: total.amount, taxAmount: tax.amount,
+        currency, date: dateStr || undefined, extractedItems: items.map(item => ({...item, price: item.price!})),
+      }, status:'REVIEWED', message:'Reviewed by traveler'}});
+      if (alive()) showToast.success('Receipt Updated', 'Manual OCR corrections saved.');
+    } catch (err) { if (alive()) showToast.fromError(err, 'Could not save receipt updates'); }
   };
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedTripId) {
-      showToast.warning('Trip Required', 'Please select a trip for this expense.');
-      return;
-    }
-
-    const numericTotal = Number.parseFloat(totalStr);
-    if (!Number.isFinite(numericTotal) || numericTotal <= 0) {
-      showToast.warning(
-        'Invalid Amount',
-        'Please enter a valid expense total greater than 0.',
-      );
-      return;
-    }
-
-    const defaultStopId = activeTrip?.stops?.[0]?._id;
-    if (!defaultStopId) {
-      showToast.warning(
-        'Stop Required',
-        'This trip has no stops yet. Add a stop first to log this receipt.',
-      );
-      return;
-    }
-    const payload: Record<string, unknown> = {
-      stopId: defaultStopId,
-      title: merchant.trim() || 'Receipt Expense',
-      category,
-      amountLocal: numericTotal,
-      paidBy,
-      date: new Date(`${dateStr}T12:00:00.000Z`).toISOString(),
-      notes: taxStr ? `Tax recorded: ${formatCurrency(Number.parseFloat(taxStr) || 0, currency)}` : undefined,
-      split:
-        splitMethod === 'equal' && members.length > 0
-          ? { method: 'equal', memberIds: members.map((m) => m.userId) }
-          : { method: 'personal' },
-    };
-
+    if (!alive() || submitLock.current || busy || isOcrPending) return;
+    if (!review.ok) { showToast.warning('Review receipt', review.reason); return; }
+    const expected = fingerprint;
+    submitLock.current = true;
+    setSubmitPending(true);
     try {
-      const validation = await validateReceiptExpense({
-        tripId: selectedTripId,
-        amountMinor: Math.round(numericTotal * 100),
-        currency,
-        ...(receiptId ? { receiptHash: receiptId } : {}),
-      });
-      if (validation?.duplicateDetected) {
-        showConfirmDialog({
-          title: 'Possible duplicate receipt',
-          message: validation.existingExpense
-            ? `An expense named "${validation.existingExpense.title}" matches this receipt. Create it anyway?`
-            : 'A matching expense already exists in this trip. Create anyway?',
-          confirmLabel: 'Create Expense',
-          onConfirm: () => submitExpensePayload(payload),
-        });
+      const refreshed = await refetchTrip();
+      if (!sameReview(expected)) return;
+      const fresh = reviewReceiptExpense(refreshed.isSuccess ? refreshed.data : null, draft);
+      if (!fresh.ok || fresh.fingerprint !== review.fingerprint) {
+        showToast.warning('Trip details changed', 'Review the current destination, rate and member allocation before saving.');
         return;
       }
-    } catch {
-      // Allow expense submission if optional duplicate validation cannot complete
+      const validation = await validateReceiptExpense({ tripId: selectedTripId, amountMinor: fresh.totalMinor, currency: fresh.currency,
+        ...(fresh.shares ? {splits: fresh.shares.map(({amountMinor}) => ({amountMinor}))} : {}),
+      });
+      if (!sameReview(expected)) return;
+      if (!receiptValidationApproved(validation)) {
+        showToast.warning('Receipt not validated', validation?.duplicateDetected ? 'A matching expense exists. Review the trip ledger before saving again.' : 'The receipt validation did not confirm these amounts. Review and try again.');
+        return;
+      }
+      if (receiptId) {
+        const receiptRefresh = await refetchReceipt();
+        const latest = receiptRefresh.data?.receipt;
+        if (!sameReview(expected)) return;
+        if (!receiptRefresh.isSuccess || latest?.receiptId !== receiptId || latest.expenseId ||
+            (latest.userId && latest.userId !== scope.userId) ||
+            (latest.tripId && latest.tripId !== selectedTripId) ||
+            JSON.stringify([latest.updatedAt, latest.status, latest.ocrData]) !== receiptRevision ||
+            latest.status === 'UPLOADED' || latest.status === 'PROCESSING') {
+          showToast.warning('Receipt changed', 'Reload the receipt and review it before saving.');
+          return;
+        }
+      }
+      if (pendingCreate.current?.fingerprint !== expected) {
+        if (!globalThis.crypto?.randomUUID) throw new Error('Secure saving requires HTTPS or localhost.');
+        pendingCreate.current = {fingerprint: expected, key: crypto.randomUUID()};
+      }
+      await createExpense({...fresh.payload, requestKey: pendingCreate.current.key, requestScope: scope});
+      if (!sameReview(expected)) return;
+      router.push(`/trips/${encodeURIComponent(selectedTripId)}/expenses`);
+    } catch (err) {
+      if (sameReview(expected)) showToast.fromError(err, 'Receipt expense not confirmed; review before retrying');
+    } finally {
+      submitLock.current = false;
+      if (alive()) setSubmitPending(false);
     }
-
-    submitExpensePayload(payload);
   };
 
   return (
@@ -415,6 +359,7 @@ export function ReceiptConfirmClient({
                 type="button"
                 size="sm"
                 variant="outline"
+                disabled={busy}
                 onClick={() => void refetchReceipt()}
               >
                 Refresh Status
@@ -425,7 +370,8 @@ export function ReceiptConfirmClient({
                   size="sm"
                   variant="primary"
                   isLoading={isReprocessing}
-                  onClick={() => reprocessReceipt(receiptId)}
+                  disabled={busy}
+                  onClick={() => { if (alive()) reprocessReceipt(receiptId); }}
                 >
                   Retry OCR
                 </Button>
@@ -457,6 +403,7 @@ export function ReceiptConfirmClient({
 
         {/* Right: Editable Expense Fields */}
         <div className={previewUrl ? 'space-y-5 lg:col-span-7' : 'space-y-5 lg:col-span-12'}>
+          <fieldset disabled={busy || isOcrPending} className="space-y-5">
           <Card variant="outlined" padding="md" className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
@@ -465,7 +412,8 @@ export function ReceiptConfirmClient({
                 </label>
                 <select
                   value={selectedTripId}
-                  onChange={(e) => setSelectedTripIdState(e.target.value)}
+                  disabled={!!receiptRecord?.tripId}
+                  onChange={(e) => { setSelectedTripIdState(e.target.value); setSelectedStopId(''); setPaidByOverride(null); resetMoney(); }}
                   className="w-full rounded-xl border px-3 py-2.5 text-sm"
                   style={{
                     borderColor: 'var(--token-semantic-colors-border)',
@@ -473,9 +421,11 @@ export function ReceiptConfirmClient({
                     color: 'var(--token-semantic-colors-text-primary)',
                   }}
                 >
+                  <option value="">Select a trip</option>
+                  {activeTrip && !trips.some(t => t._id === activeTrip._id) && <option value={activeTrip._id}>{activeTrip.title}</option>}
                   {trips.map((t) => (
                     <option key={t._id} value={t._id}>
-                      {t.title} ({t.baseCurrency || 'INR'})
+                      {t.title} ({t.baseCurrency || 'currency unavailable'})
                     </option>
                   ))}
                 </select>
@@ -495,6 +445,7 @@ export function ReceiptConfirmClient({
                     color: 'var(--token-semantic-colors-text-primary)',
                   }}
                 >
+                  <option value="">Select a payer</option>
                   {members.map((m) => (
                     <option key={m.userId} value={m.userId}>
                       {m.displayName}
@@ -504,6 +455,17 @@ export function ReceiptConfirmClient({
               </div>
             </div>
 
+            <div className="space-y-2">
+              <label htmlFor="receipt-stop" className="block text-xs font-semibold text-text-secondary">Expense destination</label>
+              <select id="receipt-stop" value={selectedStopId} onChange={e => { setSelectedStopId(e.target.value); resetMoney(); }}
+                className="w-full rounded-xl border bg-surface px-3 py-2.5 text-sm">
+                <option value="">Select the actual destination</option>
+                {(activeTrip?.stops || []).map(stop => <option key={stop._id} value={stop._id}>{stop.name} ({stop.currency || 'currency unavailable'})</option>)}
+              </select>
+              {reviewedRate && <Typography variant="caption">{reviewedRateLabel(reviewedRate)}</Typography>}
+              {ocrData && currency && !ocrCurrencyMatches && <p role="status" className="text-xs">OCR currency is {ocrData.currency || 'unknown'}. Enter the receipt amounts in {currency}; no conversion has been assumed.</p>}
+            </div>
+
             <Input
               label="Merchant / Expense Title"
               placeholder="e.g. Trader Joe's"
@@ -511,24 +473,36 @@ export function ReceiptConfirmClient({
               onChangeText={setMerchantOverride}
             />
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Input
-                label={`Total (${currency})`}
+                label={`Total including tax and tip (${currency || "select destination"})`}
                 type="number"
-                step="0.01"
+                step={decimals === null ? undefined : String(10 ** -decimals)}
                 min="0"
                 placeholder="0.00"
                 value={totalStr}
-                onChangeText={setTotalOverride}
+                onChangeText={value => setTotalOverride({scope: moneyScope, value})}
+                disabled={!currency}
               />
               <Input
-                label={`Tax (${currency})`}
+                label={`Tax (${currency || "select destination"} · blank if none)`}
                 type="number"
-                step="0.01"
+                step={decimals === null ? undefined : String(10 ** -decimals)}
                 min="0"
                 placeholder="0.00"
                 value={taxStr}
-                onChangeText={setTaxOverride}
+                onChangeText={value => setTaxOverride({scope: moneyScope, value})}
+                disabled={!currency}
+              />
+              <Input
+                label={`Optional tip included in total (${currency || "select destination"})`}
+                type="number"
+                step={decimals === null ? undefined : String(10 ** -decimals)}
+                min="0"
+                placeholder="Blank if none"
+                value={tipStr}
+                onChangeText={value => setTipOverride({scope: moneyScope, value})}
+                disabled={!currency}
               />
               <Input
                 label="Date"
@@ -574,7 +548,7 @@ export function ReceiptConfirmClient({
               <Typography variant="caption" weight="semibold" color="textSecondary">
                 Split Option
               </Typography>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
                   size="sm"
@@ -583,6 +557,7 @@ export function ReceiptConfirmClient({
                 >
                   Split Equally ({members.length} members)
                 </Button>
+                <Button type="button" size="sm" variant={splitMethod === 'itemized' ? 'primary' : 'outline'} onClick={() => setSplitMethod('itemized')}>By Item</Button>
                 <Button
                   type="button"
                   size="sm"
@@ -648,9 +623,10 @@ export function ReceiptConfirmClient({
                     <div className="col-span-3">
                       <Input
                         type="number"
-                        step="0.01"
+                        step={decimals === null ? undefined : String(10 ** -decimals)}
                         min="0"
-                        placeholder="Price"
+                        placeholder="Line total before tax and tip"
+                        disabled={!currency}
                         value={item.price}
                         onChangeText={(val) => handleUpdateLineItem(idx, { price: val })}
                       />
@@ -665,12 +641,29 @@ export function ReceiptConfirmClient({
                         <AppIcon name="trash-2" size={16} />
                       </button>
                     </div>
+                    {splitMethod === 'itemized' && <div className="col-span-12 flex flex-wrap gap-2" aria-label={`Assign ${item.name || 'line item'}`}>
+                      {members.map(member => <label key={member.userId} className="flex items-center gap-1 rounded-full border px-2 py-1 text-xs">
+                        <input type="checkbox" checked={item.assignedMemberIds.includes(member.userId)} onChange={e => handleUpdateLineItem(idx, {assignedMemberIds: e.target.checked ? [...item.assignedMemberIds, member.userId] : item.assignedMemberIds.filter(id => id !== member.userId)})} />
+                        {member.displayName || member.userId}
+                      </label>)}
+                    </div>}
                   </div>
                 ))}
               </div>
             )}
+            {lineItems.length > 0 && <>
+              <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={lineTotalsReviewed} onChange={e => setLineTotalsReviewed(e.target.checked)} />
+                I verified every line amount is the full line total before tax and tip, including quantity.
+              </label>
+              {splitMethod === 'itemized' && <Button type="button" variant="outline" size="sm" onClick={() => setCustomLineItems(lineItems.map(item => ({...item, assignedMemberIds: members.map(member => member.userId)})))}>Assign every item to all members</Button>}
+            </>}
+            <p className="text-xs">Tax and optional tip are included in the entered total. In itemized mode each is allocated proportionally to reviewed line subtotals. Tip is review-only; the saved expense keeps total and exact splits, not a separate tip field.</p>
+            {splitMethod === 'itemized' && review.ok && review.shares && <div className="space-y-1" aria-label="Exact item allocation">
+              {review.shares.map(share => <p key={share.userId} className="flex justify-between text-sm"><span>{members.find(member => member.userId === share.userId)?.displayName || share.userId}</span><span>{receiptAmountLabel(share.amountLocal, review.currency)}</span></p>)}
+            </div>}
           </Card>
 
+          {!review.ok && <p role="status" className="text-sm">{review.reason}</p>}
           <div className="flex flex-wrap justify-end gap-3">
             <Button type="button" variant="outline" onClick={() => router.back()}>
               Cancel
@@ -688,12 +681,14 @@ export function ReceiptConfirmClient({
             <Button
               type="submit"
               variant="primary"
-              isLoading={isSaving || isValidatingReceipt}
+              isLoading={busy}
+              disabled={!review.ok || busy || isOcrPending}
               leftIcon={<AppIcon name="check" size={16} />}
             >
               Save Expense
             </Button>
           </div>
+          </fieldset>
         </div>
       </div>
     </form>

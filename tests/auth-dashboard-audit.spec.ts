@@ -235,6 +235,26 @@ test.describe('Auth, Hero Visibility, Header & Trip Carousel Audit', () => {
       expect(navBox).not.toBeNull();
       expect(badgeBox).not.toBeNull();
       expect(badgeBox!.y).toBeGreaterThanOrEqual(navBox!.y + navBox!.height);
+
+      const preview = page.getByRole('region', { name: 'Illustrative interactive trip preview' });
+      await expect(preview).toBeVisible();
+      await preview.getByLabel('Sample trip').selectOption('highlands');
+      await preview.getByRole('button', { name: 'Expenses' }).click();
+      await expect(preview.getByText('Hostel', {exact:true})).toBeVisible();
+      await expect(preview.getByText('£240', {exact:true})).toBeVisible();
+      await preview.getByRole('button', { name: 'Balances' }).click();
+      await expect(preview.getByText('Receives £160', {exact:true})).toBeVisible();
+      await preview.getByRole('button', { name: 'Plan' }).click();
+      await expect(preview.getByText('Highland day trip', {exact:true})).toBeVisible();
+      expect(await page.locator('#top').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+      if(vp.width===390) {
+        await page.getByRole('button',{name:'Open menu'}).click();
+        await expect(page.getByRole('dialog',{name:'Navigation menu'})).toBeVisible();
+        await expect(page.getByRole('button',{name:'Close menu'})).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog',{name:'Navigation menu'})).toHaveCount(0);
+        await expect(page.getByRole('button',{name:'Open menu'})).toBeFocused();
+      }
     }
   });
 

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AuthSplitShell } from '@/components/auth/AuthSplitShell';
 import { useAuth } from '@/features/auth/AuthContext';
+import { prepareFirebaseAuth } from '@/lib/firebaseAuthLazy';
 import { getDefaultCountryIsoForRegion, validatePhoneInput } from '@/lib/phone';
 import { normalizeApiError } from '@/lib/error';
 import { useRegionStore } from '@/stores/region.store';
@@ -48,6 +49,7 @@ export function RegisterClient() {
 
   useEffect(() => {
     clearError();
+    prepareFirebaseAuth();
   }, [clearError]);
 
   const handleSubmit = async (e: React.FormEvent) => {

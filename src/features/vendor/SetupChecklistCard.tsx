@@ -3,6 +3,7 @@
 import React from 'react';
 import { useRouter } from 'next/navigation';
 import type { VendorSetupChecklistSummary } from '@/types/local.types';
+import { draftFirstChecklist } from '@/lib/vendorWorkspaceProof';
 import { lifecycleToneToBadgeVariant } from './statusModel';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
@@ -22,9 +23,9 @@ export function SetupChecklistCard({ checklist, compact = false }: SetupChecklis
     totalCount,
     progressPercent,
     lifecycle,
-    nextStep,
-    steps,
   } = checklist;
+  // This viewing order does not change any server-side review requirement.
+  const { steps, nextStep } = draftFirstChecklist(checklist);
   const base = `/vendor/businesses/${checklist.businessId}`;
   const profile = steps.find(step => step.key === 'business_profile');
   const profileActions = [
@@ -40,17 +41,20 @@ export function SetupChecklistCard({ checklist, compact = false }: SetupChecklis
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <Typography variant="h3" weight="bold" color="textPrimary">
-                Guided Launch Checklist
+                Listing setup checklist
               </Typography>
               <Badge variant={lifecycleToneToBadgeVariant(lifecycle.tone)} size="sm">
                 {lifecycle.label}
               </Badge>
               <Badge className="vendor-checklist-progress-badge" variant="neutral" size="sm">
-                {completedCount} of {totalCount} steps · {progressPercent}%
+                {completedCount} of {totalCount} checkpoints recorded
               </Badge>
             </div>
             <Typography variant="caption" color="textSecondary">
-              {checklist.businessName} · {lifecycle.description}
+              {checklist.businessName} · {lifecycle.stage === 'under_review' || lifecycle.stage === 'submitted' ? 'Verification submitted; waiting for review.' : lifecycle.description}
+            </Typography>
+            <Typography variant="caption" color="textSecondary">
+              Prepare the draft first. Review, publication and booking eligibility are separate checks.
             </Typography>
           </div>
 
@@ -85,7 +89,7 @@ export function SetupChecklistCard({ checklist, compact = false }: SetupChecklis
         <div
           className="vendor-checklist-progress"
           role="progressbar"
-          aria-label="Listing setup progress"
+          aria-label="Listing setup checkpoints recorded (not approval)"
           aria-valuenow={progressPercent}
           aria-valuemin={0}
           aria-valuemax={100}
@@ -93,7 +97,7 @@ export function SetupChecklistCard({ checklist, compact = false }: SetupChecklis
           {steps.map((step) => (
             <span
               key={step.key}
-              className={step.completed ? 'is-complete' : ''}
+              className={step.completed && step.status !== 'in_review' ? 'is-complete' : ''}
               aria-hidden="true"
             />
           ))}
@@ -102,7 +106,8 @@ export function SetupChecklistCard({ checklist, compact = false }: SetupChecklis
         <div className={compact ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5' : 'grid grid-cols-1 md:grid-cols-2 gap-3'}>
           {steps.map((step) => {
             const isNext = nextStep?.key === step.key;
-            const needsAction = step.status === 'action_required' || step.status === 'in_review';
+            const needsAction = step.status === 'action_required';
+            const checkpointRecorded = step.completed && step.status !== 'in_review';
             const profileAction = step.key === 'business_profile' ? profileActions[0] : undefined;
             return (
               <button
@@ -110,7 +115,7 @@ export function SetupChecklistCard({ checklist, compact = false }: SetupChecklis
                 type="button"
                 onClick={() => router.push(profileAction?.href ?? step.href)}
                 className={`vendor-checklist-step text-left rounded-xl border p-3 transition-colors hover:bg-surface-muted flex items-start justify-between gap-2.5 ${
-                  step.completed ? 'is-complete' : needsAction ? 'needs-action' : 'is-pending'
+                  checkpointRecorded ? 'is-complete' : needsAction ? 'needs-action' : 'is-pending'
                 }`}
                 style={{
                   borderColor: isNext
@@ -122,19 +127,19 @@ export function SetupChecklistCard({ checklist, compact = false }: SetupChecklis
                   <div
                     className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold"
                     style={{
-                      backgroundColor: step.completed
+                      backgroundColor: checkpointRecorded
                         ? 'var(--token-semantic-colors-feedback-success-background)'
                         : needsAction
                           ? 'var(--token-semantic-colors-feedback-warning-background)'
                           : 'var(--token-semantic-colors-surface-sunken)',
-                      color: step.completed
+                      color: checkpointRecorded
                         ? 'var(--token-semantic-colors-status-success-text)'
                         : needsAction
                           ? 'var(--token-semantic-colors-feedback-warning-text)'
                           : 'var(--token-semantic-colors-text-secondary)',
                     }}
                   >
-                    {step.completed ? (
+                    {checkpointRecorded ? (
                       <AppIcon name="check" size={14} />
                     ) : needsAction ? (
                       <AppIcon name="alert-circle" size={14} />
@@ -143,11 +148,11 @@ export function SetupChecklistCard({ checklist, compact = false }: SetupChecklis
                     )}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-primary truncate">{step.title}</p>
-                    <p className="mt-0.5 text-[11px] text-secondary line-clamp-2">
+                    <p className="text-xs font-semibold text-primary break-words">{step.title}</p>
+                    <p className="mt-0.5 text-[11px] text-secondary break-words">
                       {step.missingItems.length > 0
                         ? `Missing: ${step.missingItems.join(', ')}`
-                        : step.description}
+                        : step.status === 'in_review' ? 'Submitted · awaiting review' : step.description}
                     </p>
                   </div>
                 </div>

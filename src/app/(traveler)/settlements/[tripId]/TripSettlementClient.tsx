@@ -27,6 +27,7 @@ import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
 import { useRegionStore } from '@/stores/region.store';
 import { formatReviewedPayerAmount, reviewPayerTransfer, samePayerReview, payerReportBody, payerReportReceipt, reviewedPayerLinkProof, type PayerAction, type PayerReview } from '@/lib/settlementPayerReview';
 import { isOutstandingSettlement, isVerifiedSettlementCsvExport, isVerifiedSettlementJsonExport, reviewedSettlementStatus, settlementStatusSnapshot } from '@/lib/settlementStatusSnapshot';
+import { explainSettlementTransfer, SETTLEMENT_LINK_NOTE, verifiedSettlementExpenseTotal, type SettlementExplanation } from '@/lib/settlementExplanation';
 import { contributionLabel, exactSettlementHistoryAmount, settlementParticipantRole, verifiedContributionRows } from '@/lib/settlementContributionLinks';
 import { isExactReversalActor, reviewedClaimId, reviewSettlementReversal, reversalReceipt, type ReversalReceipt } from '@/lib/settlementClaimReview';
 import { showConfirmDialog } from '@/stores/dialog.store';
@@ -130,6 +131,15 @@ function formatStatusLabel(
   if (status === 'disputed') return 'Disputed';
   if (status === 'rejected') return 'Rejected · Retry';
   return status === 'pending' ? 'Pending' : 'Status unavailable';
+}
+
+function TransferExplanation({explanation}: {explanation: SettlementExplanation}) {
+  return <div className="space-y-1 rounded-lg border p-3">
+    <Typography variant="bodySm" weight="semibold">{explanation.headline}</Typography>
+    {explanation.amounts.map(item => <div key={item.label} className="flex flex-wrap justify-between gap-2"><Typography variant="caption">{item.label}</Typography><Typography variant="caption" weight="semibold">{item.value}</Typography></div>)}
+    <Typography variant="caption" color="textSecondary">{explanation.detail}</Typography>
+    <Typography variant="caption" color="textSecondary">{SETTLEMENT_LINK_NOTE}</Typography>
+  </div>;
 }
 
 export function TripSettlementClient({ tripId }: { tripId: string }) {
@@ -564,7 +574,8 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
     showToast.success('Export Ready', `Downloaded ${format.toUpperCase()} settlement export.`);
   };
 
-  const getBreakdown = (tx: TripSettlementTx) => verifiedContributionRows(claimReviewCurrent ? tx.settledExpenseIds : undefined, allExpenses);
+  const getBreakdown = (tx: TripSettlementTx) => verifiedContributionRows(claimReviewCurrent && settlementRecord?.isStale === false ? tx.settledExpenseIds : undefined, allExpenses.filter(expense => expense.tripId === tripId));
+  const explainTransfer = (tx: TripSettlementTx) => explainSettlementTransfer(settlementRecord,tripId,tx._id,claimReviewCurrent);
   const currentBreakdownTxn = breakdownModalTxn ? transactions.find(tx => tx._id === breakdownModalTxn._id) : undefined;
   const breakdownNotice = (total: number | null, loaded: number) =>
     total === null ? 'The server has not provided verified expense links for this transfer.'
@@ -817,6 +828,7 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
               backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
             }}
           >
+            <TransferExplanation explanation={explainTransfer(tx)} />
             {notice && <Typography variant="caption" color="textSecondary">{notice}</Typography>}
             {breakdown.map((exp) => (
                 <button
@@ -829,7 +841,7 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
                     {exp.title || exp.description || 'Expense'}
                   </span>
                   <span className="shrink-0 font-semibold tabular-nums" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                    {formatCurrency(exp.amountBase ?? exp.amount ?? 0, baseCurrency)}
+                    {verifiedSettlementExpenseTotal(exp, tx.baseCurrency) ?? 'Amount unavailable'}
                   </span>
                 </button>
               ))}
@@ -1195,6 +1207,7 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
       >
         {currentBreakdownTxn ? (
           <div className="space-y-3">
+            <TransferExplanation explanation={explainTransfer(currentBreakdownTxn)} />
             {(() => {
               const { rows: items, total } = getBreakdown(currentBreakdownTxn);
               const notice = breakdownNotice(total, items.length);
@@ -1219,7 +1232,7 @@ function ScopedTripSettlementClient({tripId,scope}:{tripId:string;scope:QuerySco
                     </Typography>
                   </div>
                   <Typography variant="bodySm" weight="bold" color="textPrimary" className="shrink-0 tabular-nums">
-                    {formatCurrency(exp.amountBase ?? exp.amount ?? 0, baseCurrency)}
+                    {verifiedSettlementExpenseTotal(exp, currentBreakdownTxn.baseCurrency) ?? 'Amount unavailable'}
                   </Typography>
                 </Card>
               ))}</>;
