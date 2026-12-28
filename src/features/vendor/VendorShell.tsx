@@ -373,7 +373,7 @@ export function VendorShell({ children }: { children: React.ReactNode }) {
             />
 
             <main
-              className="app-main-container mx-auto w-full min-w-0 flex-1 px-3 py-4 sm:px-6 sm:py-6 lg:px-8"
+              className="app-main-container mx-auto w-full min-w-0 flex-1 px-3 py-4 sm:px-6 sm:py-6"
               style={{
                 paddingBottom:
                   'calc(var(--token-semantic-sizes-bottom-bar-height) + var(--token-semantic-spacing-safe-bottom) + var(--token-primitive-spacing-6))',

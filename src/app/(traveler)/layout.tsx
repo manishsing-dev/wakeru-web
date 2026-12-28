@@ -201,7 +201,7 @@ function TravelerShell({ children }: { children: React.ReactNode }) {
             sidebarCollapsed={sidebarCollapsed}
           />
 
-          <main className="app-main-container flex-1 w-full mx-auto min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+          <main className="app-main-container flex-1 w-full mx-auto min-w-0 px-3 sm:px-6 py-4 sm:py-6">
             {children}
           </main>
         </div>

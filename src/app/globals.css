@@ -863,7 +863,7 @@ dialog::backdrop {
 }
 
 .app-main-container {
-  max-inline-size: var(--token-semantic-sizes-wide);
+  max-inline-size: 100%;
   padding-block-end: calc(var(--token-semantic-sizes-bottom-bar-height) + var(--token-semantic-spacing-safe-bottom) + var(--token-primitive-spacing-6));
   container: app-main / inline-size;
 }
@@ -889,6 +889,22 @@ dialog::backdrop {
 
   .app-main-container {
     padding-block-end: var(--token-primitive-spacing-8);
+  }
+
+  /* Full-width authenticated workspace. Keep mobile controls and page-local
+     reading/form widths; desktop header stays attached to the shell. */
+  .traveler-workspace-header {
+    padding: 0;
+  }
+
+  .traveler-workspace-header .workspace-header-panel {
+    width: 100%;
+    max-width: none;
+    border: 0;
+    border-bottom: var(--token-semantic-borders-default) solid var(--token-semantic-colors-border-subtle);
+    border-radius: 0;
+    box-shadow: none;
+    padding-inline: var(--token-primitive-spacing-6);
   }
 }
 
