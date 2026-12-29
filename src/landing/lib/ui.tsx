@@ -59,17 +59,16 @@ export function Reveal({
   style?: CSSProperties;
 }) {
   const { ref, on } = useInView<HTMLDivElement>(0.14);
-  const shown = immediate || on;
   return (
     <div
       ref={ref}
       className={`landing-reveal ${className}`}
+      data-reveal-animate={!immediate && on ? "true" : undefined}
       style={{
         ...style,
-        opacity: shown ? 1 : 0,
-        transform: shown ? "none" : `translateY(${y}px)`,
-        transition: `opacity 0.6s ease ${delay}ms, transform 0.7s cubic-bezier(0.16,1,0.3,1) ${delay}ms`,
-      }}
+        "--landing-reveal-offset": `${Math.max(-8, Math.min(8, y))}px`,
+        "--landing-reveal-delay": `${Math.max(0, Math.min(180, delay))}ms`,
+      } as CSSProperties}
     >
       {children}
     </div>
@@ -93,11 +92,11 @@ export function MaskLines({
   const { ref, on } = useInView<HTMLDivElement>(0.3);
   const shown = immediate || on;
   return (
-    <div ref={ref} className={`${shown ? "mask-on" : ""} ${className}`}>
+    <div ref={ref} data-mask-animate={!immediate && on ? "true" : undefined} className={`${shown ? "mask-on" : ""} ${className}`}>
       <Tag className="contents">
         {lines.map((l, i) => (
           <span key={i} className="mask-line">
-            <span style={{ transitionDelay: `${i * stagger}ms` }}>{l}</span>
+            <span style={{ animationDelay: `${Math.max(0, Math.min(180, i * stagger))}ms` }}>{l}</span>
           </span>
         ))}
       </Tag>

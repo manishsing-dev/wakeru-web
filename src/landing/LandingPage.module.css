@@ -110,16 +110,35 @@
   }
 }
 
-/* Landing must remain readable even when scripting is disabled. The routed
- * application keeps its loading boundaries; these overrides are landing-only. */
-@media (scripting: none) {
-  .root :global(.landing-reveal) {
-    opacity: 1 !important;
-    transform: none !important;
-    transition: none !important;
+/* Progressive enhancement: marketing copy is readable from server HTML
+ * even if JS is delayed, blocked, or fails to hydrate. Motion never gates
+ * content or focus. Keep the effect small so low-end devices do less work. */
+.root :global(.landing-reveal) {
+  opacity: 1;
+  transform: none;
+}
+
+.root:global(.landing-page) :global(.mask-line) > span {
+  transform: none;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  .root :global(.landing-reveal)[data-reveal-animate="true"]:not(:focus-within) {
+    animation: landingEnter 360ms cubic-bezier(0.16, 1, 0.3, 1) var(--landing-reveal-delay, 0ms);
   }
-  .root :global(.mask-line) > span {
-    transform: none !important;
-    transition: none !important;
+
+  .root [data-mask-animate="true"]:not(:focus-within) :global(.mask-line) {
+    overflow: visible;
   }
+
+  .root [data-mask-animate="true"]:not(:focus-within) :global(.mask-line) > span {
+    animation: landingEnter 360ms cubic-bezier(0.16, 1, 0.3, 1);
+    --landing-reveal-offset: 6px;
+  }
+}
+
+@keyframes landingEnter {
+  from { opacity: 0.9; transform: translateY(var(--landing-reveal-offset, 6px)); }
+  to { opacity: 1; transform: none; }
 }

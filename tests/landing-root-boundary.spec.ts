@@ -80,7 +80,8 @@ test('no-script visitor can read the server-rendered marketing headings and card
   try {
     const page = await context.newPage();
     await isolateLanding(context, page);
-    await page.goto('/#how');
+    // The assertions need the parsed HTML and applied CSS, not every deferred image.
+    await page.goto('/#how', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('#top h1')).toBeVisible();
     await expect(page.getByRole('status', { name: 'Loading Wakeru...' })).not.toBeVisible();
     for (const { id, heading, body } of sections) {
@@ -156,3 +157,38 @@ test('marketing theme tokens do not leak into authentication', async ({ page, co
   }));
   expect(palette).toEqual({ ink: '#0f172a', canvas: '' });
 });
+
+for (const width of [390, 1440]) {
+  test(`marketing text is readable while client JavaScript is stalled at ${width}px`, async ({ page, context }) => {
+    await isolateLanding(context, page);
+    await page.setViewportSize({ width, height: 844 });
+    let release!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    let heldScripts = 0;
+    await page.route('**/_next/static/**/*.js*', async route => {
+      heldScripts++;
+      await waiting;
+      await route.continue().catch(() => {});
+    });
+    try {
+      await page.goto('/#how', { waitUntil: 'commit' });
+      await expect.poll(() => heldScripts).toBeGreaterThan(0);
+      const how = page.locator('#how');
+      await expect(page.locator('#top h1')).toBeVisible();
+      await expect(how.getByRole('heading').first()).toBeVisible();
+      await expect(how.getByText('Create your trip', { exact: true })).toBeVisible();
+      await expect(how.locator('[data-reveal-animate]')).toHaveCount(0);
+      await expect(how.locator('.landing-reveal').first()).toHaveCSS('opacity', '1', { timeout: 3000 });
+      await expect(how.locator('.mask-line > span').first()).toHaveCSS('transform', 'none', { timeout: 3000 });
+      // Anchor navigation and the real copy remain available before hydration.
+      const heading = how.getByRole('heading', {name:/Four steps between you/}).first();
+      await how.locator('.mask-line').first().scrollIntoViewIfNeeded();
+      expect(await heading.evaluate(el => {
+        const line = el.querySelector('.mask-line > span');
+        return line && getComputedStyle(line).transform === 'none';
+      })).toBe(true);
+    } finally {
+      release();
+    }
+  });
+}
