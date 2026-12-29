@@ -81,3 +81,17 @@
     .root > main > section { content-visibility: visible; }
   }
 }
+
+/* Landing must remain readable even when scripting is disabled. The routed
+ * application keeps its loading boundaries; these overrides are landing-only. */
+@media (scripting: none) {
+  .root :global(.landing-reveal) {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .root :global(.mask-line) > span {
+    transform: none !important;
+    transition: none !important;
+  }
+}
