@@ -38,6 +38,16 @@ async function authenticateAsVendor(page: Page, baseURL: string) {
       }),
     }),
   );
+  // Vendor fixtures use a verified, account-scoped non-essential rejection.
+  // Anonymous localStorage consent is intentionally not the account's receipt.
+  await page.route('**/api/v1/users/consent', (route) => {
+    expect(route.request().method()).toBe('GET');
+    return route.fulfill({ json: { success: true, data: { consent: {
+      essential: true, location: false, camera: false, contacts: false,
+      marketing: false, analytics: false, hasRecordedDecision: true,
+      source: 'settings', updatedAt: '2026-12-28T00:00:00.000Z',
+    } } } });
+  });
   await page.route('**/api/v1/vendor/session**', (route) =>
     route.fulfill({
       status: 200,
@@ -134,15 +144,27 @@ test('WEB-55: vendor lead counters and actions normalize both casings and send l
 
   await page.goto('/vendor/businesses/biz_qa/leads');
   await expect(page.getByText('2 new to review')).toBeVisible();
-  await expect(page.getByRole('button', { name: /new 2/i })).toBeVisible();
-  await expect(page.getByRole('button', { name: /contacted 2/i })).toBeVisible();
-  await expect(page.getByRole('button', { name: /interested 1/i })).toBeVisible();
-  await expect(page.getByRole('button', { name: /converted 1/i })).toBeVisible();
-  await expect(page.getByRole('button', { name: /closed 1/i })).toBeVisible();
+  const filtersButton = page.getByRole('button', { name: /^Filters(?: \d+)?$/i });
+  const filters = page.getByRole('dialog', { name: 'Filters', exact: true });
+  await filtersButton.click();
+  await expect(filters.getByRole('button', { name: /new 2/i })).toBeVisible();
+  await expect(filters.getByRole('button', { name: /contacted 2/i })).toBeVisible();
+  await expect(filters.getByRole('button', { name: /interested 1/i })).toBeVisible();
+  await expect(filters.getByRole('button', { name: /converted 1/i })).toBeVisible();
+  await expect(filters.getByRole('button', { name: /closed 1/i })).toBeVisible();
+  await filters.getByRole('button', { name: /new 2/i }).click();
+  await filters.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('table').getByText('Lower New')).toBeVisible();
+  await expect(page.getByRole('table').getByText('Upper New')).toBeVisible();
+  await expect(page.getByRole('table').getByText('Lower Contacted')).toHaveCount(0);
+  await filtersButton.click();
+  await filters.getByRole('button', { name: 'Reset', exact: true }).click();
+  await filters.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('table').getByText('Lower Contacted')).toBeVisible();
 
   // Lowercase 'new' exposes Mark contacted, sends lowercase 'contacted', handles failure then retry
   await page.getByRole('table').getByText('Lower New').click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog', { name: 'Lower New', exact: true });
   failNext = true;
   await dialog.getByRole('button', { name: 'Mark contacted', exact: true }).click();
   await expect.poll(() => patches.length).toBe(1);
@@ -153,14 +175,23 @@ test('WEB-55: vendor lead counters and actions normalize both casings and send l
   await dialog.getByRole('button', { name: 'Mark contacted', exact: true }).click();
   await expect.poll(() => patches.length).toBe(2);
   expect(patches[1]).toEqual({ id: 'l1', body: { status: 'contacted' } });
-  await expect(page.getByRole('button', { name: /new 1/i })).toBeVisible();
-  await expect(page.getByRole('button', { name: /contacted 3/i })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Mark converted', exact: true })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Close details', exact: true }).click();
+  await filtersButton.click();
+  await expect(filters.getByRole('button', { name: /new 1/i })).toBeVisible();
+  await expect(filters.getByRole('button', { name: /contacted 3/i })).toBeVisible();
+  await filters.getByRole('button', { name: 'Done', exact: true }).click();
 
   // Now 'Lower New' is contacted and can be converted with lowercase 'converted'
+  await page.getByRole('table').getByText('Lower New').click();
   await dialog.getByRole('button', { name: 'Mark converted', exact: true }).click();
   await expect.poll(() => patches.length).toBe(3);
   expect(patches[2]).toEqual({ id: 'l1', body: { status: 'converted' } });
-  await expect(page.getByRole('button', { name: /converted 2/i })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Mark converted', exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Close details', exact: true }).click();
+  await filtersButton.click();
+  await expect(filters.getByRole('button', { name: /converted 2/i })).toBeVisible();
+  await filters.getByRole('button', { name: 'Done', exact: true }).click();
 });
 
 test('WEB-56: property lead search and totals load all 21 leads across pages and find GuestQA20', async ({
@@ -477,7 +508,7 @@ test('vendor inquiry proof rejects incomplete and cross-listing records and conf
   await page.getByRole('button',{name:'Retry inquiries'}).click();
   await expect(page.getByText('1 new to review')).toBeVisible();
   await page.getByRole('row',{name:/Synthetic guest/}).click();
-  const dialog=page.getByRole('dialog');
+  const dialog=page.getByRole('dialog',{name:'Synthetic guest',exact:true});
   await expect(dialog.getByText('Is a room still available?',{exact:true})).toBeVisible();
   await expect(dialog.getByText('Recorded notes')).toBeVisible();
   await expect(dialog.getByText('Internal team note')).toBeVisible();
