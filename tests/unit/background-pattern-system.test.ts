@@ -372,3 +372,17 @@ test('Global Background Pattern architecture, accessibility, rollback, and surfa
     );
   }
 });
+
+test('backend saved solid is authoritative even with a wallpaper', () => {
+  const { useThemeStore } = loadTsWithAliases<
+    typeof import('../../src/stores/theme.store.ts')
+  >('src/stores/theme.store.ts');
+  useThemeStore.getState().hydrateFromBackend(
+    { cardSurfaceStyle: 'solid', backgroundType: 'image' },
+    'light',
+    { userId: 'material-test-account' },
+  );
+  assert.equal(useThemeStore.getState().cardStyle, 'solid');
+  assert.equal(useThemeStore.getState().cardStyleExplicit, true);
+  assert.equal(useThemeStore.getState().backgroundType, 'image');
+});

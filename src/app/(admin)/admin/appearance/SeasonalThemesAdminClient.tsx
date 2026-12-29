@@ -8,6 +8,8 @@ import {
   type SeasonalPresetKey,
   type SeasonalThemeStatus,
   type SeasonalThemeSurface,
+  type SeasonalExperienceScene,
+  SEASONAL_EXPERIENCE_SCENES,
 } from '@/api/seasonalThemes';
 import { BACKGROUND_IMAGE_MAP } from '@/constants/backgroundImages';
 import { toScheduleLocal, fromScheduleLocal, validateScheduleWindow } from '@/features/appearance/seasonalSchedule';
@@ -83,6 +85,7 @@ export function SeasonalThemesAdminClient() {
   const [treeScale, setTreeScale] = useState<'sm' | 'md'>('md');
   const [ornamentCount, setOrnamentCount] = useState(5);
   const [snowDots, setSnowDots] = useState(true);
+  const [scene, setScene] = useState<SeasonalExperienceScene>('none');
   const [startsAtLocal, setStartsAtLocal] = useState('');
   const [endsAtLocal, setEndsAtLocal] = useState('');
   const [timezone, setTimezone] = useState('Asia/Kolkata');
@@ -113,6 +116,7 @@ export function SeasonalThemesAdminClient() {
     setTreeScale(theme.decorations.treeScale);
     setOrnamentCount(theme.decorations.ornamentCount);
     setSnowDots(theme.decorations.snowDots);
+    setScene(theme.decorations.scene ?? 'none');
     setStartsAtLocal(toScheduleLocal(theme.startsAt, theme.timezone || 'Asia/Kolkata'));
     setEndsAtLocal(toScheduleLocal(theme.endsAt, theme.timezone || 'Asia/Kolkata'));
     setTimezone(theme.timezone || 'Asia/Kolkata');
@@ -135,6 +139,7 @@ export function SeasonalThemesAdminClient() {
     setTreeScale('md');
     setOrnamentCount(5);
     setSnowDots(true);
+    setScene('none');
     setStartsAtLocal('');
     setEndsAtLocal('');
     setTimezone(catalog?.defaultTimezone || 'Asia/Kolkata');
@@ -152,6 +157,7 @@ export function SeasonalThemesAdminClient() {
     setTreeScale(tpl.decorations.treeScale);
     setOrnamentCount(tpl.decorations.ornamentCount);
     setSnowDots(tpl.decorations.snowDots);
+    setScene(tpl.decorations.scene ?? 'none');
   };
 
   const previewThemeDto: PublicSeasonalThemeDTO = useMemo(
@@ -177,6 +183,7 @@ export function SeasonalThemesAdminClient() {
         treeScale,
         ornamentCount,
         snowDots,
+        scene,
         dashboardIntensity: 'subtle',
       },
       startsAt: null,
@@ -197,6 +204,7 @@ export function SeasonalThemesAdminClient() {
       treeScale,
       ornamentCount,
       snowDots,
+      scene,
     ],
   );
 
@@ -224,6 +232,7 @@ export function SeasonalThemesAdminClient() {
       treeScale,
       ornamentCount,
       snowDots,
+      scene,
       dashboardIntensity: 'subtle' as const,
     },
     timezone: adminTz,
@@ -845,7 +854,7 @@ export function SeasonalThemesAdminClient() {
                 >
                   <div>
                     <Typography variant="bodySm" weight="semibold" color="textPrimary">
-                      Small Christmas Tree &amp; Snow
+                      Small Christmas Tree
                     </Typography>
                     <Typography variant="caption" color="textSecondary">
                       Full hero treatment; subtler on dashboard
@@ -853,14 +862,44 @@ export function SeasonalThemesAdminClient() {
                   </div>
                   <Switch
                     checked={treeEnabled}
-                    label="Small Christmas Tree & Snow"
-                    onChange={(next) => {
-                      setTreeEnabled(next);
-                      setSnowDots(next);
-                    }}
+                    label="Small Christmas Tree"
+                    onChange={setTreeEnabled}
                   />
                 </div>
               </div>
+
+              <section className="space-y-3 rounded-xl border p-3" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
+                <Typography variant="bodySm" weight="semibold" color="textPrimary">
+                  Seasonal experiences
+                </Typography>
+                <Typography variant="caption" color="textSecondary" className="block">
+                  Choose a small original travel scene. Preview before publishing. Visitors who prefer reduced motion see a still illustration.
+                </Typography>
+                <label className="block space-y-1.5">
+                  <span className="text-sm font-semibold">Travel scene</span>
+                  <select
+                    aria-label="Travel scene"
+                    value={scene}
+                    onChange={event => {
+                      const next = SEASONAL_EXPERIENCE_SCENES.find(key => key === event.target.value);
+                      if (next) setScene(next);
+                    }}
+                    className="w-full rounded-lg border px-3 py-2 text-sm"
+                    style={{ borderColor: 'var(--token-semantic-colors-border-default)', backgroundColor: 'var(--token-semantic-colors-surface-raised)', color: 'var(--token-semantic-colors-text-primary)' }}
+                  >
+                    <option value="none">None · no animated scene</option>
+                    <option value="snowfall">Gentle snowfall</option>
+                    <option value="ice-skating">Winter ice skating</option>
+                    <option value="camping">Camping under the stars</option>
+                    <option value="fishing">Lakeside fishing</option>
+                    <option value="resting">Rest by the trail</option>
+                  </select>
+                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <Typography variant="caption" color="textSecondary">Static frost dots (independent of the Christmas tree)</Typography>
+                  <Switch checked={snowDots} label="Static frost dots" onChange={setSnowDots} />
+                </div>
+              </section>
 
               {/* Schedule Window */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

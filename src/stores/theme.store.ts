@@ -767,8 +767,13 @@ export const useThemeStore = create<ThemeStore>((set, get) => ({
         nextCard === 'outlined'
       ) {
         updates.cardStyle = nextCard;
+        // A valid backend preference is authoritative across clients. Store both
+        // legacy aliases and do not infer glass from a saved solid + wallpaper.
+        updates.cardStyleExplicit = true;
         currentCard = nextCard;
         writeStr('cardStyle', nextCard);
+        writeStr('cardSurfaceStyle', nextCard);
+        writeStr('wakeru-card-style-explicit', '1');
         hasUpdates = true;
       }
       if (

@@ -875,6 +875,11 @@ dialog::backdrop {
   border: var(--token-semantic-borders-strong) solid var(--token-semantic-colors-border-strong);
 }
 
+/* Outline hierarchy can remain visible without overriding the user's material. */
+.appearance-border-emphasis {
+  border-color: var(--token-semantic-colors-border-strong);
+}
+
 @media (forced-colors: active) {
   [role="tab"][aria-selected="true"] {
     outline: var(--token-semantic-borders-strong) solid Highlight;
@@ -1520,4 +1525,26 @@ dialog::backdrop {
   .stop-card-metrics {
     grid-template-columns: 1fr;
   }
+}
+
+/* Small decorative seasonal scenes only; transform, not layout or repaint loops. */
+@keyframes seasonal-snow-fall {
+  from { transform: translateY(-14px); }
+  to { transform: translateY(48px); }
+}
+
+@keyframes seasonal-mini-glide {
+  0%, 100% { transform: translateX(-8px); }
+  50% { transform: translateX(10px); }
+}
+
+@keyframes seasonal-mini-sway {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .seasonal-snow-fall { animation: seasonal-snow-fall 9s linear infinite; }
+  .seasonal-mini-glide { animation: seasonal-mini-glide 4s ease-in-out infinite; }
+  .seasonal-mini-sway { animation: seasonal-mini-sway 3s ease-in-out infinite; }
 }

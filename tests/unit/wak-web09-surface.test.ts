@@ -23,7 +23,7 @@ test('WEB-09 saved wallpaper leaves server card markup stable and preserves the 
     };
     new Function('exports', 'require', outputText)(mod, resolve);
     assert.ok(mod.GlassCard);
-    return () => renderToString(React.createElement(mod.GlassCard!));
+    return (props: Record<string, unknown> = {}) => renderToString(React.createElement(mod.GlassCard!, props));
   };
   const server = load(false);
   const clientSnapshot = load(true);
@@ -36,5 +36,12 @@ test('WEB-09 saved wallpaper leaves server card markup stable and preserves the 
     assert.match(clientSnapshot(), /glass-panel/);
     state.cardStyleExplicit = true;
     assert.match(clientSnapshot(), /card-solid/);
+    assert.match(clientSnapshot({variant:'outlined'}), /card-solid .*appearance-border-emphasis/);
+    assert.match(clientSnapshot({variant:'soft'}), /card-solid/);
+    state.cardStyle = 'glass';
+    assert.match(clientSnapshot({variant:'outlined'}), /glass-panel .*appearance-border-emphasis/);
+    assert.match(clientSnapshot({variant:'soft'}), /glass-panel-subtle/);
+    assert.match(clientSnapshot({variant:'solid'}), /card-solid/);
+    state.cardStyle = 'solid';
   }
 });

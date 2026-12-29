@@ -9,6 +9,7 @@ import type {
 } from '@/api/seasonalThemes';
 import { BackgroundPattern } from '@/components/background-patterns';
 import { HeroHorizonBackdrop } from '@/components/dashboard/DashboardArtwork';
+import { SeasonalExperience, hasSeasonalExperienceScene } from './SeasonalExperience';
 
 export interface ThemeBackdropProps {
   surface: Exclude<SeasonalThemeSurface, 'both'>;
@@ -70,7 +71,7 @@ export function shouldApplySeasonalTheme(params: {
 }): boolean {
   const { surface, theme, userWallpaperActive, seasonalDisabled, nowMs = Date.now() } = params;
   if (!theme) return false;
-  if (theme.presetKey === 'default') return false;
+  if (theme.presetKey === 'default' && !hasSeasonalExperienceScene(theme.decorations?.scene)) return false;
   const start = theme.startsAt ? Date.parse(theme.startsAt) : null;
   const end = theme.endsAt ? Date.parse(theme.endsAt) : null;
   if ((start !== null && (!Number.isFinite(start) || start > nowMs)) ||
@@ -432,6 +433,7 @@ export function ThemeBackdrop({
         ornamentCount={theme.decorations?.ornamentCount ?? 5}
         snowDots={theme.decorations?.snowDots ?? true}
       />
+      <SeasonalExperience scene={theme.decorations?.scene} palette={palette} surface={surface} />
     </div>
   );
 }

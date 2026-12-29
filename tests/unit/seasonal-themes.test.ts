@@ -5,10 +5,12 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import ts from 'typescript';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 const nodeRequire = createRequire(import.meta.url);
 
-function loadTsModule<T>(relPathFromRoot: string): T {
+function loadTsModule<T>(relPathFromRoot: string, realReact = false): T {
   const absPath = path.resolve(process.cwd(), relPathFromRoot);
   const source = fs.readFileSync(absPath, 'utf-8');
   const transpiled = ts.transpileModule(source, {
@@ -34,6 +36,8 @@ function loadTsModule<T>(relPathFromRoot: string): T {
   };
 
   const localRequire = (specifier: string) => {
+    if (specifier === 'react' && realReact) return nodeRequire('react');
+    if (specifier === './SeasonalExperience') return loadTsModule('src/components/theming/SeasonalExperience.tsx', realReact);
     if (stubs[specifier]) return stubs[specifier];
     if (specifier === '@/constants/backgroundImages') {
       return loadTsModule<Record<string, unknown>>('src/constants/backgroundImages.ts');
@@ -75,6 +79,10 @@ const BASE_XMAS = {
 };
 
 test('Seasonal theme surface targeting, expiry fallback, user wallpaper precedence, and opt-out rules', () => {
+  // Non-Christmas scenes can be scheduled with the neutral preset, but no
+  // legacy default theme activates animations automatically.
+  assert.equal(backdropMod.shouldApplySeasonalTheme({ surface: 'landing', theme: { ...BASE_XMAS, presetKey: 'default' } }), false);
+  assert.equal(backdropMod.shouldApplySeasonalTheme({ surface: 'landing', theme: { ...BASE_XMAS, presetKey: 'default', decorations: { ...BASE_XMAS.decorations, scene: 'camping' } } as typeof BASE_XMAS }), true);
   // Active theme applies on both surfaces for user with default look
   assert.equal(backdropMod.shouldApplySeasonalTheme({ surface: 'landing', theme: BASE_XMAS }), true);
   assert.equal(
@@ -188,4 +196,21 @@ test('gallery exposes every original key and URL exactly once, with small Pexels
   assert.equal(new Set(catalog.WALLPAPER_CATALOG.map(item => item.id)).size, catalog.WALLPAPER_CATALOG.length);
   assert.match(catalog.wallpaperPreviewUrl(original.BACKGROUND_IMAGE_MAP.cover_94), /w=640/);
   assert.equal(catalog.wallpaperPreviewUrl(original.BACKGROUND_IMAGE_MAP.cover_1), original.BACKGROUND_IMAGE_MAP.cover_1);
+});
+
+test('allowlisted travel scene renders a bounded, decorative local SVG; missing or unknown config is off', () => {
+  const { SeasonalExperience } = loadTsModule<typeof import('../../src/components/theming/SeasonalExperience.tsx')>('src/components/theming/SeasonalExperience.tsx', true);
+  const palette = { primary: '#064e3b', secondary: '#9f1239', gold: '#d97706', snow: '#ffffff' };
+  for (const scene of ['snowfall', 'ice-skating', 'camping', 'fishing', 'resting'] as const) {
+    const result = renderToStaticMarkup(React.createElement(SeasonalExperience, { scene, palette }));
+    assert.match(result, new RegExp('data-seasonal-experience="' + scene + '"'));
+    assert.match(result, /aria-hidden="true"/);
+    assert.doesNotMatch(result, /<script|<image|https?:\/\//);
+    assert.ok(result.length < 6500);
+  }
+  for (const scene of ['none', undefined, 'invalid'] as const) {
+    assert.equal(renderToStaticMarkup(React.createElement(SeasonalExperience, { scene: scene as never, palette })), '');
+  }
+  const css = fs.readFileSync('src/app/globals.css', 'utf8');
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)\s*\{\s*\.seasonal-snow-fall/);
 });

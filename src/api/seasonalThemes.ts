@@ -17,11 +17,15 @@ export interface SeasonalCirclePatternConfig {
   ornamentCircles: boolean;
 }
 
+export const SEASONAL_EXPERIENCE_SCENES = ['none', 'snowfall', 'ice-skating', 'camping', 'fishing', 'resting'] as const;
+export type SeasonalExperienceScene = typeof SEASONAL_EXPERIENCE_SCENES[number];
+
 export interface SeasonalDecorationsConfig {
   treeEnabled: boolean;
   treeScale: 'sm' | 'md';
   ornamentCount: number;
   snowDots: boolean;
+  scene?: SeasonalExperienceScene;
   dashboardIntensity: 'subtle' | 'minimal';
 }
 

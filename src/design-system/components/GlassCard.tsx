@@ -79,10 +79,9 @@ export function GlassCard({
     if (solid || variant === 'solid') {
       return 'card-solid';
     }
-    if (variant === 'outlined') {
-      return 'card-outlined';
-    }
-    if (softMode || variant === 'soft') {
+    // Ordinary card variants express hierarchy, not a competing material.
+    // Only an explicit override can force a material against Appearance.
+    if (softMode) {
       return 'card-soft';
     }
     if (storeCardStyle === 'solid') {
@@ -97,7 +96,10 @@ export function GlassCard({
 
     switch (variant) {
       case 'subtle':
+      case 'soft':
         return 'glass-panel-subtle';
+      case 'outlined':
+        return 'glass-panel';
       case 'prominent':
         return 'glass-panel-prominent card-sheen';
       case 'warm':
@@ -137,7 +139,7 @@ export function GlassCard({
       tabIndex={onClick || onPress ? 0 : rest.tabIndex}
       onClick={onClick || onPress ? handleClick : undefined}
       onKeyDown={onClick || onPress ? handleKeyDown : rest.onKeyDown}
-      className={`relative isolate overflow-hidden ${resolveSurfaceClass()} ${interactiveClasses} ${className}`}
+      className={`relative isolate overflow-hidden ${resolveSurfaceClass()} ${variant === 'outlined' ? 'appearance-border-emphasis' : ''} ${interactiveClasses} ${className}`}
       style={{
         borderRadius: 'var(--token-semantic-radii-card)',
         padding: resolvedPadding,
