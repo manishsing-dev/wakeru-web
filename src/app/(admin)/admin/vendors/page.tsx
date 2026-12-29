@@ -310,10 +310,9 @@ export default function VendorsPage() {
           setPage(1);
         }}
         searchPlaceholder="Search email or vendor ID..."
-        activeFilterCount={(statusFilter !== 'ALL' ? 1 : 0) + (search ? 1 : 0)}
+        activeFilterCount={Number(statusFilter !== 'ALL')}
         onResetFilters={() => {
           setStatusFilter('ALL');
-          setSearch('');
           setPage(1);
         }}
         sheetTitle="Filter Vendor Partners"

@@ -5,12 +5,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { achievementsApi } from '@/api/achievements';
 import { formatDate } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
-import { Input } from '@/design-system/components/Input';
 import { PageHeroBanner } from '@/design-system/components/PageHeroBanner';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
@@ -487,16 +487,16 @@ export function AchievementsClient() {
 
       {/* Search, Status Filter & Category Tabs */}
       <Card variant="outlined" padding="sm" className="space-y-3">
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-          <div className="min-w-0 flex-1">
-            <Input
-              placeholder="Search achievements by name, category, or goal..."
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              leftIcon={<AppIcon name="search" size={15} />}
-            />
-          </div>
-
+        <FilterBar
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Search achievements by name, category, or goal..."
+          activeFilterCount={Number(selectedCategory !== 'all') + Number(statusFilter !== 'all')}
+          onResetFilters={() => {
+            setSelectedCategory('all');
+            setStatusFilter('all');
+          }}
+        >
           <div
             role="tablist"
             aria-label="Filter by unlock status"
@@ -542,7 +542,6 @@ export function AchievementsClient() {
               );
             })}
           </div>
-        </div>
 
         {categories.length > 1 ? (
           <ScrollableTabs<string>
@@ -551,6 +550,7 @@ export function AchievementsClient() {
             onChange={setSelectedCategory}
           />
         ) : null}
+        </FilterBar>
       </Card>
 
       {/* Achievement Grid */}
@@ -730,8 +730,7 @@ export function AchievementsClient() {
 // import { Card } from '@/design-system/components/Card';
 // import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 // import { GlassCard } from '@/design-system/components/GlassCard';
-// import { Input } from '@/design-system/components/Input';
-// import { PageHeroBanner } from '@/design-system/components/PageHeroBanner';
+// // import { PageHeroBanner } from '@/design-system/components/PageHeroBanner';
 // import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
 // import { Typography } from '@/design-system/components/Typography';
 

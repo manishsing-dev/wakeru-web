@@ -12,6 +12,7 @@ import { useRegionStore } from '@/stores/region.store';
 import { getTripCoverImage, GUARANTEED_FALLBACK_COVER } from '@/lib/tripImage';
 import { HeroHorizonBackdrop } from '@/components/dashboard/DashboardArtwork';
 import { BackgroundPattern } from '@/components/background-patterns';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -22,7 +23,6 @@ import {
   Skeleton,
 } from '@/design-system/components/Feedback';
 import { GlassCard } from '@/design-system/components/GlassCard';
-import { Input } from '@/design-system/components/Input';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
 import { TripCard } from '@/design-system/components/TripCard';
 import { Typography } from '@/design-system/components/Typography';
@@ -467,17 +467,22 @@ export function TripsTabClient({
 
       {/* Search, Status Filters, View Mode & Explore Vibes */}
       <div className="space-y-3">
-        <div className="grid grid-cols-1 items-center gap-3 md:grid-cols-12">
-          <div className="md:col-span-4">
-            <Input
-              placeholder="Search trips by name or destination..."
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              leftIcon={<AppIcon name="search" size={16} />}
-            />
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-8">
-            <div className="min-w-0 flex-1">
+        <FilterBar
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Search trips by name or destination..."
+          activeFilterCount={Number(isEndingSoonFilter || statusFilter !== 'all')}
+          onResetFilters={() => {
+            if (isEndingSoonFilter) {
+              const params = new URLSearchParams(searchParams.toString());
+              params.delete('filter');
+              const qs = params.toString();
+              router.replace(qs ? `/trips?${qs}` : '/trips', { scroll: false });
+            }
+            setStatusFilter('all');
+          }}
+          trailing={<TripsViewModeToggle value={viewMode} onChange={setViewMode} />}
+        >
               <ScrollableTabs
                 tabs={FILTERS}
                 activeKey={isEndingSoonFilter ? 'all' : statusFilter}
@@ -494,11 +499,7 @@ export function TripsTabClient({
                 compact
                 ariaLabel="Filter trips by status"
               />
-            </div>
-
-            <TripsViewModeToggle value={viewMode} onChange={setViewMode} />
-          </div>
-        </div>
+        </FilterBar>
 
         <div className="flex items-center gap-2 overflow-hidden">
           <span

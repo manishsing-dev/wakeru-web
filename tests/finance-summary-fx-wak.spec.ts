@@ -24,7 +24,7 @@ async function fixture(context:BrowserContext){
     if(path.includes('/auth/me'))return route.fulfill({json:{success:true,data:{user,vendor:null,hasVendorAccount:false,regionCode:'IN'}}});
     if(path.includes('/readiness'))return route.fulfill({json:{status:'ready'}});
     if(path.includes('/finance/categories'))return route.fulfill({json:{success:true,data:[{category:'food',total:null,count:30,byCurrency:{INR:800,USD:20}}]}});
-    if(path.includes('/finance/tags'))return route.fulfill({json:{success:true,data:[]}});
+    if(path.includes('/finance/tags'))return route.fulfill({json:{success:true,data:[{tag:'shared'}]}});
     if(path==='/api/v1/finance/transactions'){
       state.requests.push(url.search);
       const page=Number(url.searchParams.get('page')||1),type=url.searchParams.get('type'),query=url.searchParams.get('search');
@@ -63,7 +63,9 @@ for(const kind of ['transactions','timeline'] as const){
     await expect(inr.getByText('₹800.00',{exact:true})).toBeVisible();
     await expect(usd.getByText(/\$180\.00/)).toBeVisible();
 
+    await page.getByTestId('compact-filter-bar').getByRole('button',{name:'Filters',exact:true}).click();
     await page.getByRole('tab',{name:'Income',exact:true}).click({timeout:10_000});
+    await page.getByRole('dialog',{name:'Filters',exact:true}).getByRole('button',{name:'Done',exact:true}).click();
     const singleGroup=summary.getByRole('region',{name:'USD',exact:true});
     await expect(singleGroup.getByText(/\$200\.00/).first()).toBeVisible();
     await expect(summary.getByText('Combined total unavailable.',{exact:false})).toHaveCount(0);
@@ -88,6 +90,68 @@ for(const kind of ['transactions','timeline'] as const){
     await expect(summary.getByText('FX source: Cached rates · Rate date: 2026-12-25')).toBeVisible();
     await summary.getByText('View source currency totals',{exact:true}).click({timeout:10_000});
     await expect(usd.getByText(/\$180\.00/)).toBeVisible();
+    expect(state.unexpectedWrites).toEqual([]);
+  });
+}
+
+for (const viewport of [{width:1280,height:900},{width:390,height:844}]) {
+  test(`WAK-UX-FILTER-001 compact transactions filter ${viewport.width}px`, async ({page,context,baseURL}) => {
+    test.skip(baseURL!==LOCAL,'Synthetic loopback only');
+    const state=await fixture(context);
+    await context.addInitScript(dark=>{localStorage.setItem('themeMode',dark?'dark':'light');localStorage.setItem('themePreset',dark?'dark':'light');},viewport.width===390);
+    await page.setViewportSize(viewport);
+    await page.goto('/finance/transactions');
+    const bar=page.getByTestId('compact-filter-bar');
+    const trigger=bar.locator('button[aria-haspopup=dialog]');
+    const search=bar.getByPlaceholder('Search title, category, person, or trip...');
+    const panel=page.getByRole('dialog',{name:'Filters',exact:true});
+    const summary=page.getByRole('region',{name:'Filtered transaction summary'});
+    await expect(summary).toBeVisible();
+    await expect(panel).not.toBeVisible();
+    await expect(trigger).toHaveAttribute('aria-expanded','false');
+    await search.fill('fixture');
+    await expect.poll(()=>state.requests.some(q=>new URLSearchParams(q).get('search')==='fixture')).toBe(true);
+    await bar.getByRole('button',{name:'Table',exact:true}).click();
+    const barBox=await bar.boundingBox(),triggerBox=await trigger.boundingBox();
+    expect(barBox).not.toBeNull();
+    expect(barBox!.height).toBeLessThan(viewport.width>=768?70:125);
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await expect(panel).toBeVisible();
+    const box=await panel.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x+box!.width).toBeLessThanOrEqual(viewport.width+1);
+    expect(box!.y+box!.height).toBeLessThanOrEqual(viewport.height+1);
+    if(viewport.width>=768) expect(Math.abs(box!.y-triggerBox!.y-triggerBox!.height)).toBeLessThanOrEqual(10);
+    else expect(box!.y+box!.height).toBeGreaterThan(viewport.height-3);
+    await expect(trigger).toHaveAttribute('aria-expanded','true');
+    await panel.getByRole('tab',{name:'Income',exact:true}).click();
+    await panel.getByRole('tab',{name:'Custom',exact:true}).click();
+    await panel.getByLabel('From',{exact:true}).fill('2026-12-01');
+    await panel.getByLabel('To',{exact:true}).fill('2026-12-24');
+    await panel.getByRole('button',{name:'Food',exact:true}).click();
+    await panel.getByRole('button',{name:'#shared',exact:true}).click();
+    await expect(trigger).toContainText('4');
+    await expect.poll(()=>state.requests.some(q=>{const p=new URLSearchParams(q);return p.get('type')==='income'&&p.get('category')==='food'&&p.get('startDate')==='2026-12-01T00:00:00.000Z'&&p.get('endDate')==='2026-12-24T23:59:59.999Z'&&p.get('search')==='fixture'&&q.includes('shared');})).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(panel).not.toBeVisible();
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await expect(panel.getByLabel('From',{exact:true})).toHaveValue('2026-12-01');
+    await expect(panel.getByRole('button',{name:'#shared',exact:true})).toHaveAttribute('aria-pressed','true');
+    await panel.getByRole('button',{name:'Reset',exact:true}).click();
+    await expect(panel.getByRole('tab',{name:'All time',exact:true})).toHaveAttribute('aria-selected','true');
+    await expect(panel.getByRole('tab',{name:'All',exact:true})).toHaveAttribute('aria-selected','true');
+    await expect(panel.getByRole('button',{name:'Food',exact:true})).toHaveAttribute('aria-pressed','false');
+    await panel.getByRole('button',{name:'Done',exact:true}).click();
+    await expect(trigger).toHaveText('Filters');
+    await expect(search).toHaveValue('fixture');
+    await expect(bar.getByRole('button',{name:'Table',exact:true})).toHaveAttribute('aria-pressed','true');
+    await expect.poll(()=>state.requests.some(q=>{const p=new URLSearchParams(q);return p.get('search')==='fixture'&&!p.get('type')&&!p.get('category')&&!p.get('startDate')&&!p.get('endDate')&&!q.includes('shared');})).toBe(true);
+    await expect(page.getByRole('button',{name:'Export CSV'})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Select',exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
     expect(state.unexpectedWrites).toEqual([]);
   });
 }

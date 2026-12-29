@@ -14,6 +14,7 @@ import type { BusinessLead } from '@/types/api';
 import { BusinessDetailDrawer } from '@/features/vendor/BusinessDetailDrawer';
 import { RetryErrorState } from '@/design-system/components/Feedback';
 import { BusinessNavTabs } from '@/features/vendor/BusinessNavTabs';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -267,8 +268,15 @@ function LeadWorkspace({ id, scope, region,zone }: { id: string; scope: QuerySco
         ))}
       </div>
 
-      <div className="flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-center sm:justify-between"
-        style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
+      <div className="border-b pb-3" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
+        <FilterBar
+          searchValue={search}
+          onSearchChange={value => { setSearch(value); setCurrentPage(1); setSelectedLeadId(null); }}
+          searchPlaceholder="Search customers or messages"
+          searchLabel="Search customer inquiries"
+          activeFilterCount={Number(statusFilter !== 'all') + Number(followUpFilter !== 'all')}
+          onResetFilters={() => { setStatusFilter('all'); setFollowUpFilter('all'); setCurrentPage(1); setSelectedLeadId(null); }}
+        >
         <div className="flex flex-wrap items-center gap-1">
         {LEAD_STATUSES.map((status) => (
           <button
@@ -301,29 +309,6 @@ function LeadWorkspace({ id, scope, region,zone }: { id: string; scope: QuerySco
           </button>
         ))}
         </div>
-        <label
-          className="flex min-h-10 items-center gap-2 rounded-lg border px-3 sm:w-72"
-          style={{
-            borderColor: 'var(--token-semantic-colors-border-default)',
-            backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-          }}
-        >
-          <AppIcon name="search" size={15} color="var(--token-semantic-colors-text-tertiary)" />
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setCurrentPage(1);
-              setSelectedLeadId(null);
-            }}
-            placeholder="Search customers or messages"
-            aria-label="Search customer inquiries"
-            className="min-w-0 flex-1 bg-surface text-xs text-primary outline-none placeholder:text-tertiary"
-          />
-        </label>
-      </div>
-
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-default p-3">
         <label htmlFor="inquiry-follow-up-filter" className="text-xs font-semibold text-secondary">Follow-up date ({zone??'UTC'})</label>
         <select id="inquiry-follow-up-filter" value={followUpFilter} disabled={!hasFollowUpProof && followUpFilter === 'all'}
@@ -332,8 +317,15 @@ function LeadWorkspace({ id, scope, region,zone }: { id: string; scope: QuerySco
           <option value="all">All dates</option><option value="today">Due today ({zone??'UTC'})</option><option value="overdue">Overdue ({zone??'UTC'})</option>
         </select>
         <span className="text-xs text-secondary">
-          {verified && !hasFollowUpProof ? 'Follow-up dates unavailable on this server.' : zone?`Internal reminders only. Today: ${calendarDay} in ${zone}.`:'Internal reminders only. Listing zone unavailable; date comparisons use explicit UTC.'}
+          {verified && !hasFollowUpProof ? 'Date filtering is disabled.' : zone?`Internal reminders only. Today: ${calendarDay} in ${zone}.`:'Internal reminders only. Listing zone unavailable; date comparisons use explicit UTC.'}
         </span>
+      </div>
+        </FilterBar>
+        {verified && !hasFollowUpProof ? (
+          <p role="status" className="mt-2 text-xs text-secondary">
+            Follow-up dates unavailable on this server.
+          </p>
+        ) : null}
       </div>
 
       {loading ? (

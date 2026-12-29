@@ -630,11 +630,13 @@ test('WEB-62 next follow-up uses verified listing dates, UTC due filters and exp
   await page.goto('/vendor/businesses/biz_qa/leads');
   const filter=page.getByLabel('Follow-up date (UTC)',{exact:true});
   await expect(page.getByRole('row',{name:/Active fixture/})).toContainText('Not scheduled');
+  await page.getByTestId('compact-filter-bar').getByRole('button',{name:/^Filters/}).click();
   await filter.selectOption('today');await expect(page.getByRole('row',{name:/Due fixture/})).toBeVisible();
   await expect(page.getByRole('row',{name:/Closed fixture/})).toHaveCount(0);
   await filter.selectOption('overdue');await expect(page.getByRole('row',{name:/Overdue fixture/})).toBeVisible();
   await expect(page.getByRole('row',{name:/Converted fixture/})).toHaveCount(0);
   await filter.selectOption('all');
+  await page.getByRole('dialog',{name:'Filters',exact:true}).getByRole('button',{name:'Done',exact:true}).click();
   const activeRow=page.getByRole('row',{name:/Active fixture/});
   await activeRow.click();
   const dialog=page.getByRole('dialog');
@@ -660,6 +662,9 @@ test('WEB-62 next follow-up uses verified listing dates, UTC due filters and exp
   ]);
   expect(unexpected).toEqual([]);
   legacy=true;await page.reload();await expect(page.getByText('Follow-up dates unavailable on this server.')).toBeVisible();
-  await expect(filter).toBeDisabled();await activeRow.click();
+  await page.getByTestId('compact-filter-bar').getByRole('button',{name:/^Filters/}).click();
+  await expect(filter).toBeDisabled();
+  await page.getByRole('dialog',{name:'Filters',exact:true}).getByRole('button',{name:'Done',exact:true}).click();
+  await activeRow.click();
   await expect(dialog.getByLabel('Next follow-up date (UTC)')).toHaveCount(0);
 });

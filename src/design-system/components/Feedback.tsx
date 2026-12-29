@@ -23,9 +23,10 @@ export function Skeleton({
   return (
     <div
       aria-hidden="true"
-      className={`animate-pulse ${className}`}
+      className={`animate-pulse motion-reduce:animate-none ${className}`}
       style={{
         width: typeof width === 'number' ? `${width}px` : width,
+        maxWidth: '100%',
         height: typeof height === 'number' ? `${height}px` : height,
         borderRadius: 'var(--token-semantic-radii-control)',
         backgroundColor: 'var(--token-semantic-colors-skeleton-base)',
@@ -33,6 +34,61 @@ export function Skeleton({
         ...style,
       }}
     />
+  );
+}
+
+/** Loading placeholders retain the shape and spacing of the actual record list. */
+export function SkeletonList({
+  label = 'Loading records…',
+  kind = 'person',
+  rows = 4,
+  announce = true,
+}: {
+  label?: string;
+  kind?: 'person' | 'expense' | 'table';
+  rows?: number;
+  announce?: boolean;
+}) {
+  return (
+    <div
+      role={announce ? 'status' : undefined}
+      aria-label={announce ? label : undefined}
+      aria-busy={announce || undefined}
+      className="min-w-0 space-y-2.5"
+      data-testid="skeleton-list"
+    >
+      {announce ? <p className="px-1 text-xs font-semibold text-secondary">{label}</p> : null}
+      {kind === 'table' ? (
+        <div aria-hidden="true" className="flex items-center justify-between gap-3 border-b px-3 py-2 border-default">
+          {[22, 34, 21, 14].map((w, i) => <Skeleton key={i} width={`${w}%`} height={12} />)}
+        </div>
+      ) : kind === 'expense' ? <Skeleton width="30%" height={12} /> : null}
+      {Array.from({length: rows}, (_, i) => (
+        <div
+          key={i}
+          aria-hidden="true"
+          className="flex min-w-0 items-center gap-3 border p-3 sm:gap-4"
+          style={{
+            borderRadius: 'var(--token-semantic-radii-control)',
+            borderColor: 'var(--token-semantic-colors-border-subtle)',
+            backgroundColor: 'var(--token-semantic-colors-surface-raised)',
+          }}
+        >
+          {kind === 'table' ? <Skeleton width="16%" height={14} /> : (
+            <Skeleton width={kind === 'person' ? 38 : 42} height={kind === 'person' ? 38 : 42} className="shrink-0" style={kind === 'person' ? {borderRadius: '50%'} : undefined} />
+          )}
+          <div className="min-w-0 flex-1 space-y-2">
+            <Skeleton width={i % 2 === 0 ? '66%' : '52%'} height={14} />
+            <Skeleton width={i % 2 === 0 ? '42%' : '56%'} height={10} />
+          </div>
+          {kind === 'table' ? <div className="hidden flex-1 gap-4 sm:flex"><Skeleton width="46%" height={12} /><Skeleton width="42%" height={18} /></div> : null}
+          <div className="flex w-16 shrink-0 flex-col items-end gap-2 sm:w-24">
+            <Skeleton width="85%" height={15} />
+            <Skeleton width="60%" height={10} />
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 

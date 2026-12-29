@@ -175,10 +175,9 @@ export default function AdminReservationsPage() {
           setPage(1);
         }}
         searchPlaceholder="Search venue, voucher, or service..."
-        activeFilterCount={(statusFilter !== 'ALL' ? 1 : 0) + (search ? 1 : 0)}
+        activeFilterCount={Number(statusFilter !== 'ALL')}
         onResetFilters={() => {
           setStatusFilter('ALL');
-          setSearch('');
           setPage(1);
         }}
         sheetTitle="Filter Reservations"

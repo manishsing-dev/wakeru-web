@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   BackgroundPattern,
@@ -11,7 +11,6 @@ import { AppIcon } from './AppIcon';
 import { Badge } from './Badge';
 import { Button } from './Button';
 import { EmptyState, RetryErrorState, Skeleton } from './Feedback';
-import { Modal } from './Modal';
 import { ScrollableTabs } from './SegmentedControl';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './Table';
 
@@ -152,129 +151,7 @@ export function ChipFilterStrip<K extends string = string>({
   );
 }
 
-export function FilterBar({
-  searchValue,
-  onSearchChange,
-  searchPlaceholder = 'Search…',
-  activeFilterCount = 0,
-  onResetFilters,
-  children,
-  trailing,
-  sheetTitle = 'Filters',
-}: {
-  searchValue?: string;
-  onSearchChange?: (next: string) => void;
-  searchPlaceholder?: string;
-  activeFilterCount?: number;
-  onResetFilters?: () => void;
-  children?: React.ReactNode;
-  trailing?: React.ReactNode;
-  sheetTitle?: string;
-}) {
-  const [sheetOpen, setSheetOpen] = useState(false);
-
-  return (
-    <div
-      className="flex flex-col"
-      style={{ gap: 'var(--token-primitive-spacing-2)' }}
-    >
-      <div
-        className="flex flex-wrap items-center"
-        style={{ gap: 'var(--token-primitive-spacing-2)' }}
-      >
-        {onSearchChange !== undefined ? (
-          <label
-            className="flex min-w-44 flex-1 items-center border"
-            style={{
-              minHeight: 'var(--token-semantic-sizes-touch-target-min)',
-              paddingInline: 'var(--token-primitive-spacing-3)',
-              gap: 'var(--token-primitive-spacing-2)',
-              borderRadius: 'var(--token-semantic-radii-control)',
-              backgroundColor: 'var(--token-component-colors-input-background)',
-              borderColor: 'var(--token-component-colors-input-border)',
-              color: 'var(--token-semantic-colors-text-tertiary)',
-            }}
-          >
-            <AppIcon name="search" size={15} />
-            <input
-              type="search"
-              value={searchValue ?? ''}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder={searchPlaceholder}
-              aria-label={searchPlaceholder}
-              className="min-w-0 flex-1 self-stretch bg-transparent outline-none"
-              style={{
-                minHeight: 'var(--token-semantic-sizes-touch-target-min)',
-                fontSize: 'var(--token-semantic-typography-body-size)',
-                color: 'var(--token-component-colors-input-text)',
-              }}
-            />
-          </label>
-        ) : null}
-
-        {children ? (
-          <>
-            <div
-              className="hidden md:flex flex-wrap items-center"
-              style={{ gap: 'var(--token-primitive-spacing-2)' }}
-            >
-              {children}
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="md:hidden"
-              onClick={() => setSheetOpen(true)}
-              leftIcon={<AppIcon name="sliders" size={14} />}
-            >
-              {sheetTitle}
-              {activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
-            </Button>
-          </>
-        ) : null}
-
-        {trailing}
-      </div>
-
-      {children ? (
-        <Modal
-          isOpen={sheetOpen}
-          onClose={() => setSheetOpen(false)}
-          variant="sheet"
-          size="md"
-          title={sheetTitle}
-          footer={
-            <div className="flex w-full items-center justify-between" style={{ gap: 'var(--token-primitive-spacing-2)' }}>
-              {onResetFilters ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    onResetFilters();
-                    setSheetOpen(false);
-                  }}
-                >
-                  Reset
-                </Button>
-              ) : (
-                <span />
-              )}
-              <Button type="button" variant="primary" size="sm" onClick={() => setSheetOpen(false)}>
-                Apply filters
-              </Button>
-            </div>
-          }
-        >
-          <div className="flex flex-col" style={{ gap: 'var(--token-primitive-spacing-3)' }}>
-            {children}
-          </div>
-        </Modal>
-      ) : null}
-    </div>
-  );
-}
+export { FilterBar } from './FilterBar';
 
 export interface ResponsiveColumn<T> {
   key: string;

@@ -155,6 +155,8 @@ function ScopedAdminPayoutsPage({scope}:{scope:NonNullable<ReturnType<typeof use
               setAccountsPage(1);
             }}
             searchPlaceholder="Search partner email, UPI, or holder..."
+            activeFilterCount={Number(kycFilter !== 'ALL')}
+            onResetFilters={() => { setKycFilter('ALL'); setAccountsPage(1); }}
           >
             <ChipFilterStrip<KycFilter>
               ariaLabel="Filter payout accounts by KYC status"

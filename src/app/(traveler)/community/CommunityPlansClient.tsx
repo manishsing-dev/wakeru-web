@@ -15,6 +15,7 @@ import { TemplateCard } from './TemplateCard';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type { CommunityBlueprint, CommunityFeedFilters } from '@/types/community.types';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -267,34 +268,33 @@ export function CommunityPlansClient() {
       ) : (
         <>
           <div className="space-y-3">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <div className="sm:col-span-2">
-                <Input
-                  placeholder="Search destinations or themes"
-                  value={searchText}
-                  onChangeText={value => { setSearchText(value.slice(0, 100)); setPage(1); }}
-                />
-              </div>
+            <FilterBar
+              searchValue={searchText}
+              onSearchChange={value => { setSearchText(value.slice(0, 100)); setPage(1); }}
+              searchPlaceholder="Search destinations or themes"
+              activeFilterCount={Number(Boolean(styleTag.trim())) + Number(activeFilter !== 'all')}
+              onResetFilters={() => { setStyleTag(''); setActiveFilter('all'); setPage(1); }}
+              trailing={
+              <select aria-label="Sort templates" className="min-h-11 rounded-xl border bg-transparent px-3" value={sort}
+                onChange={e => { setSort(e.target.value === 'popular' ? 'popular' : 'newest'); setPage(1); }}>
+                <option value="newest">Newest first</option>
+                <option value="popular">Most used</option>
+              </select>
+              }
+            >
               <Input
                 placeholder="Style tag (e.g. coastal, solo)"
                 aria-label="Filter by traveler style tag"
                 value={styleTag}
                 onChangeText={value => { setStyleTag(value.slice(0, 32)); setPage(1); }}
               />
-            </div>
             <ScrollableTabs<FeedFilterKey>
               tabs={FEED_FILTERS}
               activeKey={activeFilter}
               onChange={value => { setActiveFilter(value); setPage(1); }}
             />
-            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            </FilterBar>
               <span aria-live="polite">{isLoading ? 'Finding templates…' : formatTemplateCount(data?.pagination?.total ?? blueprints.length, language)}</span>
-              <select aria-label="Sort templates" className="min-h-11 rounded-xl border bg-transparent px-3" value={sort}
-                onChange={e => { setSort(e.target.value === 'popular' ? 'popular' : 'newest'); setPage(1); }}>
-                <option value="newest">Newest first</option>
-                <option value="popular">Most used</option>
-              </select>
-            </div>
           </div>
 
           {isLoading && !hasCached ? (

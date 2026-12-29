@@ -14,6 +14,7 @@ import { TripExpenseTimeline } from '../trips/[id]/TripExpenseTimeline';
 import type { IExpense } from '@/types/expense.types';
 import { HeroHorizonBackdrop } from '@/components/dashboard/DashboardArtwork';
 import { BackgroundPattern } from '@/components/background-patterns';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -22,6 +23,7 @@ import {
   EmptyState,
   RetryErrorState,
   Skeleton,
+  SkeletonList,
 } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { LedgerPaginationFooter } from '@/design-system/components/LedgerPaginationFooter';
@@ -201,6 +203,8 @@ export function ExpensesTabClient() {
     data: dashData,
     isLoading: isDashboardLoading,
     isError: isDashboardError,
+    fetchStatus: dashboardFetchStatus,
+    refetch: refetchDashboardBalances,
   } = useDashboardBalances();
   const dateRange = useMemo(
     () => getDateRange(datePreset, customStartDate, customEndDate),
@@ -212,6 +216,9 @@ export function ExpensesTabClient() {
     data,
     isLoading,
     isError,
+    fetchStatus,
+    isPlaceholderData,
+    isFetching,
     error,
     hasNextPage,
     fetchNextPage,
@@ -269,7 +276,7 @@ export function ExpensesTabClient() {
   }, [allExpenses, identityIds, filterType, sortBy]);
 
   const balances = dashData?.balances;
-  const groups = balances?.byCurrency ?? [];
+  const groups = Array.isArray(balances?.byCurrency) ? balances.byCurrency : [];
   const mixed = balances?.status === 'mixed' || groups.length > 1;
   const expenseCurrencies = new Set(allExpenses.map((item) =>
     item.amountBase != null ? item.baseCurrency || balances?.baseCurrency : item.localCurrency || item.currency,
@@ -318,8 +325,18 @@ export function ExpensesTabClient() {
 
   const isExpensesPending = isLoading && !data;
   const isBalancesPending = isDashboardLoading && !balances;
-  const isExpensesUnavailable = isError && !data;
-  const isBalancesUnavailable = isDashboardError && !balances;
+  const hasExpenseRecords = Boolean(data?.pages.length && data.pages.every(page =>
+    Array.isArray(page?.expenses) || Array.isArray(page?.items)));
+  const isExpensesUnavailable = !isExpensesPending && (!hasExpenseRecords || ((isError || fetchStatus === 'paused') && !data));
+  const currencyValid = (value: unknown): value is string => typeof value === 'string' && /^[A-Z]{3}$/.test(value);
+  const amountValid = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
+  const verifiedBalance = mixed ? (
+    groups.length > 0 && groups.every(group => Boolean(group) && currencyValid(group.baseCurrency) &&
+      amountValid(group.totalOwed) && amountValid(group.totalLent)) &&
+    new Set(groups.map(group => group.baseCurrency)).size === groups.length
+  ) : Boolean(balances && currencyValid(balances.baseCurrency) && amountValid(balances.totalOwed) && amountValid(balances.totalLent));
+  const isBalancesUnavailable = !isBalancesPending && (isDashboardError || dashboardFetchStatus === 'paused' || !verifiedBalance);
+
 
   const summaryCards: Array<{
     key: ExpenseFilterType;
@@ -339,7 +356,7 @@ export function ExpensesTabClient() {
       tone: 'primary',
       isPending: isExpensesPending,
       isUnavailable: isExpensesUnavailable,
-      isStale: Boolean(isError && data),
+      isStale: Boolean((isError || isPlaceholderData) && data),
     },
     {
       key: 'you_paid',
@@ -556,18 +573,39 @@ export function ExpensesTabClient() {
       </div>
 
       {/* Search + Compact Filters & Sort Toolbar */}
-      <Card variant="outlined" padding="sm" className="shrink-0 space-y-3">
-        <div className="grid grid-cols-1 items-center gap-2.5 lg:grid-cols-12">
-          <div className="lg:col-span-4">
-            <Input
-              placeholder="Search description, trip, or category..."
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              leftIcon={<AppIcon name="search" size={15} />}
+      <Card variant="outlined" padding="sm" className="shrink-0">
+        <FilterBar
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Search description, trip, or category..."
+          activeFilterCount={Number(filterType !== 'all') + Number(datePreset !== 'all')}
+          onResetFilters={() => {
+            setFilterType('all');
+            setDatePreset('all');
+            setCustomStartDate('');
+            setCustomEndDate('');
+          }}
+          trailing={
+            <>
+            <select
+              aria-label="Sort expenses"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              className="min-w-0 border px-3 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+              style={TOKEN_SELECT_STYLE}
+            >
+              <option value="date_desc">Newest First</option>
+              <option value="amount_desc">Highest Amount</option>
+              <option value="amount_asc">Lowest Amount</option>
+            </select>
+            <ViewModeToggle
+              value={viewMode}
+              onChange={setViewMode}
+              ariaLabel="Switch expenses view"
             />
-          </div>
-
-          <div className="lg:col-span-4">
+            </>
+          }
+        >
             <ScrollableTabs
               tabs={FILTER_TABS}
               activeKey={filterType}
@@ -575,14 +613,11 @@ export function ExpensesTabClient() {
               size="sm"
               ariaLabel="Filter expenses"
             />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 lg:col-span-4 lg:flex-nowrap">
             <select
               aria-label="Filter expenses by date range"
               value={datePreset}
               onChange={(e) => setDatePreset(e.target.value as DatePreset)}
-              className="min-w-0 flex-1 border px-3 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+              className="min-w-0 w-full border px-3 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
               style={TOKEN_SELECT_STYLE}
             >
               {DATE_PRESETS.map((preset) => (
@@ -591,27 +626,6 @@ export function ExpensesTabClient() {
                 </option>
               ))}
             </select>
-
-            <select
-              aria-label="Sort expenses"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="min-w-0 flex-1 border px-3 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
-              style={TOKEN_SELECT_STYLE}
-            >
-              <option value="date_desc">Newest First</option>
-              <option value="amount_desc">Highest Amount</option>
-              <option value="amount_asc">Lowest Amount</option>
-            </select>
-
-            <ViewModeToggle
-              value={viewMode}
-              onChange={setViewMode}
-              ariaLabel="Switch expenses view"
-            />
-          </div>
-        </div>
-
         {datePreset === 'custom' ? (
           <div
             className="grid grid-cols-1 gap-3 border-t pt-3 sm:grid-cols-2"
@@ -633,18 +647,26 @@ export function ExpensesTabClient() {
             />
           </div>
         ) : null}
+        </FilterBar>
       </Card>
+
+      {isBalancesUnavailable ? (
+        <div role="status" className="flex items-center justify-between gap-2 text-xs text-secondary">
+          <span>Current balances unavailable.</span>
+          <Button size="sm" variant="outline" onClick={() => void refetchDashboardBalances()}>
+            Retry balances
+          </Button>
+        </div>
+      ) : null}
+      {isPlaceholderData && isFetching ? <p role="status" className="text-xs text-secondary">Updating results… previous results shown until refreshed.</p> : null}
 
       {/* Expense List / Table Container */}
       <div className="w-full min-w-0 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
         {isLoading ? (
-          <div className="space-y-3 overflow-y-auto">
-            <Skeleton height={84} />
-            <Skeleton height={84} />
-            <Skeleton height={84} />
-            <Skeleton height={84} />
+          <div className="overflow-y-auto">
+            <SkeletonList label="Loading expenses…" kind={viewMode === 'table' ? 'table' : 'expense'} />
           </div>
-        ) : isError ? (
+        ) : isExpensesUnavailable || isError ? (
           <div className="overflow-y-auto">
             <RetryErrorState
               title="Unable to load expenses"
@@ -653,6 +675,7 @@ export function ExpensesTabClient() {
                   ? error.message
                   : 'Check your connection and try again.'
               }
+              isRetrying={isFetching}
               onRetry={() => void refetch()}
             />
           </div>

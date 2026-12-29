@@ -58,8 +58,12 @@ export function configureQa() {
   if (mode !== 'true') throw new Error('Invalid WAKERU_QA_MODE');
   const site = origin('QA_SITE_ORIGIN');
   const api = origin('QA_API_ORIGIN');
-  process.env.WAKERU_API_BASE_URL = api + '/api/v1';
-  process.env.NEXT_PUBLIC_SITE_URL = site;
-  process.env.NEXT_PUBLIC_API_BASE_URL = '/api/v1';
+  // Next substitutes direct NEXT_PUBLIC_ property references, including
+  // aliases, in bundled modules. Object keys are not property references.
+  Object.assign(process.env, {
+    WAKERU_API_BASE_URL: api + '/api/v1',
+    NEXT_PUBLIC_SITE_URL: site,
+    NEXT_PUBLIC_API_BASE_URL: '/api/v1',
+  });
   assertTestApiTarget();
 }

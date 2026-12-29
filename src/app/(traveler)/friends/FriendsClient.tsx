@@ -10,11 +10,12 @@ import { formatCurrency, formatShortDate, getInitials } from '@/lib/formatters';
 import { friendBalances, friendNet, type FriendBalance } from '@/lib/friendBalances';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
-import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState, Skeleton, SkeletonList } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
@@ -387,11 +388,11 @@ export function FriendsClient() {
   });
 
   // Normalized lists
-  const friends = useMemo(() => friendsQuery.data?.friends ?? [], [friendsQuery.data]);
-  const requests = useMemo(() => requestsQuery.data?.requests ?? [], [requestsQuery.data]);
+  const friends = useMemo(() => Array.isArray(friendsQuery.data?.friends) ? friendsQuery.data.friends : [], [friendsQuery.data]);
+  const requests = useMemo(() => Array.isArray(requestsQuery.data?.requests) ? requestsQuery.data.requests : [], [requestsQuery.data]);
   const invites = useMemo(
     () =>
-      (invitesQuery.data?.invites ?? []).filter(
+      (Array.isArray(invitesQuery.data?.invites) ? invitesQuery.data.invites : []).filter(
         (invite) =>
           !invite.isSentByMe &&
           !invite.respondedAt &&
@@ -400,9 +401,21 @@ export function FriendsClient() {
     [invitesQuery.data],
   );
   const suggestions = useMemo(
-    () => suggestionsQuery.data?.suggestions ?? [],
+    () => Array.isArray(suggestionsQuery.data?.suggestions) ? suggestionsQuery.data.suggestions : [],
     [suggestionsQuery.data],
   );
+
+  type LoadState = 'loading' | 'unavailable' | 'ready';
+  const loadState = (valid: boolean, pending: boolean, failed: boolean, paused: boolean): LoadState =>
+    failed || (!valid && paused) ? 'unavailable' : valid ? 'ready' : pending ? 'loading' : 'unavailable';
+  const friendsState = loadState(Array.isArray(friendsQuery.data?.friends), friendsQuery.isPending, friendsQuery.isError, friendsQuery.fetchStatus === 'paused');
+  const requestsState = loadState(Array.isArray(requestsQuery.data?.requests), requestsQuery.isPending, requestsQuery.isError, requestsQuery.fetchStatus === 'paused');
+  const invitesState = loadState(Array.isArray(invitesQuery.data?.invites), invitesQuery.isPending, invitesQuery.isError, invitesQuery.fetchStatus === 'paused');
+  const suggestionsState = loadState(Array.isArray(suggestionsQuery.data?.suggestions), suggestionsQuery.isPending, suggestionsQuery.isError, suggestionsQuery.fetchStatus === 'paused');
+  const suggestionStates = [friendsState, requestsState, suggestionsState];
+  const suggestionLoading = suggestionStates.includes('loading');
+  const suggestionUnavailable = suggestionStates.includes('unavailable');
+  const countLabel = (state: LoadState, length: number) => state === 'ready' ? length : state === 'loading' ? '…' : '—';
 
   // Split incoming vs sent requests cleanly
   const userNameLower = user?.name?.toLowerCase();
@@ -502,51 +515,26 @@ export function FriendsClient() {
   const tabs: Array<{
     key: FriendsTab;
     label: string;
-    count: number;
+    count: number | string;
     icon: React.ComponentProps<typeof AppIcon>['name'];
     highlight?: boolean;
   }> = [
-    { key: 'friends', label: 'Companions', count: friends.length, icon: 'users' },
+    { key: 'friends', label: 'Companions', count: countLabel(friendsState, friends.length), icon: 'users' },
     {
       key: 'requests',
       label: 'Requests',
-      count: requests.length,
+      count: countLabel(requestsState, requests.length),
       icon: 'user-plus',
-      highlight: incomingRequests.length > 0,
+      highlight: requestsState === 'ready' && incomingRequests.length > 0,
     },
     {
       key: 'invites',
       label: 'Trip Invites',
-      count: invites.length,
+      count: countLabel(invitesState, invites.length),
       icon: 'mail',
-      highlight: invites.length > 0,
+      highlight: invitesState === 'ready' && invites.length > 0,
     },
   ];
-
-  const isInitialLoading =
-    friendsQuery.isLoading && requestsQuery.isLoading && invitesQuery.isLoading;
-
-  if (isInitialLoading) {
-    return (
-      <div className="mx-auto w-full max-w-6xl space-y-4">
-        <Skeleton height={56} />
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Skeleton height={78} />
-          <Skeleton height={78} />
-          <Skeleton height={78} />
-          <Skeleton height={78} />
-        </div>
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="lg:col-span-8">
-            <Skeleton height={340} />
-          </div>
-          <div className="lg:col-span-4">
-            <Skeleton height={340} />
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">
@@ -586,6 +574,7 @@ export function FriendsClient() {
         {[
           {
             label: 'Companions',
+            state: friendsState,
             value: String(friends.length),
             sub: friends.length === 1 ? 'Active connection' : 'Active connections',
             icon: 'users' as const,
@@ -593,6 +582,7 @@ export function FriendsClient() {
           },
           {
             label: 'Pending Requests',
+            state: requestsState,
             value: String(requests.length),
             sub: `${incomingRequests.length} incoming · ${sentRequests.length} sent`,
             icon: 'user-plus' as const,
@@ -600,6 +590,7 @@ export function FriendsClient() {
           },
           {
             label: 'Trip Invites',
+            state: invitesState,
             value: String(invites.length),
             sub: invites.length > 0 ? 'Awaiting response' : 'All caught up',
             icon: 'mail' as const,
@@ -607,6 +598,7 @@ export function FriendsClient() {
           },
           {
             label: 'Net Balance',
+            state: friendsState,
             value: !totals ? 'Unavailable' : multiple ? `${totals.size} currencies` : `${netIsZero ? '' : netIsPositive ? '+' : '-'}${formatCurrency(
               Math.abs(totalNetBalance),
               netCurrency,
@@ -643,6 +635,15 @@ export function FriendsClient() {
               />
             </div>
 
+            {kpi.state === 'loading' ? (
+              <div role="status" aria-label={`Loading ${kpi.label}`} className="space-y-1.5">
+                <Skeleton width="48%" height={20} />
+                <Skeleton width="74%" height={12} />
+              </div>
+            ) : kpi.state === 'unavailable' ? (
+              <p className="text-xs font-semibold text-secondary">Unavailable</p>
+            ) : (
+              <>
             <p
               className="truncate text-lg font-extrabold tracking-tight tabular-nums sm:text-xl"
               style={{
@@ -664,6 +665,8 @@ export function FriendsClient() {
             >
               {kpi.sub}
             </p>
+              </>
+            )}
           </Card>
         ))}
       </div>
@@ -729,14 +732,38 @@ export function FriendsClient() {
               })}
             </div>
 
-            {activeTab === 'friends' && friends.length > 0 ? (
-              <div className="flex items-center gap-1">
+          </div>
+
+          <div className="space-y-4 p-4 sm:p-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+            {/* TAB 1: COMPANIONS */}
+            {activeTab === 'friends' ? (
+              friendsState === 'loading' ? (
+                <SkeletonList label="Loading companions…" />
+              ) : friendsState === 'unavailable' ? (
+                <RetryErrorState
+                  title="Could not load companions"
+                  message="Please try again."
+                  isRetrying={friendsQuery.isFetching}
+                  onRetry={() => void friendsQuery.refetch()}
+                />
+              ) : (
+                <div className="space-y-3.5">
+                  {friends.length > 0 ? (
+                    <FilterBar
+                      searchValue={searchQuery}
+                      onSearchChange={setSearchQuery}
+                      searchPlaceholder="Search companions by name or email..."
+                      activeFilterCount={Number(friendFilter !== 'all')}
+                      onResetFilters={() => setFriendFilter('all')}
+                    >
+              <div role="group" aria-label="Filter companions" className="flex flex-wrap items-center gap-1">
                 {(['all', 'unsettled', 'muted'] as const).map((filterKey) => {
                   const active = friendFilter === filterKey;
                   return (
                     <button
                       key={filterKey}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setFriendFilter(filterKey)}
                       className="cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-semibold capitalize transition-colors"
                       style={{
@@ -756,27 +783,7 @@ export function FriendsClient() {
                   );
                 })}
               </div>
-            ) : null}
-          </div>
-
-          <div className="space-y-4 p-4 sm:p-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
-            {/* TAB 1: COMPANIONS */}
-            {activeTab === 'friends' ? (
-              friendsQuery.isError ? (
-                <RetryErrorState
-                  title="Could not load companions"
-                  message="Please try again."
-                  onRetry={() => void friendsQuery.refetch()}
-                />
-              ) : (
-                <div className="space-y-3.5">
-                  {friends.length > 0 ? (
-                    <Input
-                      placeholder="Search companions by name or email..."
-                      value={searchQuery}
-                      onChangeText={setSearchQuery}
-                      leftIcon={<AppIcon name="search" size={15} />}
-                    />
+                    </FilterBar>
                   ) : null}
 
                   {filteredFriends.length === 0 ? (
@@ -982,10 +989,13 @@ export function FriendsClient() {
 
             {/* TAB 2: CONNECTION REQUESTS */}
             {activeTab === 'requests' ? (
-              requestsQuery.isError ? (
+              requestsState === 'loading' ? (
+                <SkeletonList label="Loading requests…" />
+              ) : requestsState === 'unavailable' ? (
                 <RetryErrorState
                   title="Could not load requests"
                   message="Please try again."
+                  isRetrying={requestsQuery.isFetching}
                   onRetry={() => void requestsQuery.refetch()}
                 />
               ) : requests.length === 0 ? (
@@ -1172,10 +1182,13 @@ export function FriendsClient() {
 
             {/* TAB 3: TRIP INVITES */}
             {activeTab === 'invites' ? (
-              invitesQuery.isError ? (
+              invitesState === 'loading' ? (
+                <SkeletonList label="Loading trip invites…" />
+              ) : invitesState === 'unavailable' ? (
                 <RetryErrorState
                   title="Could not load trip invites"
                   message="Please try again."
+                  isRetrying={invitesQuery.isFetching}
                   onRetry={() => void invitesQuery.refetch()}
                 />
               ) : invites.length === 0 ? (
@@ -1297,19 +1310,26 @@ export function FriendsClient() {
                   People from your shared trips
                 </Typography>
               </div>
-              {visibleSuggestions.length > 0 ? (
+              {!suggestionLoading && !suggestionUnavailable && visibleSuggestions.length > 0 ? (
                 <Badge variant="neutral" size="sm">
                   {visibleSuggestions.length}
                 </Badge>
               ) : null}
             </div>
 
-            {suggestionsQuery.isLoading ? (
-              <div className="space-y-2.5">
-                <Skeleton height={54} />
-                <Skeleton height={54} />
-                <Skeleton height={54} />
-              </div>
+            {suggestionUnavailable ? (
+              <RetryErrorState
+                title="Suggestions unavailable"
+                message="Could not verify your travel circle. Please retry."
+                onRetry={() => {
+                  if (suggestionsState === 'unavailable') void suggestionsQuery.refetch();
+                  if (friendsState === 'unavailable') void friendsQuery.refetch();
+                  if (requestsState === 'unavailable') void requestsQuery.refetch();
+                }}
+                isRetrying={suggestionsQuery.isFetching || friendsQuery.isFetching || requestsQuery.isFetching}
+              />
+            ) : suggestionLoading ? (
+              <SkeletonList label="Loading suggested companions…" rows={3} />
             ) : visibleSuggestions.length === 0 ? (
               <div
                 className="border border-dashed px-3 py-6 text-center text-xs"

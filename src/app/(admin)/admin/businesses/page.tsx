@@ -572,7 +572,7 @@ function AdminBusinessesWorkspace({scope,region}:{scope:QueryScope;region:Region
     [handleToggleVendor],
   );
 
-  const bizFilterCount = (bizFilter !== 'ALL' ? 1 : 0) + (bizSearch ? 1 : 0);
+  const bizFilterCount = Number(bizFilter !== 'ALL');
 
   return (
     <div className="space-y-4">
@@ -611,7 +611,9 @@ function AdminBusinessesWorkspace({scope,region}:{scope:QueryScope;region:Region
             searchValue={serviceSearch}
             onSearchChange={setServiceSearch}
             searchPlaceholder="Search services or business name..."
-          />
+            activeFilterCount={Number(serviceFilter !== 'ALL')}
+            onResetFilters={() => setServiceFilter('ALL')}
+          >
           <ChipFilterStrip<ServiceQueueFilter>
             ariaLabel="Service review status"
             options={[
@@ -623,6 +625,7 @@ function AdminBusinessesWorkspace({scope,region}:{scope:QueryScope;region:Region
             activeKey={serviceFilter}
             onChange={setServiceFilter}
           />
+          </FilterBar>
           {servicesQueueQuery.isLoading ? (
             <Skeleton height={160} />
           ) : servicesQueueQuery.isError ? (
@@ -722,7 +725,6 @@ function AdminBusinessesWorkspace({scope,region}:{scope:QueryScope;region:Region
             activeFilterCount={bizFilterCount}
             onResetFilters={() => {
               setBizFilter('ALL');
-              setBizSearch('');
               setBizPage(1);
             }}
             sheetTitle="Filter Businesses"

@@ -58,8 +58,8 @@ export default function VendorBusinessesDirectoryPage() {
           searchValue={searchQuery}
           onSearchChange={(value)=>{setSearchQuery(value);setPage(1);}}
           searchPlaceholder="Search name, city, category..."
-          activeFilterCount={(statusFilter !== 'ALL' ? 1 : 0) + (searchQuery ? 1 : 0)}
-          onResetFilters={reset}
+          activeFilterCount={Number(statusFilter !== 'ALL')}
+          onResetFilters={()=>{setStatusFilter('ALL');setPage(1);}}
           sheetTitle="Filter Businesses"
         >
           <ChipFilterStrip<BusinessFilter>

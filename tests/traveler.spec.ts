@@ -36,7 +36,9 @@ test.describe('Traveler Experience & Trips Journey', () => {
     await expect(page.locator('h1')).toContainText('My Trip Portfolio');
 
     // Verify filter pills
-    await expect(page.getByRole('button', { name: 'All Trips' })).toBeVisible({ timeout: 10000 });
+    await page.getByTestId('compact-filter-bar').getByRole('button', {name:/^Filters/}).click();
+    await expect(page.getByRole('tab', { name: 'All Trips' })).toBeVisible({ timeout: 10000 });
+    await page.getByRole('dialog', {name:'Filters',exact:true}).getByRole('button', {name:'Done',exact:true}).click();
 
     // Verify at least one trip card is rendered
     const tripCard = page.locator('a[href*="/trips/trip_goa_2026"]');

@@ -7,13 +7,13 @@ import { useInfiniteTransactions } from '@/hooks/useFinance';
 import { dedupeClientFinanceTransactions } from '@/lib/financeDedupe';
 import { FilteredTransactionSummary } from '@/components/finance/FilteredTransactionSummary';
 import { useRegionStore } from '@/stores/region.store';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { GlassCard } from '@/design-system/components/GlassCard';
-import { Input } from '@/design-system/components/Input';
 import { SegmentedTabs } from '@/design-system/components/SegmentedControl';
 import { TransactionTimeline } from '@/design-system/components/TransactionTimeline';
 import { Typography } from '@/design-system/components/Typography';
@@ -207,8 +207,13 @@ export function FinanceTimelineClient() {
 
       {/* Pinned Filters + Search */}
       <GlassCard variant="subtle" padding="sm" className="shrink-0 rounded-2xl">
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
+        <FilterBar
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Search timeline entries..."
+          activeFilterCount={Number(filter !== 'all')}
+          onResetFilters={() => setFilter('all')}
+        >
             <SegmentedTabs<TimelineFilter>
               tabs={[
                 { key: 'all', label: 'All' },
@@ -221,15 +226,7 @@ export function FinanceTimelineClient() {
               compact
               ariaLabel="Filter timeline entries"
             />
-          </div>
-          <div className="w-full sm:w-72 md:w-80 shrink-0">
-            <Input
-              placeholder="Search timeline entries..."
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-            />
-          </div>
-        </div>
+        </FilterBar>
       </GlassCard>
 
       {/* Fixed-screen scrollable timeline area */}

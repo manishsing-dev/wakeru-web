@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   useBusinessCategories,
@@ -20,6 +20,7 @@ import { useWishlistStore } from '@/stores/wishlist.store';
 import type { Business } from '@/types/local.types';
 import { BalanceGlobeArtwork } from '@/components/dashboard/DashboardArtwork';
 import { BackgroundPattern } from '@/components/background-patterns';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -122,7 +123,6 @@ const SHARED_SELECT_STYLE: React.CSSProperties = {
 export default function DiscoverClientPage() {
   const router = useRouter();
   const { tMaster } = useTranslation();
-  const desktopTabsRef = useRef<HTMLDivElement | null>(null);
   const regionCode = useRegionStore((s) => s.regionCode);
   const regionMeta = getRegionMeta(regionCode);
   const [coordsOverride, setCoordsOverride] = useState<{ lat: number; lng: number } | null>(null);
@@ -138,7 +138,6 @@ export default function DiscoverClientPage() {
   const [checkOutDate, setCheckOutDate] = useState('');
   const [guestsCount, setGuestsCount] = useState('2');
   const [groupSplitSize, setGroupSplitSize] = useState(1);
-  const [showPlanningFilters, setShowPlanningFilters] = useState(false);
 
   const favoriteIds = useWishlistStore((s) => s.favoriteIds);
   const toggleFavorite = useWishlistStore((s) => s.toggleFavorite);
@@ -327,12 +326,6 @@ export default function DiscoverClientPage() {
     );
   };
 
-  const scrollDesktopCategories = (direction: -1 | 1) => {
-    const el = desktopTabsRef.current;
-    if (!el) return;
-    el.scrollBy({ left: direction * 220, behavior: 'smooth' });
-  };
-
   const heroCoverUrl =
     selectedCity !== 'ALL'
       ? getTripCoverImage({ title: selectedCity })
@@ -503,43 +496,38 @@ export default function DiscoverClientPage() {
           borderColor: 'var(--token-semantic-colors-border-subtle)',
         }}
       >
-        <div className="space-y-3.5">
-          {/* Row 1: Search + Mobile Planning Toggle + City & Sort */}
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12 md:items-center">
-            <div className="flex items-center gap-2 md:col-span-6">
-              <div className="flex-1 min-w-0">
-                <Input
-                  placeholder="Search stays, restaurants, tours, or cities..."
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  leftIcon={<AppIcon name="search" size={16} />}
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPlanningFilters((prev) => !prev)}
-                aria-expanded={showPlanningFilters}
-                aria-label="Toggle trip planning dates and split filters"
-                className="inline-flex shrink-0 items-center justify-center rounded-xl border sm:hidden cursor-pointer"
-                style={{
-                  width: 'var(--token-semantic-sizes-touch-target-min)',
-                  height: 'var(--token-semantic-sizes-touch-target-min)',
-                  borderColor: showPlanningFilters
-                    ? 'var(--token-semantic-colors-interaction-primary-default)'
-                    : 'var(--token-component-colors-input-border)',
-                  backgroundColor: showPlanningFilters
-                    ? 'var(--token-semantic-colors-interaction-primary-soft)'
-                    : 'var(--token-component-colors-input-background)',
-                  color: showPlanningFilters
-                    ? 'var(--token-semantic-colors-interaction-primary-default)'
-                    : 'var(--token-semantic-colors-text-secondary)',
-                }}
+        <FilterBar
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Search stays, restaurants, tours, or cities..."
+          activeFilterCount={Number(selectedCity !== 'ALL') + Number(category !== 'ALL') + Number(verifiedOnly) + Number(Boolean(checkInDate || checkOutDate)) + Number(guestsCount !== '2') + Number(groupSplitSize !== 1)}
+          onResetFilters={() => {
+            setSelectedCity('ALL');
+            setCategory('ALL');
+            setVerifiedOnly(false);
+            setCheckInDate('');
+            setCheckOutDate('');
+            setGuestsCount('2');
+            setGroupSplitSize(1);
+          }}
+          trailing={
+              <select
+                aria-label="Sort venues"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                className="max-w-full px-3 py-2 text-xs sm:text-sm font-medium focus:outline-none"
+                style={SHARED_SELECT_STYLE}
               >
-                <AppIcon name="sliders" size={16} />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 md:col-span-6">
+                <option value="recommended">Recommended</option>
+                <option value="distance">Nearest Distance</option>
+                <option value="rating">Highest Rated</option>
+                <option value="price_asc">Price: Low to High</option>
+                <option value="price_desc">Price: High to Low</option>
+              </select>
+          }
+        >
+          <label className="flex flex-col gap-1 text-sm font-semibold">
+            City
               <select
                 aria-label="Filter by city"
                 value={selectedCity}
@@ -553,31 +541,64 @@ export default function DiscoverClientPage() {
                   </option>
                 ))}
               </select>
+          </label>
+          <div className="space-y-2">
+            <Typography variant="caption" weight="semibold" color="textSecondary">Venue categories</Typography>
+            <div role="group" aria-label="Venue categories" className="flex flex-wrap gap-2">
+                {categoryTabs.map((tab) => {
+                  const isActive = category === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => setCategory(tab.key)}
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer"
+                      style={{
+                        backgroundColor: isActive
+                          ? 'var(--token-semantic-colors-interaction-primary-default)'
+                          : 'var(--token-semantic-colors-surface-raised)',
+                        borderColor: isActive
+                          ? 'var(--token-semantic-colors-interaction-primary-default)'
+                          : 'var(--token-semantic-colors-border-subtle)',
+                        color: isActive
+                          ? 'var(--token-semantic-colors-interaction-on-primary)'
+                          : 'var(--token-semantic-colors-text-secondary)',
+                        boxShadow: isActive
+                          ? '0 4px 14px color-mix(in oklab, var(--token-semantic-colors-interaction-primary-default) 32%, transparent)'
+                          : 'none',
+                      }}
+                    >
+                      <AppIcon name={tab.icon} size={13} />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
 
-              <select
-                aria-label="Sort venues"
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortOption)}
-                className="w-full px-3 py-2 text-xs sm:text-sm font-medium focus:outline-none"
-                style={SHARED_SELECT_STYLE}
-              >
-                <option value="recommended">Recommended</option>
-                <option value="distance">Nearest Distance</option>
-                <option value="rating">Highest Rated</option>
-                <option value="price_asc">Price: Low to High</option>
-                <option value="price_desc">Price: High to Low</option>
-              </select>
             </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={verifiedOnly}
+              onClick={() => setVerifiedOnly((v) => !v)}
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer"
+              style={{
+                backgroundColor: verifiedOnly
+                  ? 'var(--token-semantic-colors-interaction-primary-default)'
+                  : 'var(--token-semantic-colors-surface-raised)',
+                borderColor: verifiedOnly
+                  ? 'var(--token-semantic-colors-interaction-primary-default)'
+                  : 'var(--token-semantic-colors-border-default)',
+                color: verifiedOnly
+                  ? 'var(--token-semantic-colors-interaction-on-primary)'
+                  : 'var(--token-semantic-colors-text-primary)',
+              }}
+            >
+              <AppIcon name="shield-check" size={14} />
+              <span>Verified Only</span>
+            </button>
           </div>
-
-          {/* Row 2: Dates, Travelers & Group Split (uniform height + tokens) */}
-          <div
-            className={`${showPlanningFilters ? 'grid' : 'hidden sm:grid'} grid-cols-1 gap-3 rounded-xl border p-3 sm:grid-cols-2 xl:grid-cols-4`}
-            style={{
-              borderColor: 'var(--token-semantic-colors-border-subtle)',
-              backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-            }}
-          >
+          <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
             <Input
               label="Check-in"
               type="date"
@@ -621,193 +642,9 @@ export default function DiscoverClientPage() {
                 <option value="8">Split by 8</option>
               </select>
             </div>
+
           </div>
-
-          {/* Row 3a: Mobile Circular Icon Category Bar */}
-          <div className="sm:hidden space-y-2.5">
-            <div
-              role="tablist"
-              aria-label="Venue categories"
-              className="flex items-start gap-3 overflow-x-auto pb-1 scrollbar-none"
-            >
-              {categoryTabs.map((tab) => {
-                const isActive = category === tab.key;
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => setCategory(tab.key)}
-                    className="flex flex-col items-center gap-1.5 shrink-0 cursor-pointer"
-                  >
-                    <span
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-full border transition-all"
-                      style={{
-                        backgroundColor: isActive
-                          ? 'var(--token-semantic-colors-interaction-primary-soft)'
-                          : 'var(--token-semantic-colors-surface-raised)',
-                        borderColor: isActive
-                          ? 'var(--token-semantic-colors-interaction-primary-default)'
-                          : 'var(--token-semantic-colors-border-subtle)',
-                        color: isActive
-                          ? 'var(--token-semantic-colors-interaction-primary-default)'
-                          : 'var(--token-semantic-colors-text-secondary)',
-                        boxShadow: isActive
-                          ? '0 0 14px color-mix(in oklab, var(--token-semantic-colors-interaction-primary-default) 28%, transparent)'
-                          : 'none',
-                      }}
-                    >
-                      <AppIcon name={tab.icon} size={18} />
-                    </span>
-                    <span
-                      className="max-w-[66px] truncate text-[11px] font-semibold"
-                      style={{
-                        color: isActive
-                          ? 'var(--token-semantic-colors-interaction-primary-default)'
-                          : 'var(--token-semantic-colors-text-secondary)',
-                      }}
-                    >
-                      {tab.label}
-                    </span>
-                  </button>
-                );
-              })}
-
-              {/* Quick Verified filter tile in the mobile strip */}
-              <button
-                type="button"
-                role="switch"
-                aria-checked={verifiedOnly}
-                onClick={() => setVerifiedOnly((v) => !v)}
-                className="flex flex-col items-center gap-1.5 shrink-0 cursor-pointer"
-              >
-                <span
-                  className="inline-flex h-11 w-11 items-center justify-center rounded-full border transition-all"
-                  style={{
-                    backgroundColor: verifiedOnly
-                      ? 'var(--token-semantic-colors-interaction-primary-soft)'
-                      : 'var(--token-semantic-colors-surface-raised)',
-                    borderColor: verifiedOnly
-                      ? 'var(--token-semantic-colors-interaction-primary-default)'
-                      : 'var(--token-semantic-colors-border-subtle)',
-                    color: verifiedOnly
-                      ? 'var(--token-semantic-colors-interaction-primary-default)'
-                      : 'var(--token-semantic-colors-text-secondary)',
-                  }}
-                >
-                  <AppIcon name="shield-check" size={18} />
-                </span>
-                <span
-                  className="max-w-[66px] truncate text-[11px] font-semibold"
-                  style={{
-                    color: verifiedOnly
-                      ? 'var(--token-semantic-colors-interaction-primary-default)'
-                      : 'var(--token-semantic-colors-text-secondary)',
-                  }}
-                >
-                  Verified
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {/* Row 3b: Desktop / Tablet Discrete Category Pills + Verified Toggle */}
-          <div className="hidden sm:grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5">
-            <div className="relative flex min-w-0 items-center gap-1.5">
-              <div
-                ref={desktopTabsRef}
-                role="tablist"
-                aria-label="Venue categories"
-                className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto py-0.5 pr-4 scrollbar-none"
-              >
-                {categoryTabs.map((tab) => {
-                  const isActive = category === tab.key;
-                  return (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={isActive}
-                      onClick={() => setCategory(tab.key)}
-                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer"
-                      style={{
-                        backgroundColor: isActive
-                          ? 'var(--token-semantic-colors-interaction-primary-default)'
-                          : 'var(--token-semantic-colors-surface-raised)',
-                        borderColor: isActive
-                          ? 'var(--token-semantic-colors-interaction-primary-default)'
-                          : 'var(--token-semantic-colors-border-subtle)',
-                        color: isActive
-                          ? 'var(--token-semantic-colors-interaction-on-primary)'
-                          : 'var(--token-semantic-colors-text-secondary)',
-                        boxShadow: isActive
-                          ? '0 4px 14px color-mix(in oklab, var(--token-semantic-colors-interaction-primary-default) 32%, transparent)'
-                          : 'none',
-                      }}
-                    >
-                      <AppIcon name={tab.icon} size={13} />
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {categoryTabs.length > 6 ? (
-                <div className="hidden md:flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    aria-label="Scroll categories left"
-                    onClick={() => scrollDesktopCategories(-1)}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-full border cursor-pointer hover:opacity-80"
-                    style={{
-                      backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-                      borderColor: 'var(--token-semantic-colors-border-subtle)',
-                      color: 'var(--token-semantic-colors-text-secondary)',
-                    }}
-                  >
-                    <AppIcon name="chevron-left" size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Scroll categories right"
-                    onClick={() => scrollDesktopCategories(1)}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-full border cursor-pointer hover:opacity-80"
-                    style={{
-                      backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-                      borderColor: 'var(--token-semantic-colors-border-subtle)',
-                      color: 'var(--token-semantic-colors-text-secondary)',
-                    }}
-                  >
-                    <AppIcon name="chevron-right" size={14} />
-                  </button>
-                </div>
-              ) : null}
-            </div>
-
-            <button
-              type="button"
-              role="switch"
-              aria-checked={verifiedOnly}
-              onClick={() => setVerifiedOnly((v) => !v)}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer"
-              style={{
-                backgroundColor: verifiedOnly
-                  ? 'var(--token-semantic-colors-interaction-primary-default)'
-                  : 'var(--token-semantic-colors-surface-raised)',
-                borderColor: verifiedOnly
-                  ? 'var(--token-semantic-colors-interaction-primary-default)'
-                  : 'var(--token-semantic-colors-border-default)',
-                color: verifiedOnly
-                  ? 'var(--token-semantic-colors-interaction-on-primary)'
-                  : 'var(--token-semantic-colors-text-primary)',
-              }}
-            >
-              <AppIcon name="shield-check" size={14} />
-              <span>Verified Only</span>
-            </button>
-          </div>
-        </div>
+        </FilterBar>
       </GlassCard>
 
       {compareIds.length > 0 && (

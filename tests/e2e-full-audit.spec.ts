@@ -517,10 +517,12 @@ test.describe('End-to-End Wakeru Full Audit (Desktop 1280px & Mobile 390px)', ()
     });
 
     await page.goto('/finance/transactions', { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('compact-filter-bar').getByRole('button', {name:'Filters',exact:true}).click();
     await page
       .getByRole('tablist', { name: 'Filter by transaction type' })
       .getByRole('tab', { name: 'Trips' })
       .click();
+    await page.getByRole('dialog', {name:'Filters',exact:true}).getByRole('button', {name:'Done',exact:true}).click();
     await expect(page.getByText('manish testing')).toHaveCount(1);
     await expect(page.getByText('QA TEST — Goa cab 70-30')).toHaveCount(1);
 

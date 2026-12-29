@@ -486,7 +486,9 @@ test.describe('Auth, Hero Visibility, Header & Trip Carousel Audit', () => {
       await page.goto('/trips');
       await expect(page.getByRole('heading', { name: /Your Journeys/i })).toBeVisible({ timeout: 10000 });
       await expect(page.getByText('Continue your journey')).toBeVisible();
+      await page.getByTestId('compact-filter-bar').getByRole('button', { name: /^Filters/ }).click();
       await expect(page.getByRole('tab', { name: 'All Trips' })).toBeVisible();
+      await page.getByRole('dialog', { name: 'Filters', exact: true }).getByRole('button', { name: 'Done' }).click();
       await expect(page.getByText('Manali Adventure').first()).toBeVisible();
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth,

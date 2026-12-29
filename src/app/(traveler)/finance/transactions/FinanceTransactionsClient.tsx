@@ -17,6 +17,7 @@ import { FilteredTransactionSummary } from '@/components/finance/FilteredTransac
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import { useRegionStore } from '@/stores/region.store';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -381,23 +382,25 @@ export function FinanceTransactionsClient() {
         }
       />
 
-      <Card variant="outlined" padding="md" className="min-w-0 shrink-0 space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="min-w-0 flex-1">
-            <Input
-              placeholder="Search title, category, person, or trip..."
-              value={search}
-              onChangeText={setSearch}
-            />
-          </div>
-          <ViewModeToggle
-            value={viewMode}
-            onChange={setViewMode}
-            ariaLabel="Switch transactions view"
-          />
-        </div>
-
-        <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2">
+      <Card variant="outlined" padding="sm" className="min-w-0 shrink-0">
+        <FilterBar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search title, category, person, or trip..."
+          activeFilterCount={Number(typeFilter !== 'all') + Number(datePreset !== 'all') + Number(Boolean(categoryFilter)) + Number(Boolean(tagFilter))}
+          onResetFilters={() => {
+            setTypeFilter('all');
+            setDatePreset('all');
+            setCustomStart('');
+            setCustomEnd('');
+            setCategoryFilter('');
+            setTagFilter('');
+          }}
+          trailing={
+            <ViewModeToggle value={viewMode} onChange={setViewMode} ariaLabel="Switch transactions view" />
+          }
+        >
+        <div className="grid min-w-0 grid-cols-1 gap-4">
           <div className="min-w-0 space-y-2">
             <Typography variant="caption" weight="semibold" color="textSecondary">
               Type
@@ -453,6 +456,7 @@ export function FinanceTransactionsClient() {
                 <button
                   key={`cat-${cat}`}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setCategoryFilter(active ? '' : cat)}
                   className="rounded-full border px-3 py-1 text-xs font-medium cursor-pointer"
                   style={{
@@ -477,6 +481,7 @@ export function FinanceTransactionsClient() {
                 <button
                   key={`tag-${tag}`}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setTagFilter(active ? '' : tag)}
                   className="rounded-full border px-3 py-1 text-xs font-medium cursor-pointer"
                   style={{
@@ -495,20 +500,9 @@ export function FinanceTransactionsClient() {
                 </button>
               );
             })}
-            {(categoryFilter || tagFilter) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setCategoryFilter('');
-                  setTagFilter('');
-                }}
-              >
-                Clear Filters
-              </Button>
-            )}
           </div>
         )}
+        </FilterBar>
       </Card>
 
       {archivedItems.length > 0 && (

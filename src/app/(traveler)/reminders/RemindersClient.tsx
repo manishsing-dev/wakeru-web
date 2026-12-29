@@ -24,6 +24,7 @@ import { formatCurrency } from '@/lib/formatters';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type { ReminderItem } from '@/api/reminders';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -389,14 +390,17 @@ function RemindersPane({
 
       {/* Search & Filters */}
       <div className="shrink-0 space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <div className="flex-1">
-            <Input
-              placeholder="Search reminders..."
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-            />
-          </div>
+        <FilterBar
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Search reminders..."
+          activeFilterCount={Number(Boolean(tripFilterId)) + Number(filter !== 'all')}
+          onResetFilters={() => {
+            setTripFilterId('');
+            setFilter('all');
+            setPage(1);
+          }}
+        >
           {myTrips.length > 0 && (
             <select
               aria-label="Filter by trip"
@@ -418,12 +422,12 @@ function RemindersPane({
               ))}
             </select>
           )}
-        </div>
         <ScrollableTabs<FilterKey>
           tabs={FILTERS}
           activeKey={filter}
           onChange={setFilter}
         />
+        </FilterBar>
         {!tripFilterId&&pageInfo&&(<div className="flex gap-2"><Button size="sm" variant="outline" disabled={page<=1} onClick={()=>setPage(p=>Math.max(1,p-1))}>Previous</Button><Button size="sm" variant="outline" disabled={page*pageInfo.limit>=pageInfo.total} onClick={()=>setPage(p=>p+1)}>Next</Button></div>)}
       </div>
 

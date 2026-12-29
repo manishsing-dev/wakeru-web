@@ -10,12 +10,12 @@ import { formatCurrency, formatDateRange, formatDateTime } from '@/lib/formatter
 import { HeroHorizonBackdrop } from '@/components/dashboard/DashboardArtwork';
 import { BackgroundPattern } from '@/components/background-patterns';
 import type { BookingRequest } from '@/types/local.types';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge, type BadgeVariant } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
-import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
 import {
@@ -523,17 +523,14 @@ export default function BookingsPage() {
               Select a booking to inspect service details, host info, and activity.
             </Typography>
           </div>
-          <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap shrink-0">
-            {bookings.length > 0 ? (
-              <div className="w-full sm:w-64">
-                <Input
-                  placeholder="Search venue, city, or ref..."
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  leftIcon={<AppIcon name="search" size={14} />}
-                />
-              </div>
-            ) : null}
+        </div>
+        <FilterBar
+          searchValue={searchQuery}
+          onSearchChange={bookings.length > 0 ? setSearchQuery : undefined}
+          searchPlaceholder="Search venue, city, or ref..."
+          activeFilterCount={Number(activeTab !== 'ALL')}
+          onResetFilters={() => setActiveTab('ALL')}
+          trailing={
             <div
               role="group"
               aria-label="Bookings display view"
@@ -572,9 +569,8 @@ export default function BookingsPage() {
                 );
               })}
             </div>
-          </div>
-        </div>
-
+          }
+        >
         <ScrollableTabs<FilterTab>
           tabs={filterTabs}
           activeKey={activeTab}
@@ -582,6 +578,7 @@ export default function BookingsPage() {
           size="sm"
           ariaLabel="Filter bookings by status"
         />
+        </FilterBar>
       </Card>
 
       {/* Fixed-screen inner scrollable bookings area */}

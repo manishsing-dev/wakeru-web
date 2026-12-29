@@ -23,6 +23,7 @@ import {
 import { sameNotificationScope, reviewNotificationDestination, welcomeNotificationLinks, type NotificationPage } from '@/lib/notificationReview';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -368,6 +369,7 @@ export function NotificationsClient() {
       </GlassCard>
 
       <div className="shrink-0">
+        <FilterBar activeFilterCount={Number(activeFilter !== 'ALL')} onResetFilters={() => {setActiveFilter('ALL');setPage(1);}}>
         <ScrollableTabs
           tabs={filterTabs}
           activeKey={activeFilter}
@@ -375,6 +377,7 @@ export function NotificationsClient() {
           size="sm"
           ariaLabel="Filter notifications"
         />
+        </FilterBar>
       </div>
 
       <div className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">

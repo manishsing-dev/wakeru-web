@@ -11,6 +11,7 @@ import { Card } from '@/design-system/components/Card';
 import {
   RetryErrorState,
   Skeleton,
+  SkeletonList,
 } from '@/design-system/components/Feedback';
 import { GlobalBackground } from '@/design-system/components/GlobalBackground';
 import { Typography } from '@/design-system/components/Typography';
@@ -36,8 +37,8 @@ const OUTLINE_LINK_STYLE: React.CSSProperties = {
 
 export function RouteLoadingView({
   label = 'Loading view...',
-  variant = 'dashboard',
-  embedded = false,
+  variant = 'compact',
+  embedded = true,
 }: {
   label?: string;
   variant?: 'dashboard' | 'compact';
@@ -49,10 +50,8 @@ export function RouteLoadingView({
       aria-busy="true"
       aria-live="polite"
       aria-label={label}
-      className="mx-auto w-full px-3 py-4 sm:px-6 sm:py-6"
-      style={{
-        maxWidth: 'var(--token-semantic-sizes-wide)',
-      }}
+      className={embedded ? "w-full min-w-0" : "mx-auto w-full px-3 py-4 sm:px-6 sm:py-6"}
+      style={embedded ? undefined : {maxWidth: 'var(--token-semantic-sizes-wide)'}}
     >
       <span className="sr-only">{label}</span>
 
@@ -120,7 +119,7 @@ export function RouteLoadingView({
         ) : (
           <Card variant="outlined" padding="md" className="space-y-3">
             <Skeleton width="40%" height={20} />
-            <Skeleton height={160} />
+            <SkeletonList announce={false} kind="person" rows={3} />
           </Card>
         )}
       </div>

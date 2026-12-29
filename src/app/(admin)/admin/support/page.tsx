@@ -125,6 +125,8 @@ export default function AdminSupportPage() {
           setPage(1);
         }}
         searchPlaceholder="Search ticket number, subject, or email..."
+        activeFilterCount={Number(statusFilter !== 'ALL')}
+        onResetFilters={() => { setStatusFilter('ALL'); setPage(1); }}
       >
         <ChipFilterStrip<AdminTicketFilter>
           ariaLabel="Support ticket status"

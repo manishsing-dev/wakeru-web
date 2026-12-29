@@ -234,10 +234,9 @@ export default function AdminBookingsPage() {
           setPage(1);
         }}
         searchPlaceholder="Search ref, business, service..."
-        activeFilterCount={(filter !== 'ALL' ? 1 : 0) + (search ? 1 : 0)}
+        activeFilterCount={Number(filter !== 'ALL')}
         onResetFilters={() => {
           setFilter('ALL');
-          setSearch('');
           setPage(1);
         }}
         sheetTitle="Filter Bookings"

@@ -17,6 +17,7 @@ import { formatCurrency, formatShortDate } from '@/lib/formatters';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import type { ITrip } from '@/types/trip.types';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
@@ -205,7 +206,14 @@ export function ReceiptsClient({ initialTripId }: { initialTripId?: string }) {
 
       {/* Filters */}
       <Card variant="outlined" padding="md">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <FilterBar
+          activeFilterCount={Number(Boolean(selectedTripId)) + Number(Boolean(statusFilter))}
+          onResetFilters={() => {
+            setSelectedTripId('');
+            setStatusFilter('');
+          }}
+        >
+        <div className="grid grid-cols-1 gap-3">
           <label
             className="flex flex-col gap-1.5 text-sm font-semibold"
             style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
@@ -251,6 +259,7 @@ export function ReceiptsClient({ initialTripId }: { initialTripId?: string }) {
             </select>
           </label>
         </div>
+        </FilterBar>
       </Card>
 
       {activeQuery.isLoading && !activeQuery.data ? (

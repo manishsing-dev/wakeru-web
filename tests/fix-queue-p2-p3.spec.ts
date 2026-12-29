@@ -307,10 +307,12 @@ test('WAK-17 & WAK-27: Include trips labels Personal vs Trip shares cleanly and 
 
   await page.goto('/finance/transactions');
   await expect(page.getByText('All Transactions')).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId('compact-filter-bar').getByRole('button', {name:'Filters',exact:true}).click();
   await page
     .getByRole('tablist', { name: 'Filter by transaction type' })
     .getByRole('tab', { name: 'Trips' })
     .click();
+  await page.getByRole('dialog', {name:'Filters',exact:true}).getByRole('button', {name:'Done',exact:true}).click();
   await expect(page.getByText('manish testing')).toHaveCount(1);
   await expect(page.getByText('Fictional Cab')).toHaveCount(1);
   await expect(page.getByText('Airport Cab')).toHaveCount(1);
@@ -438,7 +440,9 @@ test('WAK-07, WAK-26, WAK-03 & WAK-25: Unified invites badge, synced unread bell
 
   // WAK-26: Notifications page syncs header bell unreadCount from 3 -> 4 cleanly
   await page.goto('/notifications');
+  await page.getByTestId('compact-filter-bar').getByRole('button', {name:'Filters',exact:true}).click();
   await expect(page.getByRole('tab', { name: /Unread/i })).toContainText('4', { timeout: 10_000 });
+  await page.getByRole('dialog', {name:'Filters',exact:true}).getByRole('button', {name:'Done',exact:true}).click();
   await expect(page.getByRole('link', { name: /Notifications/i }).first()).toContainText('4');
 
   // WAK-07: Single Invitations & Requests screen switches to Join Requests inline without leaving route

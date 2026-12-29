@@ -25,5 +25,5 @@ function ImmediateLoading() {
 }
 
 export default function RootLoading() {
-  return <Suspense fallback={<ImmediateLoading />}><RouteLoadingView label="Loading Wakeru..." /></Suspense>;
+  return <Suspense fallback={<ImmediateLoading />}><RouteLoadingView label="Loading Wakeru..." embedded={false} /></Suspense>;
 }

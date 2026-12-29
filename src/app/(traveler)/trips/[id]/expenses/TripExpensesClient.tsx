@@ -8,6 +8,7 @@ import { SpendReconciliationPanel } from '../SpendReconciliationPanel';
 import { formatCurrency } from '@/lib/formatters';
 import { TripExpenseTimeline } from '../TripExpenseTimeline';
 import { expenseAmountInBase, validOverviewCurrency } from '../tripOverviewSnapshot';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
@@ -16,7 +17,6 @@ import {
   RetryErrorState,
   Skeleton,
 } from '@/design-system/components/Feedback';
-import { Input } from '@/design-system/components/Input';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -117,12 +117,13 @@ export function TripExpensesClient({ tripId }: { tripId: string }) {
       <SpendReconciliationPanel state={reconciliation.state} stops={trip?.stops} onRetry={() => void reconciliation.refetch()} />
 
       <Card variant="outlined" padding="md" className="space-y-3">
-        <Input
-          placeholder="Filter by description, payer, or stop..."
-          value={search}
-          onChangeText={setSearch}
-          leftIcon={<AppIcon name="search" size={16} />}
-        />
+        <FilterBar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Filter by description, payer, or stop..."
+          activeFilterCount={Number(category !== 'all')}
+          onResetFilters={() => setCategory('all')}
+        >
         <ScrollableTabs
           tabs={CATEGORY_TABS}
           activeKey={category}
@@ -130,6 +131,7 @@ export function TripExpensesClient({ tripId }: { tripId: string }) {
           size="sm"
           ariaLabel="Filter trip expenses by category"
         />
+        </FilterBar>
       </Card>
 
       {isLoading ? (
