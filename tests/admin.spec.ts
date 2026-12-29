@@ -38,6 +38,15 @@ async function setupAdminFixtures(page: Page, baseURL: string) {
       }),
     }),
   );
+  // Account consent is separate from the browser's anonymous preference.
+  await page.route('**/api/v1/users/consent', (route) => {
+    expect(route.request().method()).toBe('GET');
+    return route.fulfill({ json: { success: true, data: { consent: {
+      essential: true, location: false, camera: false, contacts: false,
+      marketing: false, analytics: false, hasRecordedDecision: true,
+      source: 'settings', updatedAt: '2026-12-28T00:00:00.000Z',
+    } } } });
+  });
   await page.route('**/api/v1/platform/flags**', (route) =>
     route.fulfill({
       status: 200,

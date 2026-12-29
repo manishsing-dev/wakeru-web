@@ -17,6 +17,14 @@ test.beforeEach(async ({ page, baseURL }) => {
     if (path.endsWith('/auth/me')) return ok(route, { user: {
       id: 'usr_vendor_qa', _id: 'usr_vendor_qa', role: 'vendor', roles: ['vendor'], name: 'QA', email: 'vendor@wakeru.test',
     } });
+    if (path.endsWith('/users/consent')) {
+      expect(route.request().method()).toBe('GET');
+      return ok(route, { consent: {
+        essential: true, location: false, camera: false, contacts: false,
+        marketing: false, analytics: false, hasRecordedDecision: true,
+        source: 'settings', updatedAt: '2026-12-28T00:00:00.000Z',
+      } });
+    }
     if (path.includes('/vendor/session')) return ok(route, {
       hasVendorAccount: true, vendor: { id: 'ven_qa', regionCode:'IN', businessName: 'Villa QA' }, role: 'vendor', authenticated: true,
     });
