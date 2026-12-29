@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useUnreadCount } from '@/hooks/useNotifications';
@@ -24,6 +25,7 @@ function TravelerShell({ children }: { children: React.ReactNode }) {
     startupErrorStep,
     error,
     refreshUser,
+    beginSessionRecovery,
   } = useAuth();
   useSocket();
   const { data: unreadCount = 0 } = useUnreadCount();
@@ -50,12 +52,13 @@ function TravelerShell({ children }: { children: React.ReactNode }) {
     if (isPublicJoinRoute) return;
     if (isInitialized && !loading && !isRetrying && !error && !isAuthenticated) {
       const params = new URLSearchParams({ force: '1' });
+      if (startupPhase === 'reauthentication_required') params.set('reason', 'refresh-unavailable');
       if (pathname && pathname !== '/dashboard') {
         params.set('next', pathname);
       }
       router.replace(`/login?${params.toString()}`);
     }
-  }, [isInitialized, isAuthenticated, loading, isRetrying, error, isPublicJoinRoute, pathname, router]);
+  }, [isInitialized, isAuthenticated, loading, isRetrying, error, isPublicJoinRoute, pathname, router, startupPhase]);
 
   useEffect(() => {
     if (isPublicJoinRoute || typeof window === 'undefined') return;
@@ -67,6 +70,15 @@ function TravelerShell({ children }: { children: React.ReactNode }) {
     window.addEventListener('pageshow', handlePageShow);
     return () => window.removeEventListener('pageshow', handlePageShow);
   }, [isPublicJoinRoute, refreshUser]);
+
+  const sessionEscapeActions = (
+    <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+      <Button variant="outline" size="sm" onClick={beginSessionRecovery}>Sign in again</Button>
+      <Link href="/" className="rounded-lg px-3 py-2 text-sm underline" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+        Back to home
+      </Link>
+    </div>
+  );
 
   if (!isPublicJoinRoute && isInitialized && !loading && !isAuthenticated && error) {
     return (
@@ -110,6 +122,7 @@ function TravelerShell({ children }: { children: React.ReactNode }) {
             >
               Check again
             </Button>
+            {sessionEscapeActions}
           </section>
         </div>
       </GlobalBackground>
@@ -175,6 +188,7 @@ function TravelerShell({ children }: { children: React.ReactNode }) {
                 Check again
               </Button>
             ) : null}
+            {activeWaitStage === 'extended' || isRetrying ? sessionEscapeActions : null}
           </section>
         </div>
       </GlobalBackground>

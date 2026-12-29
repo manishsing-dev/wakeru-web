@@ -26,6 +26,8 @@ export function LoginClient() {
 
   const prefilledEmail = searchParams.get('email') ?? '';
   const isUnverifiedParam = searchParams.get('unverified') === 'true';
+  const recoveryReason = searchParams.get('reason');
+  const isSessionRecovery = recoveryReason === 'refresh-unavailable' || recoveryReason === 'session-recovery';
   const nextPath = useMemo(
     () => getSafeNextPath(searchParams.get('next')),
     [searchParams],
@@ -153,6 +155,16 @@ export function LoginClient() {
             Sign in to continue managing your group trips and settlements.
           </Typography>
         </div>
+
+        {isSessionRecovery ? (
+          <div role="status" className="rounded-xl border p-3 text-sm" style={{
+            backgroundColor: 'var(--token-semantic-colors-surface-raised)',
+            borderColor: 'var(--token-semantic-colors-border-subtle)',
+            color: 'var(--token-semantic-colors-text-secondary)',
+          }}>
+            Your session could not be refreshed. Sign in again to continue to your Wakeru workspace.
+          </div>
+        ) : null}
 
         {error ? (
           <div

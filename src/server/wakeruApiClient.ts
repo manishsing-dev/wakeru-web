@@ -348,6 +348,22 @@ export async function callWakeruUpstream<T = UpstreamApiEnvelope>(
         setCookieHeaders.push(buildCookieHeader(REFRESH_TOKEN_COOKIE, refreshed.tokens.refreshToken, 30 * 24 * 60 * 60));
       }
       upstreamRes = await executeFetch(activeAccessToken);
+    } else if (cleanPath === '/auth/me' && method === 'GET' &&
+      (refreshed.status >= 500 || refreshed.status === 408 || refreshed.status === 429)) {
+      // An expired access token is not proof of a revoked refresh session.
+      // Preserve the refresh cookie and report the real refresh failure to
+      // startup, especially the actionable configuration error. Protected data
+      // is never returned and the upstream operation is not replayed.
+      return {
+        status: refreshed.status,
+        data: (refreshed.data ?? { success: false, error: {
+          code: 'SERVICE_UNAVAILABLE', message: 'Session refresh is temporarily unavailable.',
+        } }) as T,
+        contentType: 'application/json',
+        setCookieHeaders,
+        accessToken: null,
+        refreshToken: activeRefreshToken,
+      };
     } else if (refreshed.status === 401) {
       setCookieHeaders.push(buildExpiredCookieHeader(ACCESS_TOKEN_COOKIE));
       setCookieHeaders.push(buildExpiredCookieHeader(REFRESH_TOKEN_COOKIE));

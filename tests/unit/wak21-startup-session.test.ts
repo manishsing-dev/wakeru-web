@@ -92,6 +92,32 @@ test('WAK-21 unauthenticated: stops immediately on 401 without readiness polling
   assert.equal(readinessCalls, 0);
 });
 
+test('session refresh configuration failure prompts fresh sign-in immediately without treating it as revocation', async () => {
+  let profiles = 0;
+  let probes = 0;
+  const configurationFailure = Object.assign(new Error('Session refresh is temporarily unavailable.'), {
+    status: 503, code: 'REFRESH_COORDINATION_NOT_CONFIGURED',
+  });
+  const outcome = await resolveStartupSession({
+    loadProfile: async () => { profiles++; throw configurationFailure; },
+    probeReadiness: async () => { probes++; return { ready: true, status: 200 }; },
+  });
+  assert.deepEqual(outcome, { kind: 'reauthentication_required' });
+  assert.equal(profiles, 1);
+  assert.equal(probes, 0);
+  // The same permanent code may arrive after an initial cold-start failure.
+  profiles = 0;
+  const afterCold = await resolveStartupSession({
+    loadProfile: async () => {
+      if (++profiles === 1) throw Object.assign(new Error('Waking'), { status: 503 });
+      throw configurationFailure;
+    },
+    probeReadiness: async () => ({ ready: true, status: 200 }),
+  });
+  assert.deepEqual(afterCold, { kind: 'reauthentication_required' });
+  assert.equal(profiles, 2);
+});
+
 test('WAK-21 cold start: polls readiness until server is ready, then loads session automatically', async () => {
   const phases: StartupPhase[] = [];
   let profileAttempts = 0;
@@ -250,6 +276,22 @@ test('WAK-21 BFF GET /api/v1/auth/me preserves session cookies on 503/timeout an
       false,
       'Transient refresh 503 must never clear refresh cookie',
     );
+
+    // Expired access cookie + temporarily unavailable refresh must not be
+    // mistaken for revoked credentials. Forward the actual refresh error.
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      if (String(input).includes('/auth/refresh-token')) {
+        return Response.json({ success: false, error: { code: 'REFRESH_COORDINATION_NOT_CONFIGURED',
+          message: 'Session refresh is temporarily unavailable.' } }, { status: 503 });
+      }
+      return Response.json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Access expired' } }, { status: 401 });
+    }) as typeof fetch;
+    const expiredAccess = await GET(new NextRequest('https://wakeru.test/api/v1/auth/me', {
+      headers: { cookie: 'wakeru_access_token=expired_access; wakeru_refresh_token=retained_refresh' },
+    }));
+    assert.equal(expiredAccess.status, 503);
+    assert.equal((await expiredAccess.json()).error.code, 'REFRESH_COORDINATION_NOT_CONFIGURED');
+    assert.equal((expiredAccess.headers.getSetCookie?.() || []).some(c => c.includes('Max-Age=0')), false);
 
     // 3. Explicit 401 -> clears cookies
     globalThis.fetch = (async (input: RequestInfo | URL) => {

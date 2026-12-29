@@ -131,7 +131,8 @@ function createIdempotencyKey(): string {
 const MAX_TRANSIENT_RETRIES = 2;
 const RETRYABLE_STATUS_CODES = new Set([408, 429, 500, 502, 503, 504]);
 
-let refreshPromise: Promise<boolean> | null = null;
+type RefreshResult = { kind: 'refreshed' | 'expired' } | { kind: 'unavailable'; error: APIError };
+let refreshPromise: Promise<RefreshResult> | null = null;
 let logoutInFlight = false;
 const sessionExpiredListeners = new Set<() => void>();
 const inFlightGetRequests = new Map<string, Promise<unknown>>();
@@ -160,12 +161,12 @@ function emitSessionExpired(): void {
   }
 }
 
-async function refreshBffSession(): Promise<boolean> {
+async function refreshBffSession(): Promise<RefreshResult> {
   if (refreshPromise) {
     return refreshPromise;
   }
 
-  refreshPromise = (async () => {
+  refreshPromise = (async (): Promise<RefreshResult> => {
     try {
       const response = await fetch(`${getApiBaseUrl()}/auth/refresh-token`, {
         method: 'POST',
@@ -178,9 +179,18 @@ async function refreshBffSession(): Promise<boolean> {
         credentials: 'include',
         cache: 'no-store',
       });
-      return response.ok;
+      if (response.ok) return { kind: 'refreshed' };
+      if (response.status === 401 || response.status === 403) return { kind: 'expired' };
+      // A retryable infrastructure failure does not prove refresh revocation.
+      // Surface it without dispatching logout or deleting user data.
+      try {
+        throwApiError(response, await readResponseBody(response, 'json'));
+      } catch (err) {
+        return { kind: 'unavailable', error: err instanceof APIError ? err :
+          new APIError(response.status, 'SERVICE_UNAVAILABLE', 'Session refresh is temporarily unavailable.') };
+      }
     } catch {
-      return false;
+      return { kind: 'unavailable', error: new APIError(0, 'NETWORK_ERROR', 'Session refresh could not reach the server. Please try again.') };
     } finally {
       refreshPromise = null;
     }
@@ -450,9 +460,10 @@ export async function fetchClient<T>(
       ) {
         hasRetried401 = true;
         const refreshed = await refreshBffSession();
-        if (refreshed) {
+        if (refreshed.kind === 'refreshed') {
           continue;
         }
+        if (refreshed.kind === 'unavailable') throw refreshed.error;
         emitSessionExpired();
       } else if (
         response.status === 401 &&

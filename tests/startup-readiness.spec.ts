@@ -334,3 +334,43 @@ for (const failingStep of ['readiness', 'session'] as const) {
     expect(navigationCount).toBe(1);
   });
 }
+
+
+test('session refresh configuration failure opens the login form rather than trapping the traveler', async ({context,page}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let readiness = 0;
+  await attachApiMock(context, page, {
+    onReadiness: async route => {
+      readiness++;
+      await route.fulfill({json:{status:'ready'}});
+    },
+    onMe: route => route.fulfill({status:503,json:{success:false,error:{
+      code:'REFRESH_COORDINATION_NOT_CONFIGURED',message:'Session refresh is temporarily unavailable.',
+    }}}),
+  });
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(/\/login\?force=1&reason=refresh-unavailable/);
+  await expect(page.getByRole('heading',{name:'Welcome back'})).toBeVisible();
+  await expect(page.getByText('Your session could not be refreshed. Sign in again to continue to your Wakeru workspace.')).toBeVisible();
+  await expect(page.getByLabel('Email Address')).toBeVisible();
+  expect(readiness).toBe(0);
+  expect((await context.cookies()).some(cookie=>cookie.name==='wakeru_access_token')).toBe(true);
+  await expect(page.getByText('QA Demo: Goa Weekend',{exact:true})).toHaveCount(0);
+});
+
+test('ordinary session outage keeps retry available and offers explicit sign-in escape', async ({context,page}) => {
+  await attachApiMock(context, page, {
+    onReadiness: route => route.fulfill({json:{status:'ready'}}),
+    onMe: route => route.fulfill({status:503,json:{success:false,error:{
+      code:'SERVICE_UNAVAILABLE',message:'Temporary backend outage',
+    }}}),
+  });
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading',{name:"We couldn't verify your session"})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Check again'})).toBeEnabled();
+  await expect(page.getByRole('link',{name:'Back to home'})).toHaveAttribute('href','/');
+  await page.getByRole('button',{name:'Sign in again'}).click();
+  await expect(page).toHaveURL(/\/login\?force=1/);
+  await expect(page.getByRole('heading',{name:'Welcome back'})).toBeVisible();
+  expect((await context.cookies()).some(cookie=>cookie.name==='wakeru_access_token')).toBe(true);
+});

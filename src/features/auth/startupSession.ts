@@ -4,6 +4,7 @@ export type StartupPhase =
   | 'verifying_session'
   | 'ready'
   | 'unauthenticated'
+  | 'reauthentication_required'
   | 'error';
 
 export type StartupFailedStep = 'readiness' | 'session';
@@ -38,6 +39,7 @@ export const MANUAL_RETRY_TIMEOUTS: StartupTimeouts = {
 export type StartupSessionOutcome =
   | { kind: 'authenticated'; payload: Record<string, unknown> }
   | { kind: 'unauthenticated' }
+  | { kind: 'reauthentication_required' }
   | { kind: 'aborted' }
   | { kind: 'error'; failedStep: StartupFailedStep; message: string };
 
@@ -116,6 +118,13 @@ function isAuthRejectionError(err: unknown): boolean {
   return false;
 }
 
+// This exact server-side configuration response cannot recover by polling
+// readiness. It is not proof that the user's existing session is revoked.
+function isRefreshConfigurationUnavailable(err: unknown): boolean {
+  return !!err && typeof err === 'object' && 'status' in err && 'code' in err &&
+    Number(err.status) === 503 && err.code === 'REFRESH_COORDINATION_NOT_CONFIGURED';
+}
+
 function extractErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message.trim()) {
     return err.message;
@@ -175,6 +184,9 @@ export async function resolveStartupSession(
     }
     if (isAuthRejectionError(initialErr)) {
       return { kind: 'unauthenticated' };
+    }
+    if (isRefreshConfigurationUnavailable(initialErr)) {
+      return { kind: 'reauthentication_required' };
     }
   }
 
@@ -264,6 +276,9 @@ export async function resolveStartupSession(
       }
       if (isAuthRejectionError(sessionErr)) {
         return { kind: 'unauthenticated' };
+      }
+      if (isRefreshConfigurationUnavailable(sessionErr)) {
+        return { kind: 'reauthentication_required' };
       }
       lastSessionErr = sessionErr;
       if (attempt === 0) {

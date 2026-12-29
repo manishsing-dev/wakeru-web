@@ -125,6 +125,7 @@ interface AuthContextValue {
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  beginSessionRecovery: () => void;
   updateProfile: (data: Partial<IUser>) => Promise<IUser | null>;
   switchActiveMode: (mode: UserActiveMode) => Promise<IUser | null>;
   setUpiId: (upiId: string) => Promise<IUser | null>;
@@ -381,6 +382,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     queryClient.clear();
   }, [queryClient]);
 
+  // A refresh infrastructure failure is not an explicit logout. Hide private
+  // account data, fence in-flight responses and let the user sign in again,
+  // without revoking server sessions or deleting an unsent receipt draft.
+  const beginSessionRecovery = useCallback(() => {
+    startupControllerRef.current?.abort();
+    authEpochRef.current += 1;
+    setActiveQueryScope(null);
+    setUserState(null);
+    setVendor(null);
+    setHasVendorAccount(false);
+    setPendingFirebaseUid(undefined);
+    setPending2fa(null);
+    cancelThemePreferenceSync();
+    void queryClient.cancelQueries();
+    queryClient.clear();
+    setError(null);
+    setStartupErrorStep(null);
+    setStartupPhase('reauthentication_required');
+    setLoading(false);
+    setIsInitialized(true);
+    setIsRetrying(false);
+  }, [queryClient]);
+
   const applyAuthenticatedPayload = useCallback(
     (payload: Record<string, unknown>, firebaseUid?: string) => {
       const resolvedUser = normalizeBackendUser(payload.user, firebaseUid);
@@ -500,6 +524,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
+        if (outcome.kind === 'reauthentication_required') {
+          beginSessionRecovery();
+          return;
+        }
+
         setStartupPhase('error');
         setStartupErrorStep(outcome.failedStep);
         setError(outcome.message);
@@ -529,7 +558,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
     },
-    [applyAuthenticatedPayload, teardownLocalSession],
+    [applyAuthenticatedPayload, beginSessionRecovery, teardownLocalSession],
   );
 
   useEffect(() => {
@@ -1219,6 +1248,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
         logoutAll,
         refreshUser,
+        beginSessionRecovery,
         updateProfile,
         switchActiveMode,
         setUpiId,

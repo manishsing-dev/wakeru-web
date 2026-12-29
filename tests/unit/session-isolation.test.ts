@@ -138,6 +138,37 @@ test('apiClient emits sessionExpired when a protected 401 fails refresh-token', 
   }
 });
 
+test('apiClient preserves the local session on transient refresh 503 and surfaces the real error', async () => {
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { location: { origin: 'https://wakeru.test' } },
+  });
+  let events = 0;
+  const unsubscribe = subscribeSessionExpired(() => { events++; });
+  let attempts = 0;
+  globalThis.fetch = (async (input) => {
+    if (String(input).includes('/auth/refresh-token')) {
+      return Response.json({ success: false, error: {
+        code: 'REFRESH_COORDINATION_NOT_CONFIGURED', message: 'Session refresh is temporarily unavailable.',
+      } }, { status: 503 });
+    }
+    attempts++;
+    return Response.json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Access expired' } }, {status:401});
+  }) as typeof fetch;
+  try {
+    await assert.rejects(apiClient.get('/dashboard'), (err: unknown) => {
+      assert.ok(err instanceof APIError);
+      assert.equal(err.status, 503);
+      assert.equal(err.code, 'REFRESH_COORDINATION_NOT_CONFIGURED');
+      return true;
+    });
+    assert.equal(events, 0);
+    assert.equal(attempts, 1);
+  } finally {
+    unsubscribe();
+  }
+});
+
 test('apiClient skips refresh attempts while logout is in flight', async () => {
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
