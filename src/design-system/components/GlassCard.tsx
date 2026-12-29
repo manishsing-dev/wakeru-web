@@ -53,6 +53,43 @@ function getCardSurface() {
 }
 const serverSurface = () => 'solid' as const;
 
+// Use the same resolver for semantic HTML sections that cannot be wrapped in a div.
+export function useCardSurfaceClass(variant: GlassCardVariant = 'medium', solid = false, softMode = false): string {
+  const storeCardStyle = React.useSyncExternalStore(useThemeStore.subscribe, getCardSurface, serverSurface);
+  if (solid || variant === 'solid') {
+    return 'card-solid';
+  }
+  // Ordinary card variants express hierarchy, not a competing material.
+  // Only an explicit override can force a material against Appearance.
+  if (softMode) {
+    return 'card-soft';
+  }
+  if (storeCardStyle === 'solid') {
+    return variant === 'prominent' ? 'card-solid-elevated' : 'card-solid';
+  }
+  if (storeCardStyle === 'soft') {
+    return 'card-soft';
+  }
+  if (storeCardStyle === 'outlined') {
+    return 'card-outlined';
+  }
+
+  switch (variant) {
+    case 'subtle':
+    case 'soft':
+      return 'glass-panel-subtle';
+    case 'outlined':
+      return 'glass-panel';
+    case 'prominent':
+      return 'glass-panel-prominent card-sheen';
+    case 'warm':
+      return 'glass-panel-warm';
+    case 'medium':
+    default:
+      return 'glass-panel';
+  }
+}
+
 export function GlassCard({
   variant = 'medium',
   padding = 'md',
@@ -70,45 +107,10 @@ export function GlassCard({
   style,
   ...rest
 }: GlassCardProps) {
-  const storeCardStyle = React.useSyncExternalStore(useThemeStore.subscribe, getCardSurface, serverSurface);
+  const surfaceClass = useCardSurfaceClass(variant, solid, softMode);
   const isInteractive = Boolean(interactive || pressable || onClick || onPress);
   const resolvedPatternVariant: PatternSurfaceVariant | null =
     pattern === true ? 'card' : pattern || null;
-
-  const resolveSurfaceClass = (): string => {
-    if (solid || variant === 'solid') {
-      return 'card-solid';
-    }
-    // Ordinary card variants express hierarchy, not a competing material.
-    // Only an explicit override can force a material against Appearance.
-    if (softMode) {
-      return 'card-soft';
-    }
-    if (storeCardStyle === 'solid') {
-      return variant === 'prominent' ? 'card-solid-elevated' : 'card-solid';
-    }
-    if (storeCardStyle === 'soft') {
-      return 'card-soft';
-    }
-    if (storeCardStyle === 'outlined') {
-      return 'card-outlined';
-    }
-
-    switch (variant) {
-      case 'subtle':
-      case 'soft':
-        return 'glass-panel-subtle';
-      case 'outlined':
-        return 'glass-panel';
-      case 'prominent':
-        return 'glass-panel-prominent card-sheen';
-      case 'warm':
-        return 'glass-panel-warm';
-      case 'medium':
-      default:
-        return 'glass-panel';
-    }
-  };
 
   const resolvedPadding =
     typeof padding === 'number'
@@ -139,7 +141,7 @@ export function GlassCard({
       tabIndex={onClick || onPress ? 0 : rest.tabIndex}
       onClick={onClick || onPress ? handleClick : undefined}
       onKeyDown={onClick || onPress ? handleKeyDown : rest.onKeyDown}
-      className={`relative isolate overflow-hidden ${resolveSurfaceClass()} ${variant === 'outlined' ? 'appearance-border-emphasis' : ''} ${interactiveClasses} ${className}`}
+      className={`relative isolate overflow-hidden ${surfaceClass} ${variant === 'outlined' ? 'appearance-border-emphasis' : ''} ${interactiveClasses} ${className}`}
       style={{
         borderRadius: 'var(--token-semantic-radii-card)',
         padding: resolvedPadding,

@@ -15,6 +15,7 @@ import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
+import { useCardSurfaceClass } from '@/design-system/components/GlassCard';
 import { EmptyState, RetryErrorState, Skeleton, SkeletonList } from '@/design-system/components/Feedback';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
@@ -211,6 +212,7 @@ export function FriendsClient() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const inviteNoteId = useId();
+  const workspaceSurfaceClass = useCardSurfaceClass();
 
   const currentUserIds = useMemo(() => {
     const ids = new Set<string>();
@@ -675,7 +677,7 @@ export function FriendsClient() {
       <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:min-h-0 lg:flex-1 lg:items-stretch lg:grid-cols-12">
         {/* Left 8 Columns: Tabbed Companions, Requests & Trip Invites */}
         <section
-          className="glass-panel flex min-w-0 flex-col overflow-hidden lg:col-span-8 lg:h-full"
+          className={`${workspaceSurfaceClass} flex min-w-0 flex-col overflow-hidden lg:col-span-8 lg:h-full`}
           style={{
             borderRadius: 'var(--token-semantic-radii-card)',
           }}

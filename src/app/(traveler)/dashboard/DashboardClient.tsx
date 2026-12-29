@@ -29,6 +29,7 @@ import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
+import { useCardSurfaceClass } from '@/design-system/components/GlassCard';
 import { ExecutiveBalanceCard } from '@/design-system/components/ExecutiveBalanceCard';
 import {
   EmptyState,
@@ -126,6 +127,7 @@ export function DashboardClient() {
 
   const journey = useUserJourneyState();
   const isDarkSurface = useThemeStore((s) => s.isDark);
+  const greetingSurfaceClass = useCardSurfaceClass();
   const backgroundType = useThemeStore((s) => s.backgroundType);
   const backgroundColor = useThemeStore((s) => s.backgroundColor);
   const backgroundImage = useThemeStore((s) => s.backgroundImage);
@@ -322,13 +324,8 @@ export function DashboardClient() {
     <div className="space-y-5">
       {/* Greeting & Quick Utility Header */}
       <section
-        className="relative isolate overflow-hidden border px-4 py-4 sm:px-6 sm:py-5"
-        style={{
-          borderRadius: 'var(--token-semantic-radii-card)',
-          backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-          borderColor: 'var(--token-semantic-colors-border-subtle)',
-          boxShadow: 'var(--token-semantic-shadows-card)',
-        }}
+        className={`relative isolate overflow-hidden px-4 py-4 sm:px-6 sm:py-5 ${greetingSurfaceClass}`}
+        style={{ borderRadius: 'var(--token-semantic-radii-card)' }}
       >
         <ThemeBackdrop
           surface="dashboard"
