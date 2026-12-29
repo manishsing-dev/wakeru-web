@@ -58,12 +58,10 @@ export function Reveal({
   className?: string;
   style?: CSSProperties;
 }) {
-  const { ref, on } = useInView<HTMLDivElement>(0.14);
   return (
     <div
-      ref={ref}
       className={`landing-reveal ${className}`}
-      data-reveal-animate={!immediate && on ? "true" : undefined}
+      data-landing-enter={immediate ? undefined : "reveal"}
       style={{
         ...style,
         "--landing-reveal-offset": `${Math.max(-8, Math.min(8, y))}px`,
@@ -89,10 +87,8 @@ export function MaskLines({
   stagger?: number;
   immediate?: boolean;
 }) {
-  const { ref, on } = useInView<HTMLDivElement>(0.3);
-  const shown = immediate || on;
   return (
-    <div ref={ref} data-mask-animate={!immediate && on ? "true" : undefined} className={`${shown ? "mask-on" : ""} ${className}`}>
+    <div data-landing-enter={immediate ? undefined : "mask"} className={`${immediate ? "mask-on" : ""} ${className}`}>
       <Tag className="contents">
         {lines.map((l, i) => (
           <span key={i} className="mask-line">

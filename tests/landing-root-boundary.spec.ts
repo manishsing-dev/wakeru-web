@@ -192,3 +192,88 @@ for (const width of [390, 1440]) {
     }
   });
 }
+
+test('reduced-motion visitors do not subscribe hundreds of optional reveal elements', async ({page,context})=>{
+  await isolateLanding(context,page);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.setViewportSize({width:390,height:844});
+  await context.addInitScript(()=>{
+    const Original=window.IntersectionObserver;
+    const seen=new Set<Element>();
+    class Probe extends Original {
+      observe(target:Element){
+        if(target.classList.contains('landing-reveal') || target.querySelector(':scope > .contents > .mask-line')) seen.add(target);
+        super.observe(target);
+      }
+    }
+    window.IntersectionObserver=Probe;
+    Object.defineProperty(window,'__observedRevealCount',{get:()=>seen.size});
+  });
+  await page.goto('/');
+  // Verify hydration with the actual mobile demo control rather than a sleep.
+  const phone=page.locator('#mobile');
+  await phone.getByRole('tab',{name:'Alerts'}).click();
+  await expect(phone.getByText('Pack beach towels',{exact:true})).toBeVisible();
+  const count=await page.evaluate(()=>Reflect.get(window,'__observedRevealCount'));
+  console.log('optional motion target observations under reduced motion:',count);
+  expect(count).toBe(0);
+  await expect(page.locator('#how .landing-reveal').first()).toHaveCSS('opacity','1');
+});
+
+test('landing motion follows preference changes and releases detached and unmounted targets', async ({page,context})=>{
+  await isolateLanding(context,page);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await context.addInitScript(()=>{
+    const Original=window.IntersectionObserver;
+    const byObserver=new Map<IntersectionObserver,Set<Element>>();
+    const isTarget=(target:Element)=>target.hasAttribute('data-landing-enter');
+    class Probe extends Original {
+      observe(target:Element){
+        if(isTarget(target)){
+          let nodes=byObserver.get(this);
+          if(!nodes)byObserver.set(this,nodes=new Set());
+          nodes.add(target);
+        }
+        super.observe(target);
+      }
+      unobserve(target:Element){byObserver.get(this)?.delete(target);super.unobserve(target);}
+      disconnect(){byObserver.delete(this);super.disconnect();}
+    }
+    window.IntersectionObserver=Probe;
+    Object.defineProperties(window,{
+      __activeLandingMotionTargets:{get:()=>[...byObserver.values()].reduce((n,targets)=>n+targets.size,0)},
+      __activeLandingMotionObservers:{get:()=>[...byObserver.values()].filter(targets=>targets.size>0).length},
+      __hasFixtureTarget:{get:()=>[...byObserver.values()].some(targets=>[...targets].some(target=>target.id==='qa-motion-fixture'))},
+    });
+  });
+  await page.goto('/');
+  const phone=page.locator('#mobile');
+  await phone.getByRole('tab',{name:'Alerts'}).click();
+  await expect(phone.getByText('Pack beach towels',{exact:true})).toBeVisible();
+  const active=()=>page.evaluate(()=>Reflect.get(window,'__activeLandingMotionTargets'));
+  await expect.poll(active).toBe(0);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await expect.poll(active).toBeGreaterThan(100);
+  expect(await page.evaluate(()=>Reflect.get(window,'__activeLandingMotionObservers'))).toBeLessThanOrEqual(2);
+  const root=page.locator('[data-landing-motion-root]');
+  // Exercise a late-added optional target and its removal while still off-screen.
+  await root.evaluate(el=>{
+    const node=document.createElement('div');node.id='qa-motion-fixture';node.dataset.landingEnter='reveal';
+    node.style.height='24px';node.textContent='Synthetic motion fixture';el.append(node);
+  });
+  await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'__hasFixtureTarget'))).toBe(true);
+  await page.locator('#qa-motion-fixture').evaluate(el=>el.remove());
+  await expect.poll(()=>page.evaluate(()=>Reflect.get(window,'__hasFixtureTarget'))).toBe(false);
+  await page.locator('#how h2').scrollIntoViewIfNeeded();
+  await expect(page.locator('#how [data-mask-animate="true"]').first()).toBeVisible();
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await expect.poll(active).toBe(0);
+  await expect(root.locator('[data-reveal-animate],[data-mask-animate]')).toHaveCount(0);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await expect.poll(active).toBeGreaterThan(100);
+  // The heading already played; changing the preference does not replay it.
+  await expect(page.locator('#how [data-mask-animate="true"]')).toHaveCount(0);
+  await page.getByRole('link',{name:'Log in',exact:true}).first().click();
+  await expect(page).toHaveURL(/\/login/);
+  await expect.poll(active).toBe(0);
+});
