@@ -64,6 +64,11 @@ export function isAdminUser(user?: Partial<IUser> | null): boolean {
   );
 }
 
+/** Global admin permission is not authority to change platform roles. */
+export function canManagePlatformRoles(user?: Partial<IUser> | null): boolean {
+  return user?.role === 'superadmin';
+}
+
 export function resolveStartupActiveMode(
   user?: Partial<IUser> | null,
   persistedMode?: UserActiveMode | null,

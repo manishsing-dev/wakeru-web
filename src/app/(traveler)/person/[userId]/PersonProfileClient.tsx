@@ -9,7 +9,7 @@ import {
   useSendFriendRequest,
 } from '@/hooks/useFriends';
 import { usePublicProfile, useUpgradeRole } from '@/hooks/useUsers';
-import { isAdminUser } from '@/lib/roleHelpers';
+import { canManagePlatformRoles } from '@/lib/roleHelpers';
 import { showToast } from '@/stores/toast.store';
 import {
   usePersonActivity,
@@ -90,7 +90,7 @@ interface ActivityItem {
 export function PersonProfileClient({ userId }: { userId: string }) {
   const router = useRouter();
   const { user: currentUser } = useAuth();
-  const isViewerAdmin = isAdminUser(currentUser);
+  const canManageRoles = canManagePlatformRoles(currentUser);
   const [activeTab, setActiveTab] = useState<PersonTab>('overview');
   const [selectedRole, setSelectedRole] = useState<
     'user' | 'premium' | 'business' | 'customer' | 'vendor' | 'admin'
@@ -366,7 +366,7 @@ export function PersonProfileClient({ userId }: { userId: string }) {
             </Typography>
           </Card>
 
-          {isViewerAdmin ? (
+          {canManageRoles ? (
             <Card variant="outlined" padding="md" className="space-y-3 sm:col-span-3">
               <Typography variant="subtitle" weight="bold" color="textPrimary">
                 Admin Role Management

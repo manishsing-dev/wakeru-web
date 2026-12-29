@@ -150,7 +150,7 @@ export const usersApi = {
   upgradeRole: async (
     userId: string,
     data: { role: string },
-  ): Promise<ApiResponse<{ user: IUser }>> => {
+  ): Promise<ApiResponse<{ user: Pick<IUser, 'id' | '_id' | 'role' | 'roles' | 'activeMode'> }>> => {
     if (!userId || userId === 'undefined' || userId === 'null') {
       throw new Error('Valid userId is required to upgrade role');
     }
