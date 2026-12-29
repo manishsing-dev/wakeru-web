@@ -85,7 +85,7 @@ export const authApi = {
     }
     const statusText = typeof payload?.status === 'string' ? payload.status : undefined;
     const ready =
-      response.ok && statusText !== 'not_ready' && statusText !== 'unreachable';
+      response.ok && statusText === 'ready';
     const errorObj =
       payload?.error && typeof payload.error === 'object'
         ? (payload.error as Record<string, unknown>)

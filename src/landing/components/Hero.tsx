@@ -39,9 +39,9 @@ export default function Hero() {
       </div>
       <div className={styles.showcase}>
         <div className={styles.landscape}>
-          <ThemeBackdrop surface="landing" theme={seasonalTheme} defaultLandingImageSrc="/heroImg.png"
-            defaultLandingAvifSrcSet="/heroImg-480.avif 480w, /heroImg-768.avif 768w, /heroImg-1100.avif 1100w, /heroImg-1672.avif 1672w"
-            defaultLandingWebpSrcSet="/heroImg-480.webp 480w, /heroImg-768.webp 768w, /heroImg-1100.webp 1100w, /heroImg-1672.webp 1672w"
+          <ThemeBackdrop surface="landing" theme={seasonalTheme} defaultLandingImageSrc="/wakeru-product-hero.jpg"
+            defaultLandingAvifSrcSet="/wakeru-product-hero-480.avif 480w, /wakeru-product-hero-768.avif 768w, /wakeru-product-hero-1100.avif 1100w, /wakeru-product-hero-1672.avif 1672w"
+            defaultLandingWebpSrcSet="/wakeru-product-hero-480.webp 480w, /wakeru-product-hero-768.webp 768w, /wakeru-product-hero-1100.webp 1100w, /wakeru-product-hero-1672.webp 1672w"
             defaultLandingImageSizes="(max-width: 900px) calc(100vw - 36px), (max-width: 1440px) 48vw, 700px"/>
           <div className={styles.landscapeCaption}>
             <span className={styles.location}><IconPin size={17} aria-hidden="true"/> THE WORLD AWAITS</span>

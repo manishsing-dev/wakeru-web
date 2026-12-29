@@ -105,7 +105,7 @@ test('Task 0.3: Health probes reach root endpoints without forwarding credential
       hdrs[k.toLowerCase()] = v;
     });
     seen.push({ url: String(input), headers: hdrs });
-    return Response.json({ status: 'healthy' });
+    return Response.json({ status: String(input).endsWith('/readiness') ? 'ready' : 'healthy' });
   }) as typeof fetch;
 
   const { proxyPublicHealthCheck } = loadTsWithAliases<
@@ -126,6 +126,50 @@ test('Task 0.3: Health probes reach root endpoints without forwarding credential
   assert.equal(seen[1].url.endsWith('/readiness'), true);
   assert.equal(seen[2].url.endsWith('/ws-health'), true);
   assert.equal(seen.every((s) => !s.headers['authorization'] && !s.headers['cookie']), true);
+});
+
+test('health proxy refuses a 200 hosting splash or unverified readiness shape and emits only public Git revisions', async () => {
+  const { proxyPublicHealthCheck } = loadTsWithAliases<typeof import('../../src/server/healthProxy.ts')>('src/server/healthProxy.ts');
+  const originalRevision = process.env.VERCEL_GIT_COMMIT_SHA;
+  try {
+    process.env.VERCEL_GIT_COMMIT_SHA = 'a'.repeat(40);
+    globalThis.fetch = (async () => new Response('<html>Application loading</html>', {status:200})) as typeof fetch;
+    const splash = await proxyPublicHealthCheck('/readiness');
+    assert.equal(splash.status,503);
+    const splashBody = await splash.json();
+    assert.equal(splashBody.status,'not_ready');
+    assert.equal(splashBody.frontendRevision,'a'.repeat(40));
+    assert.equal(JSON.stringify(splashBody).includes('<html>'),false);
+    globalThis.fetch = (async () => Response.json({status:'healthy'})) as typeof fetch;
+    assert.equal((await proxyPublicHealthCheck('/readiness')).status,503);
+    globalThis.fetch = (async () => Response.json({status:'ready',revision:'b'.repeat(40),
+      dependencies:{coreDb:'ready',marketplaceDb:'degraded',redis:'ready',unexpected:'private'},
+      privateDetail:'not a health field'})) as typeof fetch;
+    const ready=await proxyPublicHealthCheck('/readiness');
+    assert.equal(ready.status,200);
+    assert.equal(ready.headers.get('Cache-Control'),'no-store, no-cache, must-revalidate');
+    assert.deepEqual(await ready.json(),{status:'ready',dependencies:{coreDb:'ready',marketplaceDb:'degraded',redis:'ready'},
+      frontendRevision:'a'.repeat(40),backendRevision:'b'.repeat(40)});
+    process.env.VERCEL_GIT_COMMIT_SHA='not-a-public-revision';
+    globalThis.fetch = (async () => Response.json({status:'not_ready',revision:'not-a-public-revision'}, {status:503})) as typeof fetch;
+    const unavailable=await proxyPublicHealthCheck('/readiness');
+    assert.deepEqual(await unavailable.json(),{status:'not_ready',frontendRevision:null,backendRevision:null});
+  } finally {
+    if(originalRevision===undefined) delete process.env.VERCEL_GIT_COMMIT_SHA;
+    else process.env.VERCEL_GIT_COMMIT_SHA=originalRevision;
+  }
+});
+
+test('readiness client requires an explicit ready response rather than assuming all HTTP 200s are ready', async () => {
+  const { authApi } = loadTsWithAliases<typeof import('../../src/api/auth.ts')>('src/api/auth.ts');
+  globalThis.fetch = (async () => new Response('<html>Loading</html>', { status: 200 })) as typeof fetch;
+  assert.equal((await authApi.checkReadiness()).ready, false);
+  globalThis.fetch = (async () => Response.json({ status: 'healthy' })) as typeof fetch;
+  assert.equal((await authApi.checkReadiness()).ready, false);
+  globalThis.fetch = (async () => Response.json({ status: 'ready' })) as typeof fetch;
+  assert.equal((await authApi.checkReadiness()).ready, true);
+  globalThis.fetch = (async () => Response.json({ status: 'ready' }, { status: 503 })) as typeof fetch;
+  assert.equal((await authApi.checkReadiness()).ready, false);
 });
 
 test('Task 0.5: Friends muteFriend submits explicit boolean payload', async () => {
