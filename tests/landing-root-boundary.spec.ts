@@ -115,3 +115,44 @@ test('public auth and nested action routes still resolve their own pages', async
   await page.goto('/auth/action');
   await expect(page.getByText('Invalid Security Link', { exact: true })).toBeVisible();
 });
+
+test('hero and marketing sections share the warm theme on desktop and mobile', async ({ page, context }) => {
+  await isolateLanding(context, page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const width of [1920, 390]) {
+    await page.setViewportSize({ width, height: 940 });
+    await page.goto('/#how');
+    const hero = page.locator('#top');
+    const how = page.locator('#how');
+    await expect(hero).toHaveCSS('background-color', 'rgb(251, 250, 246)');
+    await expect(how).toHaveCSS('background-color', 'rgb(251, 250, 246)');
+    await expect(hero.locator('h1')).toHaveCSS('color', 'rgb(16, 41, 37)');
+    await expect(how.locator('h2')).toHaveCSS('color', 'rgb(16, 41, 37)');
+    await expect(how.locator('ol > li')).toHaveCount(4);
+    expect(await how.evaluate(el => getComputedStyle(el).backgroundImage)).not.toContain('186, 230, 253');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  }
+  // The caller-selected accent remains independent from the neutral marketing palette.
+  await page.evaluate(() => localStorage.setItem('landingAccent', 'blue'));
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-landing-accent', 'blue');
+  const chosen = await page.locator('#how').evaluate(el => getComputedStyle(el).getPropertyValue('--landing-primary').trim());
+  expect(chosen).toBe('#2563eb');
+  await expect(page.locator('#how h2')).toHaveCSS('color', 'rgb(16, 41, 37)');
+});
+
+test('marketing theme tokens do not leak into authentication', async ({ page, context }) => {
+  await isolateLanding(context, page);
+  await page.route('**/api/v1/auth/**', route => route.fulfill({
+    status: 401,
+    json: { success: false, error: { code: 'UNAUTHORIZED', message: 'Not authenticated' } },
+  }));
+  await page.goto('/login?force=1');
+  const auth = page.locator('.landing-auth-shell');
+  await expect(auth).toBeVisible();
+  const palette = await auth.evaluate(el => ({
+    ink: getComputedStyle(el).getPropertyValue('--color-ink').trim(),
+    canvas: getComputedStyle(el).getPropertyValue('--landing-canvas').trim(),
+  }));
+  expect(palette).toEqual({ ink: '#0f172a', canvas: '' });
+});

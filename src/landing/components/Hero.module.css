@@ -1,6 +1,5 @@
 .hero {
-  --landing-night:#102925;--landing-copy:#233f37;--landing-muted:#50695f;
-  position:relative;isolation:isolate;background:#fbfaf6;
+  position:relative;isolation:isolate;background:var(--landing-canvas);
   color:var(--landing-night);padding:112px clamp(18px,4vw,52px) 0;
 }
 .container {max-width:1320px;margin:0 auto;display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);align-items:center;gap:clamp(26px,5vw,74px);padding:30px 0 38px;}

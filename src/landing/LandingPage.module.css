@@ -1,3 +1,31 @@
+/* The public landing page uses the same warm neutral palette from hero to footer.
+ * Keep this scoped to the marketing page: login and application themes are separate. */
+.root:global(.landing-page) {
+  --landing-canvas: #fbfaf6;
+  --landing-surface: #f2f4ee;
+  --landing-night: #102925;
+  --landing-copy: #233f37;
+  --landing-muted: #50695f;
+  --token-primitive-colors-cream: var(--landing-canvas);
+  --token-primitive-colors-cream-2: var(--landing-surface);
+  --token-primitive-colors-ink: var(--landing-night);
+  --token-primitive-colors-ink-2: var(--landing-copy);
+  --token-primitive-colors-ink-3: var(--landing-muted);
+  --color-cream: var(--landing-canvas);
+  --color-cream2: var(--landing-surface);
+  --color-ink: var(--landing-night);
+  --color-ink2: var(--landing-copy);
+  --color-ink3: var(--landing-muted);
+  background-color: var(--landing-canvas);
+  color: var(--landing-night);
+}
+
+.root:global(.landing-page) :global(.landing-section-mist) {
+  background:
+    radial-gradient(ellipse 75% 60% at 50% 45%, var(--landing-surface), transparent 85%),
+    var(--landing-canvas);
+}
+
 /* Offscreen sections preserve real HTML, navigation, and controls.
  * Intrinsic sizes are rounded from observed 390px/1440px rendered sections.
  * Once measured, the browser remembers the actual size for later scrolls. */

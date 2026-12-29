@@ -254,29 +254,13 @@ export type CardPatternKind = "waves" | "sun" | "dunes" | "rings";
 
 export function AmbientMist({ flip = false }: { flip?: boolean }) {
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden select-none">
-      <div
-        className={`absolute -top-24 ${flip ? "right-[-10%]" : "left-[-10%]"} h-[360px] w-[55%] rounded-full blur-3xl`}
-        style={{
-          background:
-            "radial-gradient(circle, color-mix(in oklab, var(--landing-primary) 16%, transparent) 0%, transparent 72%)",
-        }}
-      />
-      <div
-        className={`absolute top-[25%] ${flip ? "left-[-8%]" : "right-[-8%]"} h-[380px] w-[52%] rounded-full blur-3xl`}
-        style={{
-          background:
-            "radial-gradient(circle, rgb(186 230 253 / 0.42) 0%, transparent 72%)",
-        }}
-      />
-      <div
-        className="absolute -bottom-24 left-[20%] h-[320px] w-[60%] rounded-full blur-3xl"
-        style={{
-          background:
-            "radial-gradient(circle, color-mix(in oklab, var(--landing-primary) 12%, transparent) 0%, transparent 72%)",
-        }}
-      />
-    </div>
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 select-none"
+      style={{
+        background: `radial-gradient(ellipse 65% 65% at ${flip ? "88%" : "12%"} 22%, color-mix(in oklab, var(--landing-primary) 8%, transparent) 0%, transparent 82%)`,
+      }}
+    />
   );
 }
 
