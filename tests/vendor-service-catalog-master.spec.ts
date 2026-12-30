@@ -161,6 +161,8 @@ test('hotel offers Room and Activity with separate controls, accepts ₹1,375.50
         city: 'Goa',
         status: 'active',
         kycState: 'APPROVED_LIVE',
+        verificationStatus: 'verified',
+        isOpen: true,
       });
     }
     if (path.endsWith('/services/catalog')) {
@@ -220,7 +222,7 @@ test('hotel offers Room and Activity with separate controls, accepts ₹1,375.50
       if (route.request().method() === 'POST') {
         const body = route.request().postDataJSON() as Record<string, unknown>;
         createdPayloads.push(body);
-        const created = { ...body, id: `svc_${savedServices.length + 1}` };
+        const created = { ...body, id: `svc_${savedServices.length + 1}`, businessId: 'biz_hotel', status: 'published', currency: 'INR' };
         savedServices.push(created);
         return ok(route, created);
       }
@@ -455,6 +457,9 @@ test('rename/disable refresh, catalog error retry, unknown warning, and legacy a
   });
 
   await page.goto('/vendor/businesses/biz_edge/services?create=1');
+  // A legacy KYC flag without matching verification must never enable publish.
+  await expect(page.getByText('Approval unconfirmed', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Publish Service', exact: true })).toHaveCount(0);
   // Error state shows retry button and does NOT substitute hardcoded options
   await expect(page.getByRole('button', { name: 'Retry catalog' })).toBeVisible();
   await expect(page.locator('#create-service-type')).toBeDisabled();
@@ -478,4 +483,48 @@ test('rename/disable refresh, catalog error retry, unknown warning, and legacy a
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('row', { name: /Airport Transfer/ }).click();
   await expect(page.getByText(/Legacy service type 'transfer'/)).toBeVisible();
+});
+
+test('service setup distinguishes delayed, unavailable and verified empty directories; retry is read-only', async ({ page }) => {
+  const writes: string[] = [];
+  let allowManage = false;
+  let failManage = true;
+  let manageReads = 0;
+  let releaseManage!: () => void;
+  const manageGate = new Promise<void>(resolve => { releaseManage = resolve; });
+  await page.route('**/api/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(route.request().method())) writes.push(path);
+    if (path.endsWith('/auth/me')) return ok(route, { user: { id: 'u1', _id: 'u1', role: 'vendor', roles: ['vendor'], name: 'QA', email: 'qa@wakeru.test' } });
+    if (path.includes('/vendor/session')) return ok(route, { hasVendorAccount: true, vendor: { id: 'ven_1' }, role: 'vendor', authenticated: true });
+    if (path.includes('/platform/flags')) return ok(route, { adsEnabled: true, marketplaceEnabled: true });
+    if (path.endsWith('/master/geo/countries')) return ok(route, [{ currency: 'INR' }]);
+    if (path.endsWith('/vendor/businesses/biz_setup')) return ok(route, { id: 'biz_setup', businessName: 'Fixture Setup Hotel', category: 'hotel', regionCode: 'IN', city: 'Goa', status: 'draft', verificationStatus: 'pending' });
+    if (path.endsWith('/vendor/businesses/biz_setup/services')) return ok(route, []);
+    if (path.endsWith('/services/businesses/biz_setup/manage')) {
+      manageReads++;
+      if (!allowManage) await manageGate;
+      if (failManage) return route.fulfill({ json: { success: true, data: null } });
+      return ok(route, []);
+    }
+    if (path.endsWith('/services/catalog')) return ok(route, { regionCode: 'IN', version: 'fixture', source: 'database', businessCategory: { slug: 'hotel', mappingStatus: 'mapped' }, serviceTypes: [{ slug: 'room', label: 'Room / Stay', defaultUnit: 'per night', isActive: true, blueprintSlug: 'hotel', capabilities: ROOM_CAPS }], priceUnits: [], facilities: [] });
+    return ok(route, []);
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/vendor/businesses/biz_setup/services');
+  await expect(page.getByText('Checking your services…')).toBeVisible();
+  await expect.poll(() => manageReads).toBeGreaterThan(0);
+  await expect(page.getByRole('heading', { name: 'No services yet' })).toHaveCount(0);
+  allowManage = true;
+  releaseManage();
+  await expect(page.getByRole('heading', { name: 'Services could not be verified' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No services yet' })).toHaveCount(0);
+  failManage = false;
+  await page.getByRole('button', { name: 'Retry services' }).click();
+  await expect(page.getByRole('heading', { name: 'No services yet' })).toBeVisible();
+  await expect(page.getByText('Saving a service does not make it publicly bookable.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'View setup checklist' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add first service' }).click();
+  await expect(page.getByRole('heading', { name: 'Add New Service or Offering' })).toBeVisible();
+  expect(writes.filter(path => /\/services(?:\/|$)/.test(path))).toEqual([]);
 });

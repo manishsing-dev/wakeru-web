@@ -35,6 +35,7 @@ import {
   stripIncompatibleServiceAttributes,
 } from '@/constants/serviceCatalog';
 import { normalizeApiError } from '@/lib/error';
+import { vendorServiceDirectoryState } from '@/lib/vendorServiceDirectory';
 import { DynamicSchemaForm, validateWebSchemaForm } from '@/features/vendor/DynamicSchemaForm';
 import { BusinessDetailDrawer } from '@/features/vendor/BusinessDetailDrawer';
 import {
@@ -206,12 +207,13 @@ export default function ServicesPage() {
   const sellingCurrencies = useMemo(()=>serviceSellingCurrencies(marketplaceCountries),[marketplaceCountries]);
   const sellingCurrency = selectedSellingCurrency ?? defaultServiceSellingCurrency(business,marketplaceCountries);
 
-  const {
-    data: services = [],
-    isLoading: loadingServices,
-    error: servicesLoadError,
-  } = useVendorServices(id);
-  const { data: managedServices = [], isLoading: loadingManaged } = useVendorManageServices(id);
+  const servicesRead = useVendorServices(id);
+  const managedServicesRead = useVendorManageServices(id);
+  const directory = vendorServiceDirectoryState(servicesRead, managedServicesRead);
+  const retryServices = () => {
+    void servicesRead.refetch();
+    void managedServicesRead.refetch();
+  };
 
   // Unified API-backed regional service catalog (shared by Create, Edit, Table, and Drawer)
   const baseCatalogQuery = useServiceCatalog({
@@ -261,8 +263,7 @@ export default function ServicesPage() {
     [createSelectedMeta?.blueprint?.vendorFormSchema, createCapabilities],
   );
 
-  const displayServices = services.length > 0 ? services : managedServices;
-  const loading = loadingServices && loadingManaged && displayServices.length === 0;
+  const displayServices = directory.rows;
   const selectedService = displayServices.find((service) => service.id === selectedServiceId);
 
   const editEffectiveServiceType = editingService
@@ -536,13 +537,15 @@ export default function ServicesPage() {
       });
       const resultingStatus = String(createdRes?.data?.status || '').toLowerCase();
 
-      setSuccess(
-        resultingStatus === 'draft'
-          ? `Service "${serviceName.trim()}" saved as draft.`
-          : resultingStatus === 'pending_review'
-            ? `Service "${serviceName.trim()}" submitted for moderation review (auto-publishes once your listing is approved live).`
-            : `Service "${serviceName.trim()}" published to your catalog.`,
-      );
+      if (resultingStatus === 'draft') {
+        setSuccess(`Service "${serviceName.trim()}" saved as draft.`);
+      } else if (resultingStatus === 'pending_review') {
+        setSuccess(`Service "${serviceName.trim()}" submitted for moderation review. Review the listing checklist separately.`);
+      } else if (resultingStatus === 'published') {
+        setSuccess(`Service "${serviceName.trim()}" published to your catalog. Booking eligibility is checked separately.`);
+      } else {
+        setError('Service request returned without a confirmed status. Review the refreshed directory before trying again.');
+      }
       setSaveAsDraft(false);
       setShowCreateForm(false);
       setServiceName('');
@@ -753,7 +756,7 @@ export default function ServicesPage() {
         >
           <strong className="text-primary">Approval Policy:</strong> This listing is currently{' '}
           <strong>{bizLifecycle.label}</strong>. New services save as <strong>Draft</strong> or
-          enter <strong>Pending Review</strong> and become publicly bookable once verified.
+          enter <strong>Pending Review</strong>. Public visibility, availability and request/quote eligibility are separate checks.
         </div>
       ) : null}
 
@@ -788,12 +791,12 @@ export default function ServicesPage() {
         </div>
       ) : null}
 
-      {(error || servicesLoadError) && (
+      {error && (
         <div
           role="alert"
           className="p-3 bg-feedback-error-background text-feedback-error-text rounded-md border border-feedback-error-border text-sm"
         >
-          {error || normalizeApiError(servicesLoadError).message}
+          {error}
         </div>
       )}
 
@@ -1108,10 +1111,32 @@ export default function ServicesPage() {
         </form>
       ) : null}
 
-      {loading ? (
-        <p className="text-secondary">Loading catalogue...</p>
+      {directory.state === 'loading' ? (
+        <div role="status" className="rounded-xl border border-default bg-surface p-4 text-sm text-secondary">Checking your services…</div>
+      ) : directory.state === 'unavailable' ? (
+        <div role="alert" className="space-y-3 rounded-xl border border-default bg-surface p-4">
+          <h2 className="text-sm font-bold text-primary">Services could not be verified</h2>
+          <p className="text-sm text-secondary">Existing services may still be saved. Retry the directory before deciding whether you need to add another service.</p>
+          <Button size="sm" variant="outline" disabled={directory.fetching} onClick={retryServices}>Retry services</Button>
+        </div>
+      ) : directory.state === 'empty' ? (
+        <div className="space-y-3 rounded-xl border border-default bg-surface p-4">
+          <h2 className="text-sm font-bold text-primary">No services yet</h2>
+          <p className="text-sm text-secondary">Start with a service from your regional catalog. Set its pricing or quote details, then configure availability and review your listing setup checklist.</p>
+          <p className="text-xs text-secondary">Saving a service does not make it publicly bookable.</p>
+          <div className="flex flex-wrap gap-2">
+            {!showCreateForm && <Button size="sm" onClick={() => setShowCreateForm(true)}>Add first service</Button>}
+            <Button size="sm" variant="outline" onClick={() => router.push(`/vendor/businesses/${id}/overview`)}>View setup checklist</Button>
+          </div>
+        </div>
       ) : (
         <div className="space-y-3">
+          {directory.incomplete && (
+            <div role={directory.fetching ? 'status' : 'alert'} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-default bg-surface p-3 text-sm text-secondary">
+              <span>{directory.fetching ? 'Checking the other service directory…' : 'Showing available service records. The complete directory could not be verified.'}</span>
+              {!directory.fetching && <Button size="sm" variant="outline" onClick={retryServices}>Retry services</Button>}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-bold text-primary">Services</h2>
             <div className="flex items-center gap-3">
@@ -1125,7 +1150,7 @@ export default function ServicesPage() {
                   · Units: {baseCatalog.priceUnits.slice(0, 3).map((u) => u.label).join(', ')}
                 </span>
               ) : null}
-              <span className="text-xs text-secondary">{displayServices.length} listed</span>
+              <span className="text-xs text-secondary">{displayServices.length} {directory.incomplete ? 'shown' : 'listed'}</span>
             </div>
           </div>
 
@@ -1153,14 +1178,7 @@ export default function ServicesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {displayServices.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="!py-8 text-center text-xs text-secondary">
-                    No services yet. Add a service to make it available for booking.
-                  </TableCell>
-                </TableRow>
-              ) : (
-                displayServices.map((service) => {
+              {displayServices.map((service) => {
                   const sName = service.serviceName || service.name || 'Unnamed';
                   const pMinor = service.basePriceMinor ?? service.priceMinor ?? 0;
                   const { imageUrl: rowImageUrl } = extractServiceDisplayFields(service);
@@ -1278,8 +1296,7 @@ export default function ServicesPage() {
                       </TableCell>
                     </TableRow>
                   );
-                })
-              )}
+                })}
             </TableBody>
           </Table>
         </div>

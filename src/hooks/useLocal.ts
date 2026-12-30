@@ -8,6 +8,7 @@ import { localMasterApi, localServicesApi } from '@/api/master';
 import { localVendorApi } from '@/api/vendor';
 import { APIError, type RegionCode } from '@/api/client';
 import { verifiedCreatedDraft, verifiedListingDetail } from '@/lib/vendorDraftFlow';
+import { requireVendorServiceDirectory } from '@/lib/vendorServiceDirectory';
 import { beginDraftAttempt, completeDraftAttempt, draftReceiptContext, releaseDefinitivelyRejectedDraft } from '@/lib/vendorDraftReceipt';
 import { collectVerifiedLeads, verifiedInboxConversations, verifiedListingChoices } from '@/lib/verifiedVendorLeads';
 import { exactKycSubmission, validPrivateKycUpload, verifiedAdminKycRows, verifiedVendorKycRead } from '@/lib/privateKycProof';
@@ -1154,7 +1155,7 @@ export function useVendorServices(businessId?: string, enabled = true) {
     queryFn: async () => {
       if (!businessId) return [];
       const res = await localVendorApi.getServices(businessId);
-      return extractArray<BusinessService>(res, ['services']);
+      return requireVendorServiceDirectory<BusinessService>(res);
     },
     enabled: Boolean(businessId) && enabled,
   });
@@ -2998,7 +2999,7 @@ export function useVendorManageServices(businessId?: string) {
     queryFn: async () => {
       if (!businessId) return [];
       const res = await localServicesApi.manageBusinessServices(businessId);
-      return extractArray<BusinessService>(res?.data);
+      return requireVendorServiceDirectory<BusinessService>(res);
     },
     enabled: Boolean(businessId),
     staleTime: 30 * 1000,

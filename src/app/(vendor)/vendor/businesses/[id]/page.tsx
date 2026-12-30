@@ -1,5 +1,7 @@
 'use client';
 
+import { vendorCatalogServiceCount } from '@/lib/vendorServiceDirectory';
+
 import { listingReadFailure } from '@/lib/vendorDraftFlow';
 import React, { useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -48,7 +50,8 @@ export default function VendorBusinessManagePage() {
   });
 
   const { data: business, isLoading, error: businessError, refetch } = useVendorBusinessDetail(businessId);
-  const { data: services = [] } = useVendorServices(businessId, true);
+  const servicesRead = useVendorServices(businessId, true);
+  const serviceCount = vendorCatalogServiceCount(servicesRead);
   const { data: offers = [] } = useVendorOffers(businessId, true);
   const { data: bookings = [] } = useVendorBookingRequests(businessId, true);
   const { data: reviews = [] } = useVendorReviews(businessId, true);
@@ -71,7 +74,7 @@ export default function VendorBusinessManagePage() {
       },
       {
         label: 'Services',
-        value: services.length,
+        value: serviceCount,
         tone: 'neutral',
       },
       {
@@ -80,7 +83,7 @@ export default function VendorBusinessManagePage() {
         tone: 'neutral',
       },
     ];
-  }, [business, services.length]);
+  }, [business, serviceCount]);
 
   if (isLoading && !business) {
     return (
@@ -254,8 +257,8 @@ export default function VendorBusinessManagePage() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {[
             {
-              title: 'Bookable Services',
-              value: `${services.length} listed`,
+              title: 'Catalog Services',
+              value: typeof serviceCount === 'number' ? `${serviceCount} listed` : serviceCount,
               cta: 'Manage Services',
               href: `/vendor/businesses/${businessId}/services`,
             },
