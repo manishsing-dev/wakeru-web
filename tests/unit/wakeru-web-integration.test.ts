@@ -361,3 +361,41 @@ test('reviewed planner link POST/PATCH 401 never auto replay; unrelated manual/r
     }
   }finally{globalThis.fetch=originalFetch;}
 });
+
+test('Public landing seasonal lookup never sends, refreshes, or clears a session', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{ url: string; authorization: string | null; cookie: string | null }> = [];
+  globalThis.fetch = (async (input, init) => {
+    const headers = new Headers(init?.headers);
+    calls.push({ url: String(input), authorization: headers.get('authorization'), cookie: headers.get('cookie') });
+    return Response.json({ success: false, error: { code: 'UNAUTHORIZED', message: 'Synthetic misrouted public config' } }, { status: 401 });
+  }) as typeof fetch;
+  try {
+    const response = await proxyToWakeru(new Request('https://wakeru.test/api/v1/config/seasonal-theme', {
+      headers: { cookie: 'wakeru_access_token=synthetic-access; wakeru_refresh_token=synthetic-refresh; wakeru_vendor_token=synthetic-vendor', 'X-Region-Code': 'US' },
+    }));
+    assert.strictEqual(response.status, 401);
+    assert.strictEqual(response.headers.get('set-cookie'), null);
+    assert.strictEqual(calls.length, 1);
+    assert.ok(calls[0].url.endsWith('/config/seasonal-theme'));
+    assert.strictEqual(calls[0].authorization, null);
+    assert.strictEqual(calls[0].cookie, null);
+    calls.length = 0;
+    const { seasonalThemesApi } = loadTsModule<typeof import('../../src/api/seasonalThemes')>('src/api/seasonalThemes.ts');
+    await assert.rejects(seasonalThemesApi.getPublicLandingTheme(), (error: unknown) =>
+      typeof error === 'object' && error !== null && 'status' in error && error.status === 401);
+    assert.strictEqual(calls.length, 1);
+    assert.strictEqual(calls[0].url, '/api/v1/config/seasonal-theme');
+    // A protected dashboard read must retain the existing session recovery policy.
+    calls.length = 0;
+    const dashboard = await proxyToWakeru(new Request('https://wakeru.test/api/v1/config/seasonal-theme/dashboard', {
+      headers: { cookie: 'wakeru_access_token=dashboard-access; wakeru_refresh_token=dashboard-refresh' },
+    }));
+    assert.strictEqual(dashboard.status, 401);
+    assert.strictEqual(calls[0].authorization, 'Bearer dashboard-access');
+    assert.ok(calls.some(call => call.url.endsWith('/auth/refresh-token')));
+    assert.match(dashboard.headers.get('set-cookie') || '', /wakeru_access_token=.*Max-Age=0/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

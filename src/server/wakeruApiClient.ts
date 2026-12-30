@@ -215,9 +215,12 @@ export async function callWakeruUpstream<T = UpstreamApiEnvelope>(
 
   const setCookieHeaders: string[] = [];
   const vendorScoped = isVendorScopedPath(cleanPath, method) && !isPublicVendorAuthPath(cleanPath);
+  // The public landing configuration is not an authenticated session probe.
+  // A failed optional illustration fetch must never rotate or clear a session.
+  const publicLandingConfig = (method === 'GET' || method === 'HEAD') && cleanPath === '/config/seasonal-theme';
 
-  let activeVendorToken = options.vendorToken || null;
-  let activeAccessToken = options.accessToken || null;
+  let activeVendorToken = publicLandingConfig ? null : options.vendorToken || null;
+  let activeAccessToken = publicLandingConfig ? null : options.accessToken || null;
 
   if (vendorScoped && !activeVendorToken && activeAccessToken) {
     const exchanged = await exchangeVendorToken(activeAccessToken, regionCode);
@@ -231,6 +234,10 @@ export async function callWakeruUpstream<T = UpstreamApiEnvelope>(
     const headers = new Headers(options.headers);
     headers.set('Accept', options.headers?.['Accept'] || 'application/json');
     headers.set('X-Region-Code', regionCode);
+    if (publicLandingConfig) {
+      headers.delete('Authorization');
+      headers.delete('Cookie');
+    }
 
     const isFormData =
       typeof FormData !== 'undefined' && options.body instanceof FormData;
@@ -273,7 +280,7 @@ export async function callWakeruUpstream<T = UpstreamApiEnvelope>(
     }
   };
 
-  let activeRefreshToken = options.refreshToken || null;
+  let activeRefreshToken = publicLandingConfig ? null : options.refreshToken || null;
   let tokenUsed = vendorScoped ? activeVendorToken : activeAccessToken;
   let upstreamRes = await executeFetch(tokenUsed);
   const vendorReadOnly=method==='GET'||method==='HEAD';
@@ -370,7 +377,7 @@ export async function callWakeruUpstream<T = UpstreamApiEnvelope>(
     }
   }
 
-  if (upstreamRes.status === 401) {
+  if (upstreamRes.status === 401 && !publicLandingConfig) {
     if (vendorScoped) {
       setCookieHeaders.push(buildExpiredCookieHeader(VENDOR_TOKEN_COOKIE));
     } else {

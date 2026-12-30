@@ -136,7 +136,7 @@ export interface SeasonalThemeMutationInput {
 
 export const seasonalThemesApi = {
   getPublicLandingTheme: (): Promise<ApiResponse<{ theme: PublicSeasonalThemeDTO | null }>> =>
-    apiClient.get('/config/seasonal-theme', { skipRetry: true }),
+    apiClient.get('/config/seasonal-theme', { skipRetry: true, skipAuthRefresh: true }),
 
   getDashboardTheme: (): Promise<ApiResponse<{ theme: PublicSeasonalThemeDTO | null }>> =>
     apiClient.get('/config/seasonal-theme/dashboard', { skipRetry: true }),
