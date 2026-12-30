@@ -70,21 +70,21 @@ const QUICK_ACTION_CONFIG: Array<{
     id: 'expense',
     icon: 'plus-circle',
     label: 'Add Expense',
-    sub: 'Log your expense',
+    sub: 'Log a cost',
     route: '/expenses/create',
   },
   {
     id: 'trip',
     icon: 'map-pin',
     label: 'New Trip',
-    sub: 'Plan your next trip',
+    sub: 'Plan a trip',
     route: '/trips/create',
   },
   {
     id: 'settle',
     icon: 'users',
     label: 'Settle Up',
-    sub: 'Split & settle bills',
+    sub: 'Split & settle',
     route: '/settlements',
   },
   {
@@ -567,7 +567,7 @@ export function DashboardClient() {
               variant="outlined"
               padding="sm"
               aria-labelledby="quick-actions-heading"
-              className="flex min-w-0 flex-col gap-2.5"
+              className="@container flex min-w-0 flex-col gap-2.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -607,13 +607,13 @@ export function DashboardClient() {
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 min-[1800px]:grid-cols-4">
+              <div className="grid auto-rows-fr grid-cols-2 gap-2 @min-[36rem]:grid-cols-4">
                 {QUICK_ACTION_CONFIG.map((action) => (
                   <button
                     key={action.id}
                     type="button"
                     onClick={() => router.push(action.route)}
-                    className="flex min-w-0 cursor-pointer items-center justify-between gap-1.5 border px-2.5 py-2 text-left transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 xl:px-2 xl:py-1.5"
+                    className="flex min-w-0 cursor-pointer flex-col items-start gap-2 border p-2.5 text-left transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 @min-[23rem]:flex-row @min-[23rem]:items-center @min-[36rem]:flex-col @min-[36rem]:items-start"
                     style={{
                       borderRadius: 'var(--token-semantic-radii-control)',
                       borderColor: 'var(--token-semantic-colors-border-subtle)',
@@ -621,10 +621,10 @@ export function DashboardClient() {
                       outlineColor: 'var(--token-semantic-colors-focus-ring)',
                     }}
                   >
-                    <div className="flex min-w-0 flex-1 items-center gap-2 xl:gap-1.5">
+                    <div className="flex w-full min-w-0 items-center justify-between @min-[23rem]:w-auto @min-[36rem]:w-full">
                       <span
                         aria-hidden="true"
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center border xl:h-7 xl:w-7"
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center border"
                         style={{
                           borderRadius: 'var(--token-semantic-radii-control)',
                           backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)',
@@ -634,30 +634,30 @@ export function DashboardClient() {
                       >
                         <AppIcon name={action.icon} size={16} />
                       </span>
-                      <div className="min-w-0 flex-1">
-                        <Typography
-                          variant="bodySm"
-                          weight="bold"
-                          color="textPrimary"
-                          className="[overflow-wrap:anywhere]"
-                        >
-                          {action.label}
-                        </Typography>
-                        <Typography
-                          variant="caption"
-                          color="textSecondary"
-                          className="[overflow-wrap:anywhere]"
-                        >
-                          {action.sub}
-                        </Typography>
-                      </div>
+                      <AppIcon
+                        name="chevron-right"
+                        size={14}
+                        color="var(--token-semantic-colors-text-tertiary)"
+                        className="shrink-0 @min-[23rem]:hidden @min-[36rem]:inline-flex"
+                      />
                     </div>
-                    <AppIcon
-                      name="chevron-right"
-                      size={14}
-                      color="var(--token-semantic-colors-text-tertiary)"
-                      className="hidden shrink-0 2xl:inline-flex min-[1800px]:hidden"
-                    />
+                    <div className="min-w-0">
+                      <Typography
+                        variant="bodySm"
+                        weight="bold"
+                        color="textPrimary"
+                        className="break-normal"
+                      >
+                        {action.label}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        color="textSecondary"
+                        className="break-normal"
+                      >
+                        {action.sub}
+                      </Typography>
+                    </div>
                   </button>
                 ))}
               </div>
