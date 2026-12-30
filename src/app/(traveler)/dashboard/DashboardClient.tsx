@@ -530,7 +530,7 @@ export function DashboardClient() {
 
           {/* Travel workspace: the trip is the lead surface, balances and shortcuts stay alongside. */}
           <section data-testid="dashboard-primary-grid" aria-label="Trips, balances and quick actions" className="grid min-w-0 grid-cols-1 items-stretch gap-4 xl:grid-cols-12 xl:items-start">
-            <div className="flex min-w-0 flex-col xl:col-span-7">
+            <div className={'flex min-w-0 flex-col xl:col-span-7' + (tripsToDisplay.length === 1 && !mixed && hasVerifiedBalance && !dashboardQuery.isError ? ' xl:self-stretch' : '')}>
               <TripCarousel
                 trips={tripsToDisplay.slice(0, 8)}
                 isActiveList={activeTrips.length > 0}
@@ -613,7 +613,7 @@ export function DashboardClient() {
                     key={action.id}
                     type="button"
                     onClick={() => router.push(action.route)}
-                    className="flex min-w-0 cursor-pointer flex-col items-start gap-2 border p-2.5 text-left transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 @min-[23rem]:flex-row @min-[23rem]:items-center @min-[36rem]:flex-col @min-[36rem]:items-start"
+                    className="flex min-w-0 cursor-pointer flex-col items-start gap-2 border p-2.5 text-left transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 @min-[20rem]:flex-row @min-[20rem]:items-center @min-[20rem]:py-1.5 @min-[36rem]:p-2.5 @min-[36rem]:flex-col @min-[36rem]:items-start"
                     style={{
                       borderRadius: 'var(--token-semantic-radii-control)',
                       borderColor: 'var(--token-semantic-colors-border-subtle)',
@@ -621,7 +621,7 @@ export function DashboardClient() {
                       outlineColor: 'var(--token-semantic-colors-focus-ring)',
                     }}
                   >
-                    <div className="flex w-full min-w-0 items-center justify-between @min-[23rem]:w-auto @min-[36rem]:w-full">
+                    <div className="flex w-full min-w-0 items-center justify-between @min-[20rem]:w-auto @min-[36rem]:w-full">
                       <span
                         aria-hidden="true"
                         className="inline-flex h-8 w-8 shrink-0 items-center justify-center border"
@@ -638,7 +638,7 @@ export function DashboardClient() {
                         name="chevron-right"
                         size={14}
                         color="var(--token-semantic-colors-text-tertiary)"
-                        className="shrink-0 @min-[23rem]:hidden @min-[36rem]:inline-flex"
+                        className="shrink-0 @min-[20rem]:hidden @min-[36rem]:inline-flex"
                       />
                     </div>
                     <div className="min-w-0">

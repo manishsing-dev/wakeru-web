@@ -134,7 +134,7 @@ export function TripCard({ trip, className = '', presentation = 'portrait', sele
         <h3 title={title} className={`mt-1 min-h-[2.6em] overflow-hidden text-[17px] font-bold leading-[1.3] tracking-tight line-clamp-2 [overflow-wrap:anywhere] ${dashboard ? 'sm:min-h-0 sm:text-lg' : ''}`} style={{ color: text }}>{title}</h3>
         {trip.destination && <p className="mt-0.5 truncate text-xs" style={{ color: secondary }} title={trip.destination}>{trip.destination}</p>}
 
-        <div className="mb-3 mt-3 space-y-1.5 border-t pt-2.5" style={{ borderColor: line }}>
+        <div className={'mb-3 mt-3 space-y-1.5 border-t pt-2.5' + (dashboard ? ' sm:flex sm:flex-1 sm:flex-col sm:justify-center' : '')} style={{ borderColor: line }}>
           <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
             <div className="min-w-0 flex-1">
               <p className="text-[11px] font-medium" style={{ color: secondary }}>Spent</p>
@@ -147,7 +147,7 @@ export function TripCard({ trip, className = '', presentation = 'portrait', sele
           {budget > 0 && <div className="flex items-center gap-2"><div role="progressbar" aria-label="Budget spent" aria-valuemin={0} aria-valuemax={100} aria-valuenow={visualPercent} aria-valuetext={`${percentage}% spent`} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full" style={{ backgroundColor: isDark ? '#ffffff28' : 'var(--token-semantic-colors-surface-sunken)' }}><div className="h-full rounded-full" style={{ width: `${visualPercent}%`, backgroundColor: fill }} /></div><span className="text-[11px] font-semibold tabular-nums" style={{ color: secondary }}>{percentage}%</span></div>}
         </div>
 
-        <div className={`mt-auto flex min-w-0 flex-wrap items-center justify-between gap-2 border-t pt-2.5 ${dashboard ? "xl:mt-0" : ""}`} style={{ borderColor: line }}>
+        <div className="mt-auto flex min-w-0 flex-wrap items-center justify-between gap-2 border-t pt-2.5" style={{ borderColor: line }}>
           <div className="flex min-w-0 items-center gap-2" title={memberSummary}>
             {members.length ? <AvatarGroup urls={members.map(member => member.photoURL || member.avatarUrl || member.avatar || '')} names={members.map(member => member.displayName || member.name || 'Traveler')} max={3} size="xs" /> : <AppIcon name="users" size={16} color={secondary} />}
             <span className="text-[11px] font-medium" style={{ color: secondary }}>{memberSummary}</span>

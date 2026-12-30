@@ -115,6 +115,8 @@ test('single-trip command center: real responsive composition, light glass wallp
     expect((await card.boundingBox())!.width).toBeGreaterThan((await left.boundingBox())!.width * 0.95);
     await expect(card).toHaveCSS('display', 'grid');
     expect((await card.boundingBox())!.height).toBeLessThanOrEqual(340);
+    const tripBox = (await card.boundingBox())!, actionBox = (await right.boundingBox())!;
+    expect(Math.abs(tripBox.y + tripBox.height - actionBox.y - actionBox.height)).toBeLessThanOrEqual(2);
     await expect(card.getByRole('button', { name: 'Open trip Goa coastal weekend' })).toBeVisible();
     await expect(card.getByRole('button', { name: 'Open finance overview for Goa coastal weekend' })).toBeVisible();
     const alerts = page.locator('[aria-label="Pending actions"] > button');
