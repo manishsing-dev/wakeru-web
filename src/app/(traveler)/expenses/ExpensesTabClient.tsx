@@ -381,7 +381,7 @@ export function ExpensesTabClient() {
   ];
 
   return (
-    <div className="workspace-page space-y-4">
+    <div className="workspace-page expense-desktop-workspace space-y-4">
       {/* Solid Hero Header */}
       <section
         className="workspace-page-hero relative isolate shrink-0 overflow-hidden border"
@@ -661,7 +661,7 @@ export function ExpensesTabClient() {
       {isPlaceholderData && isFetching ? <p role="status" className="text-xs text-secondary">Updating results… previous results shown until refreshed.</p> : null}
 
       {/* Expense List / Table Container */}
-      <div className="w-full min-w-0">
+      <div className="expense-list-region w-full min-w-0">
         {isLoading ? (
           <div className="overflow-y-auto">
             <SkeletonList label="Loading expenses…" kind={viewMode === 'table' ? 'table' : 'expense'} />
@@ -695,9 +695,9 @@ export function ExpensesTabClient() {
           <Card
             variant="outlined"
             padding="none"
-            className="flex w-full flex-col overflow-hidden"
+            className="expense-table-layout flex w-full flex-col overflow-hidden"
           >
-            <Table containerClassName="border-0 rounded-none">
+            <Table containerClassName="expense-list-scroll border-0 rounded-none">
               <TableHeader className="sticky top-0 z-10">
                 <TableRow>
                   <TableHead>Date</TableHead>
@@ -789,6 +789,7 @@ export function ExpensesTabClient() {
           <TripExpenseTimeline
             expenses={filteredExpenses}
             newestFirst
+            containerClassName="expense-list-scroll"
             footerNote={paginationSummary}
             hasNextPage={Boolean(hasNextPage)}
             isFetchingNextPage={isFetchingNextPage}

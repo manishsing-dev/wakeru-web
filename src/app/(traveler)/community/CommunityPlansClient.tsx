@@ -24,6 +24,7 @@ import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/component
 import { Input } from '@/design-system/components/Input';
 import { ScrollableTabs, SegmentedTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
+import { WorkspaceHeaderPattern } from '@/design-system/components/WorkspaceHeaderPattern';
 
 type FeedFilterKey =
   | 'all'
@@ -200,7 +201,8 @@ export function CommunityPlansClient() {
 
   return (
     <div className="w-full min-w-0 space-y-4" data-testid="community-marketplace">
-      <Card variant="solid" padding="md" className="flex flex-wrap items-center justify-between gap-3">
+      <Card variant="solid" padding="md" data-workspace-pattern-header="" className="flex flex-wrap items-center justify-between gap-3">
+        <WorkspaceHeaderPattern />
         <div className="min-w-0">
           <Typography variant="h1" weight="bold" color="textPrimary">
             Explore trip templates

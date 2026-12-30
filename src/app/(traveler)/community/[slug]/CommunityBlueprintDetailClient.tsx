@@ -24,6 +24,7 @@ import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/component
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
+import { WorkspaceHeaderPattern } from '@/design-system/components/WorkspaceHeaderPattern';
 import { TemplateCover, templateBudgetLabel, templateDestination, templateFacts, templateTierLabel } from '../TemplateCard';
 
 export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
@@ -272,7 +273,8 @@ export function CommunityBlueprintDetailClient({ slug }: { slug: string }) {
       </Card>
 
       {/* Compact, image-led overview. Readable on every wallpaper. */}
-      <Card variant="solid" padding="sm" className="grid min-w-0 items-stretch gap-4 lg:grid-cols-[minmax(13rem,1fr)_minmax(0,2fr)]" data-testid="template-overview">
+      <Card variant="solid" padding="sm" className="grid min-w-0 items-stretch gap-4 lg:grid-cols-[minmax(13rem,1fr)_minmax(0,2fr)]" data-testid="template-overview" data-workspace-pattern-header="">
+        <WorkspaceHeaderPattern />
         <TemplateCover coverPhotoUrl={blueprint.coverPhotoUrl} title={destination || blueprint.title} className="min-h-[9rem] rounded-xl lg:min-h-[12rem]" />
         <div className="min-w-0 space-y-2.5 p-1 sm:p-2 [overflow-wrap:anywhere]">
           <div className="flex flex-wrap items-center gap-2">

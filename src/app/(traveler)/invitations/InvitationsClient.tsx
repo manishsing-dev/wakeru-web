@@ -39,6 +39,7 @@ import { Modal } from '@/design-system/components/Modal';
 import { Avatar } from '@/design-system/components/Primitives';
 import { SegmentedTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
+import { WorkspaceHeaderPattern } from '@/design-system/components/WorkspaceHeaderPattern';
 
 export type InviteTab = 'received' | 'sent' | 'join_requests';
 
@@ -228,7 +229,8 @@ function InvitationsPane({
 
   return (
     <div className="workspace-page space-y-4">
-      <div className="card-solid flex shrink-0 flex-wrap items-center justify-between gap-4 rounded-[var(--token-semantic-radii-card)] p-4 sm:p-5">
+      <div data-workspace-pattern-header="" className="card-solid relative isolate flex shrink-0 flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[var(--token-semantic-radii-card)] p-4 sm:p-5">
+        <WorkspaceHeaderPattern />
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"

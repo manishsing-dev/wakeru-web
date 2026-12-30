@@ -23,6 +23,7 @@ import { Card } from '@/design-system/components/Card';
 import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { SegmentedTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
+import { WorkspaceHeaderPattern } from '@/design-system/components/WorkspaceHeaderPattern';
 
 type RequestTab = 'incoming' | 'join_requests' | 'sent';
 
@@ -151,7 +152,8 @@ export function RequestsClient() {
 
   return (
     <div className="workspace-page space-y-6">
-      <div className="card-solid flex flex-wrap items-center justify-between gap-3 rounded-[var(--token-semantic-radii-card)] p-4 sm:p-5">
+      <div data-workspace-pattern-header="" className="card-solid relative isolate flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-[var(--token-semantic-radii-card)] p-4 sm:p-5">
+        <WorkspaceHeaderPattern />
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"

@@ -10,6 +10,7 @@ import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
 import { Typography } from '@/design-system/components/Typography';
+import { WorkspaceHeaderPattern } from '@/design-system/components/WorkspaceHeaderPattern';
 
 export default function SavedPage() {
   const router = useRouter();
@@ -21,7 +22,8 @@ export default function SavedPage() {
 
   return (
     <div className="workspace-page space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div data-workspace-pattern-header="" className="card-solid relative isolate flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-[var(--token-semantic-radii-card)] p-4 sm:p-5">
+        <WorkspaceHeaderPattern />
         <div>
           <Typography variant="h1" weight="bold" color="textPrimary">
             Saved Venues & Bookmarks

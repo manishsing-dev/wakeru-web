@@ -134,12 +134,14 @@ export function SectionHead({
   copy,
   dark = false,
   center = false,
+  compact = false,
 }: {
   kicker: string;
   title: ReactNode[];
   copy?: ReactNode;
   dark?: boolean;
   center?: boolean;
+  compact?: boolean;
 }) {
   return (
     <div className={`max-w-3xl ${center ? "mx-auto text-center" : ""}`}>
@@ -150,7 +152,7 @@ export function SectionHead({
       </Reveal>
       <MaskLines
         as="h2"
-        className={`font-display font-bold tracking-[-0.035em] text-balance mt-5 text-[clamp(1.9rem,4.4vw,3.25rem)] leading-[1.04] ${
+        className={`font-display font-bold tracking-[-0.035em] text-balance ${compact ? "mt-3 text-[clamp(1.7rem,3vw,2.4rem)] leading-[1.08]" : "mt-5 text-[clamp(1.9rem,4.4vw,3.25rem)] leading-[1.04]"} ${
           dark ? "text-paper" : "text-ink"
         }`}
         lines={title}
@@ -158,7 +160,7 @@ export function SectionHead({
       {copy && (
         <Reveal delay={140}>
           <p
-            className={`mt-5 text-[1.02rem] leading-relaxed max-w-2xl ${
+            className={`leading-relaxed max-w-2xl ${compact ? "mt-2 text-[0.95rem]" : "mt-5 text-[1.02rem]"} ${
               dark ? "text-cream/70" : "text-ink/70"
             } ${center ? "mx-auto" : ""}`}
           >

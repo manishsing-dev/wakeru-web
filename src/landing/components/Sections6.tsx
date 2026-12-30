@@ -1,7 +1,7 @@
 'use client';
 import { useState } from "react";
 import { SectionHead, Reveal, Avatar, inr, CountUp, CardPattern, type CardPatternKind } from "../lib/ui";
-import { IconCheck, IconCross, IconArrow, IconLock, IconUserCtl, IconShield, IconDevice, IconEye, IconDownload, IconPlane } from "../lib/icons";
+import { IconCheck, IconCross, IconArrow, IconLock, IconUserCtl, IconShield, IconDevice, IconEye, IconDownload, IconPlane, IconMap, IconUsers, IconReceipt, IconWallet } from "../lib/icons";
 
 /* ================= COMPARISON ================= */
 const TYPICAL = ["Only track expenses", "No trip planning", "No travel timeline", "No achievements", "No trip insights", "No social travel experience"];
@@ -69,55 +69,50 @@ export function Comparison() {
 
 /* ================= HOW IT WORKS ================= */
 const STEPS = [
-  { n: "01", title: "Create your trip", copy: "Give it a name, destination, dates and budget. Sixty seconds, tops.", icon: "🗺️" },
-  { n: "02", title: "Invite your crew", copy: "Bring your friends into the trip with a single link.", icon: "👥" },
-  { n: "03", title: "Track everything", copy: "Add expenses, stops, receipts and activities as they happen.", icon: "🧾" },
-  { n: "04", title: "Settle & remember", copy: "See final balances, settle up in fewer payments, relive the trip.", icon: "🤝" },
+  { n: "01", title: "Create your trip", copy: "Give it a name, destination, dates and budget. Sixty seconds, tops.", icon: IconMap },
+  { n: "02", title: "Invite your crew", copy: "Bring your friends into the trip with a single link.", icon: IconUsers },
+  { n: "03", title: "Track everything", copy: "Add expenses, stops, receipts and activities as they happen.", icon: IconReceipt },
+  { n: "04", title: "Settle & remember", copy: "See final balances, settle up in fewer payments, relive the trip.", icon: IconWallet },
 ];
 
 export function HowItWorks() {
   return (
     <section id="how" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
       <div className="absolute inset-0 topo" aria-hidden />
-      <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
+      <div className="relative z-10 mx-auto max-w-[1320px] px-5 sm:px-8 py-9 lg:py-12">
         <SectionHead
+          compact
           kicker="How it works"
           title={[<>Four steps between you</>, <>and a perfectly run trip.</>]}
           copy="Follow the route ↓"
         />
 
-        <div className="relative mt-16">
-          {/* route line */}
-          <svg className="absolute left-0 right-0 top-[26px] w-full h-10 hidden md:block" viewBox="0 0 1200 40" preserveAspectRatio="none" aria-hidden>
-            <path d="M20 20 C 200 -10, 400 50, 600 20 S 1000 -10, 1180 20" fill="none" stroke="var(--landing-primary)" strokeWidth="2.5" strokeDasharray="8 9" className="anim-dash" strokeLinecap="round" opacity="0.65" />
-            <g>
-              <path d="M1150 12 l26 8 -26 8 6 -8z" fill="#FFB350" transform="rotate(4 1160 20)" />
-            </g>
-          </svg>
-
-          <ol className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {STEPS.map((s, i) => (
-              <li key={s.n} className="h-full">
-                <Reveal delay={i * 140} className="h-full">
-                  <div className="landing-glass group relative h-full rounded-[1.4rem] p-6 pt-8 transition-all duration-500 hover:border-coral/45 hover:-translate-y-2 overflow-hidden">
-                    <CardPattern kind={(["waves", "sun", "dunes", "rings"] as CardPatternKind[])[i % 4]} />
-                    <span className="relative z-10 mb-3 inline-grid place-items-center h-10 w-10 rounded-full bg-coral text-white font-mono font-semibold text-[13px] shadow-[0_10px_26px_-8px_var(--landing-primary-shadow)] transition-transform duration-500 group-hover:scale-110 group-hover:-rotate-6">
-                      {s.n}
-                    </span>
-                    <div className="relative z-10">
-                      <span className="block text-[1.7rem]">{s.icon}</span>
-                      <h3 className="mt-2 font-display font-bold text-[1.2rem] text-ink">{s.title}</h3>
-                      <p className="mt-2 text-[0.9rem] leading-relaxed text-ink/65">{s.copy}</p>
+        <ol className="mt-6 grid sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          {STEPS.map(({n,title,copy,icon:Icon}, i) => (
+            <li key={n} className="h-full">
+              <Reveal delay={i * 80} className="h-full">
+                <div className="landing-glass relative h-full rounded-2xl p-4 sm:p-5 transition-colors hover:border-coral/45 overflow-hidden">
+                  <CardPattern kind={(["waves", "sun", "dunes", "rings"] as CardPatternKind[])[i % 4]} className="opacity-35" />
+                  <div className="relative z-10 grid grid-cols-[auto_minmax(0,1fr)] sm:flex sm:flex-col items-start gap-3">
+                    <div className="flex flex-col sm:flex-row gap-1.5 sm:gap-2.5 sm:items-center">
+                      <span className="inline-grid place-items-center h-9 w-9 rounded-xl bg-coral/10 text-coral">
+                        <Icon size={20} aria-hidden="true" />
+                      </span>
+                      <span className="text-[10px] font-mono tracking-wider font-semibold text-ink/65">STEP {n}</span>
+                    </div>
+                    <div>
+                      <h3 className="font-display font-bold text-[1.05rem] text-ink">{title}</h3>
+                      <p className="mt-1.5 text-[0.85rem] leading-relaxed text-ink/65">{copy}</p>
                     </div>
                   </div>
-                </Reveal>
-              </li>
-            ))}
-          </ol>
-        </div>
+                </div>
+              </Reveal>
+            </li>
+          ))}
+        </ol>
 
         <Reveal delay={300}>
-          <p className="mt-12 text-center font-mono text-[11px] uppercase tracking-[0.22em] text-ink/65 flex items-center justify-center gap-2.5">
+          <p className="mt-6 text-center font-mono text-[11px] uppercase tracking-[0.22em] text-ink/65 flex items-center justify-center gap-2.5">
             <IconPlane size={14} className="text-coral" /> Built so your crew goes from itinerary to clean settlement without spreadsheets
           </p>
         </Reveal>

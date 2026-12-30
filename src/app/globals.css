@@ -987,6 +987,45 @@ dialog::backdrop {
   }
 }
 
+/* Only the ledger scrolls on a large desktop. Derive the available height from
+   the actual attached header and page gutters, not a fixed viewport deduction.
+   Short screens and older browsers retain natural document scrolling. */
+@supports selector(:has(*)) {
+  @media (width >= 1024px) and (height >= 720px) {
+    .app-main-container:has(> .expense-desktop-workspace) {
+      padding-block-end: var(--token-primitive-spacing-4);
+    }
+
+    .expense-desktop-workspace {
+      display: flex;
+      flex-direction: column;
+      height: calc(100dvh - var(--token-semantic-sizes-header-height) - var(--token-semantic-spacing-safe-top) - var(--token-primitive-spacing-6) - var(--token-primitive-spacing-4));
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .expense-desktop-workspace > :not(.expense-list-region) {
+      flex-shrink: 0;
+    }
+
+    .expense-list-region,
+    .expense-table-layout {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .expense-list-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
+      scrollbar-gutter: stable;
+    }
+  }
+}
+
 /* Token-driven Decorative Background Pattern System */
 :root {
   --pattern-glow-primary: color-mix(in oklab, var(--token-semantic-colors-pattern-primary) 14%, transparent);

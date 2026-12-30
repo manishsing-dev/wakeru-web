@@ -348,3 +348,79 @@ test('teal passport feature carries the hero artwork without breaking the ivory 
     await page.screenshot({path:testInfo.outputPath(`story-${width}.png`)});
   }
 });
+
+test('compact hero keeps first-screen actions and actual artwork visible while preserving the interactive trip', async ({page,context},testInfo)=>{
+  await isolateLanding(context,page);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  for (const viewport of [{width:1920,height:900},{width:1440,height:900},{width:1280,height:720},{width:390,height:844}]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    const hero=page.locator('#top');
+    const nav=page.getByRole('navigation',{name:'Main'});
+    const heading=hero.getByRole('heading',{level:1});
+    const primary=hero.getByRole('link',{name:'Create Your Trip',exact:true});
+    const exampleLink=hero.getByRole('link',{name:'Try a sample trip'});
+    const artwork=hero.locator('img[src="/wakeru-product-hero.jpg"]');
+    const example=hero.getByRole('region',{name:'Illustrative interactive trip preview'});
+    await expect(heading).toBeVisible({timeout:30000});
+    await expect(primary).toHaveAttribute('href','/dashboard');
+    await expect(exampleLink).toHaveAttribute('href','#trip-preview');
+    await expect(artwork).toBeVisible();
+    await expect.poll(()=>artwork.evaluate((el:HTMLImageElement)=>el.complete&&el.naturalWidth>0)).toBe(true);
+    const [navBox,headingBox,primaryBox,artBox,linkBox,demoBox]=await Promise.all([nav.boundingBox(),heading.boundingBox(),primary.boundingBox(),artwork.boundingBox(),exampleLink.boundingBox(),example.boundingBox()]);
+    if(!navBox||!headingBox||!primaryBox||!artBox||!linkBox||!demoBox)throw new Error('Missing hero geometry');
+    expect(headingBox.y).toBeGreaterThan(navBox.y+navBox.height);
+    expect(primaryBox.y+primaryBox.height).toBeLessThan(viewport.height);
+    expect(artBox.y+artBox.height).toBeLessThan(viewport.height+1);
+    expect(demoBox.y).toBeGreaterThan(artBox.y+artBox.height);
+    expect(linkBox.y+linkBox.height).toBeLessThan(viewport.height+1);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    console.log(`hero geometry ${viewport.width}x${viewport.height}: CTA bottom=${Math.round(primaryBox.y+primaryBox.height)} image bottom=${Math.round(artBox.y+artBox.height)} artwork height=${Math.round(artBox.height)} try link bottom=${Math.round(linkBox.y+linkBox.height)} interactive demo top=${Math.round(demoBox.y)}`);
+    await page.screenshot({path:testInfo.outputPath(`hero-${viewport.width}.png`)});
+    await exampleLink.focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/#trip-preview$/);
+    await expect(example.getByText('Fictional sample data. No booking or payment is made.')).toBeVisible();
+    await example.getByLabel('Sample trip').selectOption('highlands');
+    await example.getByRole('button',{name:'Expenses'}).click();
+    await expect(example.getByText('Hostel',{exact:true})).toBeVisible();
+    await expect(example.getByText('£240',{exact:true})).toBeVisible();
+    await example.getByRole('button',{name:'Balances'}).click();
+    await expect(example.getByText('Receives £160',{exact:true})).toBeVisible();
+    await example.getByRole('button',{name:'Plan'}).click();
+    await expect(example.getByText('Highland day trip',{exact:true})).toBeVisible();
+    if(viewport.width===1440||viewport.width===390) {
+      await page.screenshot({path:testInfo.outputPath(`demo-${viewport.width}.png`)});
+      await page.locator('#how h2').scrollIntoViewIfNeeded();
+      const cards=page.locator('#how .landing-glass');
+      await expect(cards).toHaveCount(4);
+      const heights=await cards.evaluateAll(els=>els.map(el=>Math.round(el.getBoundingClientRect().height)));
+      expect(Math.max(...heights)).toBeLessThanOrEqual(viewport.width===390?160:184);
+      console.log(`four-step cards ${viewport.width}px heights: ${heights.join(',')}`);
+      await page.screenshot({path:testInfo.outputPath(`how-${viewport.width}.png`)});
+    }
+  }
+});
+
+test('compact landing delivers the real hero and default sample preview without JavaScript',async({browser})=>{
+  const baseURL=test.info().project.use.baseURL;
+  const context=await browser.newContext({baseURL,javaScriptEnabled:false,viewport:{width:390,height:844}});
+  try {
+    const page=await context.newPage();
+    await isolateLanding(context,page);
+    await page.goto('/',{waitUntil:'domcontentloaded'});
+    await expect(page.locator('#top h1')).toBeVisible({timeout:30000});
+    await expect(page.getByRole('link',{name:'Create Your Trip',exact:true})).toBeVisible();
+    await expect(page.getByRole('status',{name:'Loading Wakeru...'})).not.toBeVisible();
+    const link=page.getByRole('link',{name:'Try a sample trip'});
+    await link.click();
+    await expect(page).toHaveURL(/#trip-preview$/);
+    const preview=page.getByRole('region',{name:'Illustrative interactive trip preview'});
+    await expect(preview.getByText('Shared costs',{exact:true})).toBeVisible();
+    await expect(preview.getByText('₹16,000',{exact:true})).toBeVisible();
+    await expect(preview.getByText('Fictional sample data. No booking or payment is made.')).toBeVisible();
+    await page.locator('#how').scrollIntoViewIfNeeded();
+    await expect(page.locator('#how .landing-glass')).toHaveCount(4);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  } finally {await context.close();}
+});

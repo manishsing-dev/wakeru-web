@@ -11,6 +11,7 @@ import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { Typography } from '@/design-system/components/Typography';
+import { WorkspaceHeaderPattern } from '@/design-system/components/WorkspaceHeaderPattern';
 
 export function QuickActionsClient() {
   const router = useRouter();
@@ -142,7 +143,8 @@ export function QuickActionsClient() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
+      <div data-workspace-pattern-header="" className="card-solid relative isolate flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[var(--token-semantic-radii-card)] p-4 sm:p-5">
+        <WorkspaceHeaderPattern />
         <div className="space-y-1">
           <Typography variant="caption" color="textTertiary" weight="semibold">
             QUICK COMMAND CENTER

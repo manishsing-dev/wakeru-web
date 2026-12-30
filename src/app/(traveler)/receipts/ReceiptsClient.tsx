@@ -30,6 +30,7 @@ import {
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
+import { WorkspaceHeaderPattern } from '@/design-system/components/WorkspaceHeaderPattern';
 
 const STATUS_BADGES: Record<
   ReceiptStatus,
@@ -169,7 +170,8 @@ export function ReceiptsClient({ initialTripId }: { initialTripId?: string }) {
 
   return (
     <div className="workspace-page space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div data-workspace-pattern-header="" className="card-solid relative isolate flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-[var(--token-semantic-radii-card)] p-4 sm:p-5">
+        <WorkspaceHeaderPattern />
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"

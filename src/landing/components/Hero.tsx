@@ -27,7 +27,7 @@ export default function Hero() {
       <div className={styles.editorial}>
         <p className={styles.kicker}><span aria-hidden="true"/>Boarding · Group travel, sorted</p>
         <h1 id="hero-heading">Travel together.<br/><em>Stay on the same page.</em></h1>
-        <p className={styles.intro}>One place to plan your days, keep shared expenses straight, and settle up with friends. Spend less time coordinating and more time making memories.</p>
+        <p className={styles.intro}>Plan your days, track shared costs, and settle up with friends. Less coordination, more memories.</p>
         <ul className={styles.benefits} aria-label="Wakeru benefits">
           {FEATURES.map(({label,icon:Icon})=><li key={label}><Icon size={19} aria-hidden="true"/>{label}</li>)}
         </ul>
@@ -48,7 +48,21 @@ export default function Hero() {
             <span>THE WAKERU WAY / 01</span>
           </div>
         </div>
-        <section className={styles.demo} aria-label="Illustrative interactive trip preview">
+        <div className={styles.showcaseNote}>
+          <span>Wakeru on web and mobile</span>
+          <a href="#trip-preview">Try a sample trip <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+    </div>
+    <div className={styles.journeyStrip}><span>THE COMPLETE TRIP, IN ONE PLACE</span><ol><li>01 / PLAN</li><li>02 / TRACK</li><li>03 / SETTLE</li><li>04 / REMEMBER</li></ol></div>
+    <section id="trip-preview" className={styles.demoBand} aria-labelledby="demo-heading">
+      <div className={styles.demoIntro}>
+        <p className={styles.kicker}><span aria-hidden="true"/>Try the workspace</p>
+        <h2 id="demo-heading">See a shared trip come together.</h2>
+        <p>Pick a fictional trip, then switch between its plan, expenses and balances to see how Wakeru keeps your group on the same page.</p>
+        <span className={styles.subtle}>No account required to explore this example.</span>
+      </div>
+      <section className={styles.demo} aria-label="Illustrative interactive trip preview">
           <div className={styles.demoHeader}>
             <div className={styles.demoBrand}><span className={styles.demoIcon}><IconRoute size={21} aria-hidden="true"/></span><div><p>TRIP WORKSPACE</p><strong>See Wakeru in action</strong></div></div>
             <span className={styles.example}>INTERACTIVE EXAMPLE</span>
@@ -69,9 +83,7 @@ export default function Hero() {
               : <><div className={styles.figures}><div><span>Shared costs</span><strong>{money(total)}</strong></div><div><span>Equal share each</span><strong>{money(share)}</strong></div></div><ul className={styles.rows}>{balances.map(row=><li key={row.name}><strong>{row.name}</strong><span className={row.net>0?styles.receive:row.net<0?styles.pay:styles.balanced}>{row.net>0?'Receives '+money(row.net):row.net<0?'Owes '+money(-row.net):'Settled'}</span></li>)}</ul></>}
           </div>
           <p className={styles.demoFoot}><IconWallet size={14} aria-hidden="true"/> Fictional sample data. No booking or payment is made.</p>
-        </section>
-      </div>
-    </div>
-    <div className={styles.journeyStrip}><span>THE COMPLETE TRIP, IN ONE PLACE</span><ol><li>01 / PLAN</li><li>02 / TRACK</li><li>03 / SETTLE</li><li>04 / REMEMBER</li></ol></div>
+      </section>
+    </section>
   </section>;
 }

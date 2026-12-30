@@ -33,6 +33,7 @@ import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { SegmentedTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
+import { WorkspaceHeaderPattern } from '@/design-system/components/WorkspaceHeaderPattern';
 
 type AppearanceTab = 'theme' | 'custom' | 'canvas' | 'typography';
 
@@ -465,7 +466,8 @@ export function AppearanceClient() {
   return (
     <div className="workspace-page w-full min-w-0 space-y-5">
       {/* Studio header: compact, readable on any wallpaper */}
-      <Card variant="solid" padding="md" className="grid min-w-0 items-center gap-4 xl:grid-cols-[minmax(0,0.65fr)_minmax(0,1.35fr)]">
+      <Card variant="solid" padding="md" data-workspace-pattern-header="" className="grid min-w-0 items-center gap-4 xl:grid-cols-[minmax(0,0.65fr)_minmax(0,1.35fr)]">
+        <WorkspaceHeaderPattern side="left" />
         <header className="min-w-0 space-y-3">
           <div className="min-w-0">
             <Typography variant="caption" weight="bold" color="textSecondary" className="block uppercase tracking-wide">

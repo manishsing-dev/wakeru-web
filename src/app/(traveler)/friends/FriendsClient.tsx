@@ -20,6 +20,7 @@ import { EmptyState, RetryErrorState, Skeleton, SkeletonList } from '@/design-sy
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
+import { WorkspaceHeaderPattern } from '@/design-system/components/WorkspaceHeaderPattern';
 
 /* -------------------------------------------------------------------------- */
 /* Types matching /api/v1/friends/* responses                                 */
@@ -541,7 +542,8 @@ export function FriendsClient() {
   return (
     <div className="workspace-page space-y-4">
       {/* Top Header */}
-      <header className="card-solid flex flex-wrap items-center justify-between gap-3 rounded-[var(--token-semantic-radii-card)] p-4 sm:p-5">
+      <header data-workspace-pattern-header="" className="card-solid relative isolate flex flex-wrap items-center justify-between gap-3 overflow-hidden rounded-[var(--token-semantic-radii-card)] p-4 sm:p-5">
+        <WorkspaceHeaderPattern />
         <div className="min-w-0">
           <Typography variant="h2" weight="bold" color="textPrimary" truncate>
             Friends &amp; Companions

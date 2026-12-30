@@ -156,8 +156,20 @@ for (const width of [390,1920]) {
     const list=expense.locator('xpath=ancestor::div[contains(@class,"card-solid")][1]');
     await expect(list).toHaveCSS('backdrop-filter','none');
     await expect(expense).toHaveCSS('filter','none');
+    const beforeScroll = await page.evaluate(() => window.scrollY);
+    const filterBar = page.getByRole('button',{name:'Filters',exact:true});
+    const beforeFilter = await filterBar.boundingBox();
     await expense.scrollIntoViewIfNeeded();
     await expect(expense).toBeInViewport();
+    if (width >= 1024) {
+      const panel = expense.locator('xpath=ancestor::div[contains(@class,"expense-list-scroll")][1]');
+      await expect.poll(() => panel.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => window.scrollY)).toBe(beforeScroll);
+      const afterFilter = await filterBar.boundingBox();
+      expect(Math.abs(afterFilter!.y - beforeFilter!.y)).toBeLessThanOrEqual(1);
+      expect((await panel.boundingBox())!.y + (await panel.boundingBox())!.height).toBeGreaterThanOrEqual(900);
+      await expect(filterBar).toBeInViewport();
+    }
     await expect(page.locator('.workspace-header-panel')).toBeInViewport();
     await page.screenshot({path:testInfo.outputPath('workspace-expenses.png')});
   });

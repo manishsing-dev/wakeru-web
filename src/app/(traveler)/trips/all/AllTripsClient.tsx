@@ -14,6 +14,7 @@ import { Input } from '@/design-system/components/Input';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
 import { TripCard } from '@/design-system/components/TripCard';
 import { Typography } from '@/design-system/components/Typography';
+import { WorkspaceHeaderPattern } from '@/design-system/components/WorkspaceHeaderPattern';
 import {
   TripsTable,
   TripsViewModeToggle,
@@ -75,7 +76,8 @@ export function AllTripsClient() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div data-workspace-pattern-header="" className="card-solid relative isolate flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-[var(--token-semantic-radii-card)] p-4 sm:p-5">
+        <WorkspaceHeaderPattern />
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"
