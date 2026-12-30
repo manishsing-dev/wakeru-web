@@ -108,6 +108,18 @@ export const THEME_PRESET_META: Record<
     description: 'Imperial midnight velvet with electric violet',
     isDark: true,
   },
+  retreat: {
+    name: 'Emerald Retreat',
+    emoji: '🌿',
+    description: 'Botanical green, sage, ivory and brushed gold',
+    isDark: false,
+  },
+  'retreat-dark': {
+    name: 'Emerald Retreat · Night',
+    emoji: '🌙',
+    description: 'Deep evergreen, muted sage and warm gold',
+    isDark: true,
+  },
   titanium: {
     name: 'Studio Titanium',
     emoji: '⚡',

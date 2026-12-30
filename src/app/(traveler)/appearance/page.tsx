@@ -4,7 +4,7 @@ import { AppearanceClient } from './AppearanceClient';
 
 export const metadata: Metadata = {
   title: 'Appearance Studio | Wakeru',
-  description: 'Customize 14 theme presets, typography, glass surfaces, and wallpaper framing.',
+  description: 'Customize 16 theme presets, typography, glass surfaces, and wallpaper framing.',
 };
 
 export default function AppearancePage() {

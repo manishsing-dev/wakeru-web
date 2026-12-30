@@ -54,6 +54,7 @@ const darkPresetsList = [
   'obsidian',
   'emerald',
   'amethyst',
+  'retreat-dark',
 ];
 
 const landingAccentInitData = Object.fromEntries(

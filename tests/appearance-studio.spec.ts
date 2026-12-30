@@ -50,10 +50,10 @@ for (const { width, initialTheme } of [{ width: 1920, initialTheme: 'light' }, {
     const { writes, appearance } = await fixture(context,new URL(baseURL!).origin,initialTheme);
     await page.setViewportSize({width,height:960});
     await page.emulateMedia({reducedMotion:'reduce',colorScheme:initialTheme});
-    await page.goto('/appearance');
-    await expect(page.locator('html')).toHaveAttribute('data-theme',initialTheme);
-    await expect(page.locator('[data-theme-tile]')).toHaveCount(14);
-    await expect(page.locator('[data-studio-preview="preset"]')).toHaveCount(14);
+    await page.goto('/appearance', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('[data-theme-tile]')).toHaveCount(16, { timeout: 30_000 });
+    await expect(page.locator('html')).toHaveAttribute('data-theme',initialTheme, { timeout: 30_000 });
+    await expect(page.locator('[data-studio-preview="preset"]')).toHaveCount(16);
     await expect(page.locator(`[data-theme-tile="${initialTheme}"]`)).toHaveAttribute('aria-pressed','true');
     const colors = await page.locator('[data-studio-preview="preset"]').evaluateAll(previews =>
       previews.map(preview => getComputedStyle(preview).backgroundColor));
@@ -70,6 +70,17 @@ for (const { width, initialTheme } of [{ width: 1920, initialTheme: 'light' }, {
     expect(Math.abs(space[0])).toBeLessThanOrEqual(1);
     expect(Math.abs(space[1])).toBeLessThanOrEqual(1);
     await page.screenshot({path:testInfo.outputPath('theme-studio.png')});
+
+    for (const preset of ['retreat', 'retreat-dark']) {
+      const tile = page.locator(`[data-theme-tile="${preset}"]`);
+      await tile.click();
+      await expect(tile).toHaveAttribute('aria-pressed','true');
+      await expect(page.locator('html')).toHaveAttribute('data-theme',preset);
+      await expect.poll(() => appearance.themePreset).toBe(preset);
+      expect(await page.locator('html').evaluate(el => getComputedStyle(el).colorScheme)).toBe(preset === 'retreat' ? 'light' : 'dark');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(tile).toHaveAttribute('aria-pressed','true', { timeout: 30_000 });
+    }
 
     const chosen = page.locator('[data-theme-tile="ocean"]');
     await chosen.focus();

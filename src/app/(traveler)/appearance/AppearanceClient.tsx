@@ -89,7 +89,7 @@ const NUMERIC_STYLE: React.CSSProperties = {
 /**
  * Lightweight, illustrative workspace specimen. Its colours are the real
  * scoped Wakeru preset tokens, not invented hex values or personal trip data.
- * No image/animation/fetch is needed for any of the fourteen previews.
+ * No image/animation/fetch is needed for any of the preset previews.
  */
 function WorkspaceSpecimen({
   theme,

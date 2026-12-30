@@ -28,7 +28,7 @@ body::-webkit-scrollbar,
   --token-semantic-colors-interaction-on-primary: var(--token-semantic-colors-business-on-accent);
 }
 
-:root:not([data-theme="dark"], [data-theme="midnight"], [data-theme="obsidian"], [data-theme="emerald"], [data-theme="amethyst"]) [data-shell="admin-command-center"] {
+:root:not([data-theme="dark"], [data-theme="midnight"], [data-theme="obsidian"], [data-theme="emerald"], [data-theme="amethyst"], [data-theme="retreat-dark"]) [data-shell="admin-command-center"] {
   --admin-accent: var(--landing-accent-primary, #087f70);
   --admin-accent-hover: var(--landing-accent-hover, #066758);
   --admin-accent-soft: color-mix(in oklab, var(--admin-accent) 12%, transparent);
@@ -1046,6 +1046,7 @@ dialog::backdrop {
 [data-theme="obsidian"],
 [data-theme="emerald"],
 [data-theme="amethyst"],
+[data-theme="retreat-dark"],
 .vendor-portal-theme[data-vendor-theme="dark"] {
   --pattern-glow-primary: color-mix(in oklab, var(--token-semantic-colors-pattern-primary) 8%, transparent);
   --pattern-glow-secondary: color-mix(in oklab, var(--token-semantic-colors-pattern-secondary) 9%, transparent);

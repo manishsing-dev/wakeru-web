@@ -503,7 +503,7 @@ export function ProfileClient() {
               <MenuRow
                 icon="palette"
                 title="Appearance & Themes"
-                sub="14 theme presets, card styles & custom wallpaper"
+                sub="16 theme presets, card styles & custom wallpaper"
                 onPress={() => router.push('/appearance')}
               />
               <MenuRow

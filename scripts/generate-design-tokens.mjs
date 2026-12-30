@@ -9,8 +9,8 @@ const typesPath = resolve(root, 'src/design-system/tokens/generated.ts');
 const source = JSON.parse(readFileSync(sourcePath, 'utf8'));
 const checkOnly = process.argv.includes('--check');
 const themeNames = Object.keys(source.themePresets || {});
-if (themeNames.length !== 14) {
-  throw new Error(`Expected 14 theme presets, received ${themeNames.length}`);
+if (themeNames.length !== 16) {
+  throw new Error(`Expected 16 theme presets, received ${themeNames.length}`);
 }
 
 const kebab = (value) => value

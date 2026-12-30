@@ -19,6 +19,8 @@ const themeLabels: Record<ThemePreset, string> = {
   emerald: 'Emerald',
   amethyst: 'Amethyst',
   titanium: 'Titanium',
+  retreat: 'Emerald Retreat',
+  'retreat-dark': 'Emerald Retreat · Night',
 };
 
 export function ThemeSwitcher() {

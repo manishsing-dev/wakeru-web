@@ -34,11 +34,11 @@ export function TokensShowcaseClient() {
       <Container wide className="py-8 space-y-8">
         <Section
           title="Wakeru Design System & Token Catalog"
-          subtitle="Live interactive audit across all 14 WCAG AA presets, components, and domain tokens (Dev Only)."
+          subtitle={`Live interactive audit across all ${themePresets.length} presets, components, and domain tokens (Dev Only).`}
         >
           <GlassCard variant="prominent" padding="lg">
             <Typography variant="title" className="mb-3">
-              14 Theme Presets
+              {themePresets.length} Theme Presets
             </Typography>
             <div className="flex flex-wrap gap-2 mb-4">
               {themePresets.map((p) => {
