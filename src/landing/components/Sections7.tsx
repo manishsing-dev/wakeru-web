@@ -1,6 +1,7 @@
 'use client';
 import { useState } from "react";
-import { SectionHead, Reveal, MaskLines, WaveBands, CardPattern, type CardPatternKind } from "../lib/ui";
+import { SectionHead, Reveal, MaskLines, type CardPatternKind } from "../lib/ui";
+import { LandingWaveBands as WaveBands, LandingCardPattern as CardPattern } from "../lib/LandingPatterns";
 import {
   IconArrow, IconCheck, IconRoute, IconReceipt, IconSplit, IconWallet, IconChart, IconUsers,
   IconCamera, IconMap, IconCompass, IconBell, IconTrophy, IconMedal, IconPin, IconSpark,

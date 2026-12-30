@@ -1,6 +1,7 @@
 'use client';
 import { useState } from "react";
-import { SectionHead, Reveal, Avatar, CardPattern, inr, Dot } from "../lib/ui";
+import { SectionHead, Reveal, Avatar, inr, Dot } from "../lib/ui";
+import { LandingCardPattern as CardPattern } from "../lib/LandingPatterns";
 import { IconPin, IconLink, IconCheck, IconBell, IconCalendar, IconUsers } from "../lib/icons";
 
 /* ================= MAP ================= */
@@ -40,7 +41,7 @@ export function MapSection() {
           {/* map */}
           <Reveal>
             <div className="relative rounded-[1.6rem] overflow-hidden border border-ink/12 shadow-card bg-[#123250]">
-              <svg viewBox="0 0 500 560" className="w-full h-auto block" role="img" aria-label="Stylized map of the Goa trip route">
+              <svg viewBox="0 0 500 560" className="w-full h-auto block" role="group" aria-label="Stylized map of the Goa trip route">
                 {/* sea texture */}
                 <defs>
                   <linearGradient id="sea" x1="0" y1="0" x2="1" y2="1">
@@ -97,7 +98,21 @@ export function MapSection() {
                 />
                 {/* stops */}
                 {STOPS.map((p, i) => (
-                  <g key={p.id} onClick={() => setSel(i)} className="cursor-pointer" role="button" aria-label={`Select ${p.name}`}>
+                  <g key={p.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Select stop ${p.n} ${p.name}`}
+                    aria-pressed={i === sel}
+                    onClick={() => setSel(i)}
+                    onKeyDown={event => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setSel(i);
+                      }
+                    }}
+                    className="cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
+                    style={{ outlineColor: "var(--landing-primary)" }}
+                  >
                     {i === sel && <circle cx={p.x} cy={p.y} r="20" fill="var(--landing-primary)" opacity="0.25" />}
                     <circle cx={p.x} cy={p.y} r={i === sel ? 15 : 12} fill={i === sel ? "var(--landing-primary)" : "#fcf8ee"} stroke={i === sel ? "#fcf8ee" : "var(--landing-primary)"} strokeWidth="3" className="transition-all duration-300" />
                     <text x={p.x} y={p.y + 4.5} textAnchor="middle" fontSize="12" fontWeight="700" fontFamily="IBM Plex Mono" fill={i === sel ? "#fcf8ee" : "var(--landing-primary)"}>
@@ -135,6 +150,8 @@ export function MapSection() {
             {STOPS.map((p, i) => (
               <Reveal key={p.id} delay={i * 90}>
                 <button
+                  type="button"
+                  aria-pressed={sel === i}
                   onClick={() => setSel(i)}
                   className={`w-full text-left flex items-center gap-4 rounded-2xl border px-4.5 py-4 transition-all duration-300 px-5 ${
                     sel === i ? "bg-paper text-ink border-ink shadow-card -translate-y-0.5" : "bg-paper border-ink/10 hover:border-coral/50 hover:-translate-y-0.5"

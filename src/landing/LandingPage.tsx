@@ -1,5 +1,6 @@
 import styles from "./LandingPage.module.css";
 import "./EvergreenLanding.css";
+import "./LandingPatterns.css";
 import Nav from "./components/Nav";
 import LandingMotion from "./components/LandingMotion";
 import Hero from "./components/Hero";

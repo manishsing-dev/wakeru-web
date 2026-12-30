@@ -1,0 +1,50 @@
+/* Reuse the original vector geometry once per pattern instead of repeating SVG
+ * elements in every landing card. The alpha mask preserves layered overlap,
+ * per-card opacity classes, clipping, and the current landing palette token.
+ * No external requests, animation, layout changes or workspace pattern edits. */
+
+/* Keep the hit-test/aria-hidden host transparent; the generated decoration
+ * paints only its masked pixels. No element text sits on a solid accent fill. */
+.landing-page .landing-pattern-mask::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+  -webkit-mask-image: var(--landing-pattern-image);
+  mask-image: var(--landing-pattern-image);
+  -webkit-mask-size: var(--landing-pattern-size, 100% 100%);
+  mask-size: var(--landing-pattern-size, 100% 100%);
+  -webkit-mask-position: var(--landing-pattern-position, center);
+  mask-position: var(--landing-pattern-position, center);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  mask-mode: alpha;
+}
+
+@supports ((mask-image: url("")) or (-webkit-mask-image: url(""))) {
+  .landing-page .landing-pattern-mask::before { background-color: var(--landing-primary); }
+}
+.landing-page .landing-pattern-mask[data-pattern-flip="true"] { transform: scaleX(-1); }
+
+.landing-page .landing-pattern-mask[data-landing-pattern="waves"] {
+  --landing-pattern-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 preserveAspectRatio=%22none%22 viewBox=%220 0 400 160%22%3E%3Cpath d=%22M0 92 Q110 72 210 92 T400 72 L400 160 L0 160Z%22 fill=%22black%22 fill-opacity=%22.025%22/%3E%3Cpath d=%22M0 108 Q95 124 210 104 T400 94 L400 160 L0 160Z%22 fill=%22black%22 fill-opacity=%22.045%22/%3E%3Cpath d=%22M0 124 Q130 108 250 126 T400 112 L400 160 L0 160Z%22 fill=%22black%22 fill-opacity=%22.065%22/%3E%3Cpath d=%22M0 140 Q115 152 240 138 T400 130 L400 160 L0 160Z%22 fill=%22black%22 fill-opacity=%22.09%22/%3E%3C/svg%3E");
+}
+
+.landing-page .landing-pattern-mask[data-landing-pattern="section-waves"] {
+  --landing-pattern-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 preserveAspectRatio=%22none%22 viewBox=%220 0 400 160%22%3E%3Cpath d=%22M0 92 Q110 72 210 92 T400 72 L400 160 L0 160Z%22 fill=%22black%22 fill-opacity=%22.025%22/%3E%3Cpath d=%22M0 108 Q95 124 210 104 T400 94 L400 160 L0 160Z%22 fill=%22black%22 fill-opacity=%22.04%22/%3E%3Cpath d=%22M0 124 Q130 108 250 126 T400 112 L400 160 L0 160Z%22 fill=%22black%22 fill-opacity=%22.06%22/%3E%3Cpath d=%22M0 140 Q115 152 240 138 T400 130 L400 160 L0 160Z%22 fill=%22black%22 fill-opacity=%22.08%22/%3E%3C/svg%3E");
+}
+
+.landing-page .landing-pattern-mask[data-landing-pattern="sun"] {
+  --landing-pattern-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 320 220%22%3E%3Ccircle cx=%22290%22 cy=%22195%22 r=%22145%22 fill=%22black%22 fill-opacity=%22.024%22/%3E%3Ccircle cx=%22290%22 cy=%22195%22 r=%22110%22 fill=%22black%22 fill-opacity=%22.039%22/%3E%3Ccircle cx=%22290%22 cy=%22195%22 r=%2276%22 fill=%22black%22 fill-opacity=%22.057%22/%3E%3Ccircle cx=%22290%22 cy=%22195%22 r=%2244%22 fill=%22black%22 fill-opacity=%22.084%22/%3E%3Ccircle cx=%22290%22 cy=%22195%22 r=%22128%22 fill=%22none%22 stroke=%22black%22 stroke-opacity=%22.108%22 stroke-width=%221.2%22 stroke-dasharray=%224 6%22/%3E%3Ccircle cx=%22176%22 cy=%22138%22 r=%223.5%22 fill=%22black%22 fill-opacity=%22.192%22/%3E%3C/svg%3E");
+  --landing-pattern-size: cover;
+  --landing-pattern-position: right bottom;
+}
+
+.landing-page .landing-pattern-mask[data-landing-pattern="dunes"] {
+  --landing-pattern-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 preserveAspectRatio=%22none%22 viewBox=%220 0 360 200%22%3E%3Cpath d=%22M90 200 C145 125 240 80 360 56 L360 200Z%22 fill=%22black%22 fill-opacity=%22.027%22/%3E%3Cpath d=%22M150 200 C195 142 270 108 360 92 L360 200Z%22 fill=%22black%22 fill-opacity=%22.048%22/%3E%3Cpath d=%22M210 200 C245 162 300 136 360 128 L360 200Z%22 fill=%22black%22 fill-opacity=%22.072%22/%3E%3Cpath d=%22M268 200 C292 178 326 164 360 160 L360 200Z%22 fill=%22black%22 fill-opacity=%22.099%22/%3E%3C/svg%3E");
+}
+
+.landing-page .landing-pattern-mask[data-landing-pattern="rings"] {
+  --landing-pattern-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 320 200%22%3E%3Ccircle cx=%22285%22 cy=%2218%22 r=%22118%22 fill=%22none%22 stroke=%22black%22 stroke-opacity=%22.066%22 stroke-width=%221.5%22/%3E%3Ccircle cx=%22285%22 cy=%2218%22 r=%2288%22 fill=%22black%22 fill-opacity=%22.024%22/%3E%3Ccircle cx=%22285%22 cy=%2218%22 r=%2256%22 fill=%22black%22 fill-opacity=%22.042%22/%3E%3Ccircle cx=%22285%22 cy=%2218%22 r=%2228%22 fill=%22black%22 fill-opacity=%22.066%22/%3E%3Cpath d=%22M0 172 Q110 144 210 168 T320 148 L320 200 L0 200Z%22 fill=%22black%22 fill-opacity=%22.036%22/%3E%3C/svg%3E");
+  --landing-pattern-size: cover;
+  --landing-pattern-position: right top;
+}

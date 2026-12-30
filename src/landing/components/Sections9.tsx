@@ -1,6 +1,7 @@
 'use client';
 import { useState, useMemo } from "react";
-import { SectionHead, Reveal, inr, Avatar, CardPattern, type CardPatternKind } from "../lib/ui";
+import { SectionHead, Reveal, inr, Avatar, type CardPatternKind } from "../lib/ui";
+import { LandingCardPattern as CardPattern } from "../lib/LandingPatterns";
 import { IconCheck, IconCamera } from "../lib/icons";
 
 /* ═══════════════════════════════════════════════════════════════

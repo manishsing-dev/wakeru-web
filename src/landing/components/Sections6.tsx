@@ -1,6 +1,7 @@
 'use client';
 import { useState } from "react";
-import { SectionHead, Reveal, Avatar, inr, CountUp, CardPattern, type CardPatternKind } from "../lib/ui";
+import { SectionHead, Reveal, Avatar, inr, CountUp, type CardPatternKind } from "../lib/ui";
+import { LandingCardPattern as CardPattern } from "../lib/LandingPatterns";
 import { IconCheck, IconCross, IconArrow, IconLock, IconUserCtl, IconShield, IconDevice, IconEye, IconDownload, IconPlane, IconMap, IconUsers, IconReceipt, IconWallet } from "../lib/icons";
 
 /* ================= COMPARISON ================= */

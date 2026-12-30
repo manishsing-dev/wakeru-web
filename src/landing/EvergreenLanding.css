@@ -46,10 +46,20 @@
 .landing-page[data-landing-motion-root][data-landing-palette="evergreen"] #top {
   /* Static contour lines and a navigational compass, not a new photo or motion asset. */
   background-color: var(--landing-canvas);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 920 620' fill='none'%3E%3Cg stroke='%239ab9a0' stroke-width='1.1' stroke-opacity='.13'%3E%3Cpath d='M-30 598C130 538 126 429 274 387S506 450 653 331 735 96 965 104'/%3E%3Cpath d='M-30 628C146 558 145 457 296 415S528 471 677 355 760 124 967 133'/%3E%3Cpath d='M4 655C178 580 165 480 318 441S555 499 700 381 782 151 969 164'/%3E%3Cpath d='M84 655C237 584 216 505 353 470S582 528 727 406 806 180 969 196'/%3E%3Cpath d='M169 655C304 590 281 536 398 503S610 553 754 437 830 213 969 230'/%3E%3C/g%3E%3Cpath d='M28 562C149 510 116 392 274 351S518 406 635 292 730 60 888 55' stroke='%23e9bc74' stroke-opacity='.44' stroke-width='1.5' stroke-dasharray='3 8' stroke-linecap='round'/%3E%3Cg fill='%23e9bc74' fill-opacity='.5'%3E%3Ccircle cx='28' cy='562' r='3'/%3E%3Ccircle cx='274' cy='351' r='3'/%3E%3Ccircle cx='635' cy='292' r='3'/%3E%3Ccircle cx='888' cy='55' r='3'/%3E%3C/g%3E%3Cg transform='translate(800 112)' stroke='%23e9bc74' stroke-opacity='.32'%3E%3Ccircle r='40'/%3E%3Ccircle r='31' stroke-dasharray='1 5'/%3E%3Cpath d='M0-45V45M-45 0H45M0-29 7-7 29 0 7 7 0 29-7 7-29 0-7-7Z'/%3E%3Cpath d='M0-29 7-7 0 0-7-7Z' fill='%23e9bc74' fill-opacity='.2'/%3E%3C/g%3E%3Cpath d='M498 70v12m-6-6h12M576 125v8m-4-4h8M878 213v10m-5-5h10' stroke='%23e9bc74' stroke-opacity='.44' stroke-linecap='round'/%3E%3C/svg%3E"), radial-gradient(ellipse at 91% 8%, #294c37 0%, transparent 54%);
-  background-position: right top, center;
-  background-size: min(75vw, 990px) auto, cover;
+  background-image: radial-gradient(ellipse at 91% 8%, #294c37 0%, transparent 54%);
+  background-position: center;
+  background-size: cover;
   background-repeat: no-repeat;
+}
+
+/* The route artwork is a vector element, not a CSS image on the full hero. */
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] .landing-hero-contour {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto auto;
+  width: min(75vw, 990px);
+  height: auto;
+  pointer-events: none;
 }
 
 .landing-page[data-landing-motion-root][data-landing-palette="evergreen"] #top :is(a[href="#how"], a[href="#how"]:hover) {
@@ -142,7 +152,7 @@
 .landing-page[data-landing-motion-root][data-landing-palette="evergreen"] :is(.anim-float,.anim-dash,.anim-marquee,.anim-sway) { animation: none; }
 
 @media (width <= 900px) {
-  .landing-page[data-landing-motion-root][data-landing-palette="evergreen"] #top { background-size: 100vw auto, cover; }
+  .landing-page[data-landing-motion-root][data-landing-palette="evergreen"] .landing-hero-contour { width: 100vw; }
 }
 
 @media (prefers-reduced-motion: reduce) {

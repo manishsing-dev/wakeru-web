@@ -1,5 +1,6 @@
 'use client';
-import { SectionHead, Reveal, MaskLines, Avatar, WaveBands, CardPattern, type CardPatternKind, useInView, inr } from "../lib/ui";
+import { SectionHead, Reveal, MaskLines, Avatar, type CardPatternKind, useInView, inr } from "../lib/ui";
+import { LandingWaveBands as WaveBands, LandingCardPattern as CardPattern } from "../lib/LandingPatterns";
 import { IconSplit, IconRoute, IconWallet, IconUsers, IconChart, IconTrophy, IconBell, IconCompass, IconCamera } from "../lib/icons";
 
 /* ================= PROBLEM ================= */
@@ -79,7 +80,7 @@ export function Problem() {
                     <div key={i} className={`grid grid-cols-3 gap-2 rounded-lg px-3 py-2 text-[0.8rem] font-mono ${bad ? "bg-coral/10 text-coral" : "bg-cream text-ink/75"}`}>
                       <span>{a}</span>
                       <span className="text-right">{b}</span>
-                      <span className="text-right opacity-70">{c}</span>
+                      <span className={`text-right ${bad ? "" : "opacity-70"}`}>{c}</span>
                     </div>
                   ))}
                 </div>

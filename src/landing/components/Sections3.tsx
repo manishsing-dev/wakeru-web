@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from "react";
-import { SectionHead, Reveal, Avatar, CountUp, CardPattern, inr } from "../lib/ui";
+import { SectionHead, Reveal, Avatar, CountUp, inr } from "../lib/ui";
+import { LandingCardPattern as CardPattern } from "../lib/LandingPatterns";
 import { IconArrow, IconCheck, IconCamera, IconWallet, IconReceipt, IconSpark } from "../lib/icons";
 
 /* ================= FINANCE ================= */

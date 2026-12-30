@@ -291,7 +291,8 @@ test('marketing uses one quiet evergreen canvas and no idle blur or perpetual ef
       const section=main.locator('#'+id);
       await expect(section).toHaveCSS('background-color','rgb(12, 33, 25)');
       if(id==='top') {
-        expect(await section.evaluate(el=>getComputedStyle(el).backgroundImage)).toContain('data:image/svg+xml');
+        expect(await section.evaluate(el=>getComputedStyle(el).backgroundImage)).not.toContain('url(');
+        await expect(section.locator('svg.landing-hero-contour[aria-hidden="true"]')).toBeVisible();
       } else {
         await expect(section).toHaveCSS('background-image','none');
       }

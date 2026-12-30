@@ -1,6 +1,7 @@
 'use client';
 import { useMemo, useState } from "react";
-import { SectionHead, Reveal, Avatar, CardPattern, inr } from "../lib/ui";
+import { SectionHead, Reveal, Avatar, inr } from "../lib/ui";
+import { LandingCardPattern as CardPattern } from "../lib/LandingPatterns";
 import { IconCalendar, IconArrow, IconCheck, IconCross, IconPlane } from "../lib/icons";
 
 /* ================= TRIP PLANNER ================= */

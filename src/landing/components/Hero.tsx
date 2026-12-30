@@ -23,6 +23,30 @@ export default function Hero() {
   const money = (amount:number)=>demoMoney(amount,trip.currency);
 
   return <section id="top" className={styles.hero} aria-labelledby="hero-heading">
+    {/** Decorative original vector is not an image/background LCP candidate. */}
+    <svg aria-hidden="true" focusable="false" className="landing-hero-contour" viewBox="0 0 920 620" fill="none">
+      <g stroke="#9ab9a0" strokeWidth="1.1" strokeOpacity=".13">
+        <path d="M-30 598C130 538 126 429 274 387S506 450 653 331 735 96 965 104"/>
+        <path d="M-30 628C146 558 145 457 296 415S528 471 677 355 760 124 967 133"/>
+        <path d="M4 655C178 580 165 480 318 441S555 499 700 381 782 151 969 164"/>
+        <path d="M84 655C237 584 216 505 353 470S582 528 727 406 806 180 969 196"/>
+        <path d="M169 655C304 590 281 536 398 503S610 553 754 437 830 213 969 230"/>
+      </g>
+      <path d="M28 562C149 510 116 392 274 351S518 406 635 292 730 60 888 55" stroke="#e9bc74" strokeOpacity=".44" strokeWidth="1.5" strokeDasharray="3 8" strokeLinecap="round"/>
+      <g fill="#e9bc74" fillOpacity=".5">
+        <circle cx="28" cy="562" r="3"/>
+        <circle cx="274" cy="351" r="3"/>
+        <circle cx="635" cy="292" r="3"/>
+        <circle cx="888" cy="55" r="3"/>
+      </g>
+      <g transform="translate(800 112)" stroke="#e9bc74" strokeOpacity=".32">
+        <circle r="40"/>
+        <circle r="31" strokeDasharray="1 5"/>
+        <path d="M0-45V45M-45 0H45M0-29 7-7 29 0 7 7 0 29-7 7-29 0-7-7Z"/>
+        <path d="M0-29 7-7 0 0-7-7Z" fill="#e9bc74" fillOpacity=".2"/>
+      </g>
+      <path d="M498 70v12m-6-6h12M576 125v8m-4-4h8M878 213v10m-5-5h10" stroke="#e9bc74" strokeOpacity=".44" strokeLinecap="round"/>
+    </svg>
     <div className={styles.container}>
       <div className={styles.editorial}>
         <p className={styles.kicker}><span aria-hidden="true"/>Boarding · Group travel, sorted</p>

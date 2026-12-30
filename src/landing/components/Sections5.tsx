@@ -1,6 +1,7 @@
 'use client';
 import { useState } from "react";
-import { SectionHead, Reveal, inr, MaskLines, BtnLink, CardPattern, type CardPatternKind } from "../lib/ui";
+import { SectionHead, Reveal, inr, MaskLines, BtnLink, type CardPatternKind } from "../lib/ui";
+import { LandingCardPattern as CardPattern } from "../lib/LandingPatterns";
 import { IconArrow, IconTrophy, IconSpark, IconMedal, IconCompass } from "../lib/icons";
 import storyStyles from "./PassportPreview.module.css";
 
