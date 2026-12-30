@@ -21,7 +21,7 @@ import { getActiveQueryScope } from '@/lib/queryScope';
 import { sameClaimScope } from '@/lib/settlementClaimNotifications';
 import { verifiedPlannerLinkPlan } from '@/lib/plannerLinkReview';
 import { buildAtomicBookingLink, verifyAtomicBookingAck, verifyAtomicBookingReadback } from '@/lib/atomicPlannerBookingLink';
-import { bookingCostsByStatus, bookingCurrencyCode, isCancelledBooking } from '@/lib/bookingCostSummary';
+import { bookingCostsByStatus, isCancelledBooking } from '@/lib/bookingCostSummary';
 import { bookingExpenseDraft } from '@/lib/bookingExpenseDraft';
 import type { IStop } from '@/types/trip.types';
 import { isBookingLinkConflict, isValidLinkedBookingDate, isValidLinkedTransitTime, type BookingEditTarget } from './bookingScheduleOwnership';
@@ -36,7 +36,8 @@ import type {
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
-import { Input } from '@/design-system/components/Input';
+import { Input, FormField } from '@/design-system/components/Input';
+import { PLANNER_CURRENCIES, validPlannerCurrency, validatePlannerBooking, plannerCurrencyDecimals } from '@/lib/plannerBookingValidation';
 import { Modal } from '@/design-system/components/Modal';
 import {
   FlightTicketCard,
@@ -167,6 +168,19 @@ const TOKEN_SELECT_STYLE: React.CSSProperties = {
   outlineColor: 'var(--token-component-colors-input-focus)',
 };
 
+function PlannerCurrencyField({ id, value, error, onChange }: { id: string; value: string; error?: string; onChange: (value: string) => void }) {
+  const invalidOriginal = Boolean(value && !validPlannerCurrency(value));
+  return (
+    <FormField label="Currency" htmlFor={id} error={error} hint={!error && invalidOriginal ? 'Review the previous currency before saving.' : undefined}>
+      <select id={id} value={value} onChange={e => onChange(e.target.value)} aria-invalid={Boolean(error)} className="w-full border px-2 py-2 font-medium" style={TOKEN_SELECT_STYLE}>
+        <option value="">Choose currency</option>
+        {invalidOriginal ? <option value={value}>{value} · needs review</option> : null}
+        {PLANNER_CURRENCIES.map(code => <option key={code} value={code}>{code}</option>)}
+      </select>
+    </FormField>
+  );
+}
+
 function flightDraftFromBooking(baseCurrency: string, flight?: IFlightDetail) {
   return {
     type: flight?.type ?? 'departure',
@@ -181,7 +195,7 @@ function flightDraftFromBooking(baseCurrency: string, flight?: IFlightDetail) {
     gate: flight?.gate ?? '',
     bookingRef: flight?.bookingRef ?? flight?.confirmationNo ?? '',
     cost: String(flight?.cost ?? 0),
-    currency: flight ? bookingCurrencyCode(flight.currency) || '' : baseCurrency,
+    currency: flight ? String(flight.currency ?? '').trim().toUpperCase() : baseCurrency,
     status: flight?.status ?? 'confirmed',
   };
 }
@@ -195,7 +209,7 @@ function stayDraftFromBooking(baseCurrency: string, stay?: IAccommodationDetail)
     confirmationNo: stay?.confirmationNo ?? '',
     contact: stay?.contact ?? '',
     cost: String(stay?.cost ?? 0),
-    currency: stay ? bookingCurrencyCode(stay.currency) || '' : baseCurrency,
+    currency: stay ? String(stay.currency ?? '').trim().toUpperCase() : baseCurrency,
     notes: stay?.notes ?? '',
   };
 }
@@ -220,7 +234,7 @@ function transportDraftFromBooking(baseCurrency: string, item?: ITransportDetail
     duration: item?.duration ?? '',
     bookingRef: item?.bookingRef ?? '',
     cost: String(item?.cost ?? 0),
-    currency: item ? bookingCurrencyCode(item.currency) || '' : baseCurrency,
+    currency: item ? String(item.currency ?? '').trim().toUpperCase() : baseCurrency,
     notes: item?.notes ?? '',
   };
 
@@ -278,6 +292,7 @@ export function TravelPlanLogisticsSections({
   const initialTransport = canEdit && initialBookingEdit?.type === 'transport' ? plan.transportDetails?.find(item => item._id === initialBookingEdit.id) : undefined;
   const [activeTab, setActiveTab] = useState<LogisticsTab>('all');
   const [bookingSaveError, setBookingSaveError] = useState('');
+  const [validationAttempted, setValidationAttempted] = useState(false);
   const [chooserOpen, setChooserOpen] = useState(false);
   const [qrTarget, setQrTarget] = useState<QrPassTarget | null>(null);
 
@@ -291,6 +306,12 @@ export function TravelPlanLogisticsSections({
   const [transportModalOpen, setTransportModalOpen] = useState(Boolean(initialTransport));
   const [editingTransportId, setEditingTransportId] = useState<string | null>(initialTransport?._id ?? null);
   const [transportDraft, setTransportDraft] = useState(() => transportDraftFromBooking(baseCurrency, initialTransport));
+
+  const flightValidation = validatePlannerBooking('flight', flightDraft);
+  const stayValidation = validatePlannerBooking('stay', stayDraft);
+  const transportValidation = validatePlannerBooking('transport', transportDraft);
+  const fieldError = (kind: 'flight' | 'stay' | 'transport', field: string) =>
+    validationAttempted ? ({ flight: flightValidation, stay: stayValidation, transport: transportValidation })[kind].errors[field] : undefined;
 
   const flights = useMemo(() => plan.flightDetails ?? [], [plan.flightDetails]);
   const stays = useMemo(() => plan.accommodationDetails ?? [], [plan.accommodationDetails]);
@@ -424,6 +445,7 @@ export function TravelPlanLogisticsSections({
 
   const openFlightModal = (flight?: IFlightDetail) => {
     setBookingSaveError('');
+    setValidationAttempted(false);
     setEditingFlightId(flight?._id ?? null);
     setFlightDraft(flightDraftFromBooking(baseCurrency, flight));
     setFlightModalOpen(true);
@@ -431,6 +453,7 @@ export function TravelPlanLogisticsSections({
 
   const openStayModal = (stay?: IAccommodationDetail) => {
     setBookingSaveError('');
+    setValidationAttempted(false);
     setEditingStayId(stay?._id ?? null);
     setStayDraft(stayDraftFromBooking(baseCurrency, stay));
     setStayModalOpen(true);
@@ -438,6 +461,7 @@ export function TravelPlanLogisticsSections({
 
   const openTransportModal = (item?: ITransportDetail, defaultType: TransportMode = 'train') => {
     setBookingSaveError('');
+    setValidationAttempted(false);
     setEditingTransportId(item?._id ?? null);
     setTransportDraft(transportDraftFromBooking(baseCurrency, item, defaultType));
     setTransportModalOpen(true);
@@ -459,15 +483,15 @@ export function TravelPlanLogisticsSections({
   const handleSaveFlight = async (e: React.FormEvent) => {
     e.preventDefault();
     setBookingSaveError('');
+    setValidationAttempted(true);
+    const { errors, cost, currency } = flightValidation;
+    if (Object.keys(errors).length) {
+      setBookingSaveError('Please correct the highlighted fields before saving.');
+      return;
+    }
     if (editingFlightId && linkedBookingDates.has(`flight:${editingFlightId}`) &&
         (!isValidLinkedBookingDate(flightDraft.date) || !isValidLinkedTransitTime(flightDraft.time))) {
       setBookingSaveError('A linked transit booking requires its actual travel date and time (24-hour format).');
-      return;
-    }
-    const cost = flightDraft.cost.trim() ? Number(flightDraft.cost) : 0;
-    const currency = bookingCurrencyCode(flightDraft.currency);
-    if (!Number.isFinite(cost) || cost < 0 || (cost>0 && !currency)) {
-      setBookingSaveError('Enter a valid cost and explicitly confirm its original currency before saving.');
       return;
     }
     const payload = {
@@ -476,14 +500,15 @@ export function TravelPlanLogisticsSections({
       flightNo: flightDraft.flightNo.trim(),
       from: flightDraft.from.trim(),
       to: flightDraft.to.trim(),
-      ...(flightDraft.date ? { date: flightDraft.date } : {}),
+      ...(editingFlightId || flightDraft.date ? { date: flightDraft.date } : {}),
       time: flightDraft.time.trim(),
-      ...(flightDraft.duration.trim() ? { duration: flightDraft.duration.trim() } : {}),
-      ...(flightDraft.terminal.trim() ? { terminal: flightDraft.terminal.trim() } : {}),
-      ...(flightDraft.gate.trim() ? { gate: flightDraft.gate.trim() } : {}),
-      ...(flightDraft.bookingRef.trim() ? { bookingRef: flightDraft.bookingRef.trim() } : {}),
+      ...(editingFlightId || flightDraft.duration.trim() ? { duration: flightDraft.duration.trim() } : {}),
+      ...(editingFlightId || flightDraft.terminal.trim() ? { terminal: flightDraft.terminal.trim() } : {}),
+      ...(editingFlightId || flightDraft.gate.trim() ? { gate: flightDraft.gate.trim() } : {}),
+      ...(editingFlightId || flightDraft.bookingRef.trim() ? { bookingRef: flightDraft.bookingRef.trim() } : {}),
+      ...(editingFlightId && flights.some(flight => flight._id === editingFlightId && flight.confirmationNo !== undefined) ? { confirmationNo: flightDraft.bookingRef.trim() } : {}),
       cost,
-      ...(currency ? {currency} : {}),
+      ...(currency || editingFlightId ? {currency:currency || ''} : {}),
       status: flightDraft.status,
     };
 
@@ -524,30 +549,26 @@ export function TravelPlanLogisticsSections({
   const handleSaveStay = async (e: React.FormEvent) => {
     e.preventDefault();
     setBookingSaveError('');
+    setValidationAttempted(true);
+    const { errors, cost, currency } = stayValidation;
+    if (Object.keys(errors).length) {
+      setBookingSaveError('Please correct the highlighted fields before saving.');
+      return;
+    }
     if (editingStayId && linkedBookingDates.has(`stay:${editingStayId}`) && !isValidLinkedBookingDate(stayDraft.checkIn)) {
       setBookingSaveError('A linked stay requires a valid check-in date.');
       return;
     }
-    if (stayDraft.checkIn && stayDraft.checkOut && stayDraft.checkOut < stayDraft.checkIn) {
-      showToast.error('Invalid dates', 'Check-out date must be after or equal to check-in date.');
-      return;
-    }
 
-    const cost = stayDraft.cost.trim() ? Number(stayDraft.cost) : 0;
-    const currency = bookingCurrencyCode(stayDraft.currency);
-    if (!Number.isFinite(cost) || cost < 0 || (cost>0 && !currency)) {
-      setBookingSaveError('Enter a valid cost and explicitly confirm its original currency before saving.');
-      return;
-    }
     const payload = {
       hotelName: stayDraft.hotelName.trim(),
       address: stayDraft.address.trim(),
-      ...(stayDraft.checkIn ? { checkIn: stayDraft.checkIn } : {}),
-      ...(stayDraft.checkOut ? { checkOut: stayDraft.checkOut } : {}),
+      ...(editingStayId || stayDraft.checkIn ? { checkIn: stayDraft.checkIn } : {}),
+      ...(editingStayId || stayDraft.checkOut ? { checkOut: stayDraft.checkOut } : {}),
       confirmationNo: stayDraft.confirmationNo.trim(),
       contact: stayDraft.contact.trim(),
       cost,
-      ...(currency ? {currency} : {}),
+      ...(currency || editingStayId ? {currency:currency || ''} : {}),
       notes: stayDraft.notes.trim(),
     };
 
@@ -591,15 +612,15 @@ export function TravelPlanLogisticsSections({
   const handleSaveTransport = async (e: React.FormEvent) => {
     e.preventDefault();
     setBookingSaveError('');
+    setValidationAttempted(true);
+    const { errors, cost, currency } = transportValidation;
+    if (Object.keys(errors).length) {
+      setBookingSaveError('Please correct the highlighted fields before saving.');
+      return;
+    }
     if (editingTransportId && linkedBookingDates.has(`transport:${editingTransportId}`) &&
         (!isValidLinkedBookingDate(transportDraft.date) || !isValidLinkedTransitTime(transportDraft.time))) {
       setBookingSaveError('A linked transit booking requires its actual travel date and time (24-hour format).');
-      return;
-    }
-    const cost = transportDraft.cost.trim() ? Number(transportDraft.cost) : 0;
-    const currency = bookingCurrencyCode(transportDraft.currency);
-    if (!Number.isFinite(cost) || cost < 0 || (cost>0 && !currency)) {
-      setBookingSaveError('Enter a valid cost and explicitly confirm its original currency before saving.');
       return;
     }
     const payload = {
@@ -608,12 +629,12 @@ export function TravelPlanLogisticsSections({
       pnr: transportDraft.pnr.trim(),
       from: transportDraft.from.trim(),
       to: transportDraft.to.trim(),
-      ...(transportDraft.date ? { date: transportDraft.date } : {}),
+      ...(editingTransportId || transportDraft.date ? { date: transportDraft.date } : {}),
       time: transportDraft.time.trim(),
-      ...(transportDraft.duration.trim() ? { duration: transportDraft.duration.trim() } : {}),
-      ...(transportDraft.bookingRef.trim() ? { bookingRef: transportDraft.bookingRef.trim() } : {}),
+      ...(editingTransportId || transportDraft.duration.trim() ? { duration: transportDraft.duration.trim() } : {}),
+      ...(editingTransportId || transportDraft.bookingRef.trim() ? { bookingRef: transportDraft.bookingRef.trim() } : {}),
       cost,
-      ...(currency ? {currency} : {}),
+      ...(currency || editingTransportId ? {currency:currency || ''} : {}),
       notes: transportDraft.notes.trim(),
     };
 
@@ -721,13 +742,13 @@ export function TravelPlanLogisticsSections({
               </h2>
               {logisticsCosts.active.map(({ currency, amount }) => (
                 <Badge key={currency} variant="neutral" size="sm">
-                  Active: {currency} {formatCurrency(amount, currency)}
+                  Active: {currency} {formatCurrency(amount, currency, undefined, plannerCurrencyDecimals(currency))}
                 </Badge>
               ))}
               {logisticsCosts.activeUnknownCount > 0 && <Badge variant="warning" size="sm">Active cost currency unavailable ({logisticsCosts.activeUnknownCount})</Badge>}
               {logisticsCosts.cancelled.map(({ currency, amount }) => (
                 <Badge key={`cancelled-${currency}`} variant="warning" size="sm">
-                  Cancelled record: {currency} {formatCurrency(amount, currency)}
+                  Cancelled record: {currency} {formatCurrency(amount, currency, undefined, plannerCurrencyDecimals(currency))}
                 </Badge>
               ))}
               {logisticsCosts.cancelledUnknownCount > 0 && <Badge variant="warning" size="sm">Cancelled cost currency unavailable ({logisticsCosts.cancelledUnknownCount})</Badge>}
@@ -801,7 +822,7 @@ export function TravelPlanLogisticsSections({
         </div>
       </div>
 
-      <div className="space-y-6 p-4 sm:p-6">
+      <div className="space-y-5 p-3 sm:p-4">
         {initialBookingEdit && !initialFlight && !initialStay && !initialTransport ? (
           <p role="status" className="rounded-lg border p-3 text-sm">The linked booking could not be found in this plan. Review the available bookings; no booking was changed.</p>
         ) : null}
@@ -934,7 +955,7 @@ export function TravelPlanLogisticsSections({
               ) : null}
             </div>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 min-[960px]:grid-cols-2 min-[1600px]:grid-cols-3">
               {flights.map((flight, index) => (
                 <FlightTicketCard
                   key={flight._id || `${flight.flightNo}-${index}`}
@@ -1008,7 +1029,7 @@ export function TravelPlanLogisticsSections({
               ) : null}
             </div>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 min-[960px]:grid-cols-2 min-[1600px]:grid-cols-3">
               {stays.map((stay, index) => (
                 <StayTicketCard
                   key={stay._id || `${stay.hotelName}-${index}`}
@@ -1077,7 +1098,7 @@ export function TravelPlanLogisticsSections({
               ) : null}
             </div>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 min-[960px]:grid-cols-2 min-[1600px]:grid-cols-3">
               {transports.map((item, index) => (
                 <TransportTicketCard
                   key={item._id || `${item.type}-${index}`}
@@ -1222,8 +1243,9 @@ export function TravelPlanLogisticsSections({
           </div>
         }
       >
-        <form id="plan-flight-form" onSubmit={(e) => void handleSaveFlight(e)} className="space-y-3">
-          {bookingSaveError ? <div role="alert" className="rounded-lg border p-3 text-sm"><strong>Booking change not saved.</strong> {bookingSaveError} Your draft remains here; review the linked itinerary before retrying. {onRefreshPlan ? <Button type="button" size="sm" variant="outline" onClick={onRefreshPlan}>Refresh itinerary</Button> : null}</div> : null}
+        <form noValidate id="plan-flight-form" onSubmit={(e) => void handleSaveFlight(e)} className="space-y-3">
+          <p className="text-xs leading-relaxed" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>Enter the flight route and any ticket details you have. Date and time can be added later unless linked to an itinerary.</p>
+          {bookingSaveError ? <div role="alert" className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--token-semantic-colors-feedback-danger)' }}><strong>Booking change not saved.</strong> {bookingSaveError} Your draft remains here. {onRefreshPlan && !bookingSaveError.startsWith('Please correct') ? <Button type="button" size="sm" variant="outline" onClick={onRefreshPlan}>Refresh itinerary</Button> : null}</div> : null}
           {editingFlightId && linkedBookingDates.has(`flight:${editingFlightId}`) ? <p role="note" className="text-xs">This booking is linked to the itinerary. Save changes here; the server must confirm any linked schedule change.</p> : null}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label
@@ -1273,12 +1295,14 @@ export function TravelPlanLogisticsSections({
             <Input
               label="Airline"
               placeholder="e.g. Singapore Airlines"
+              error={fieldError('flight', 'airline')}
               value={flightDraft.airline}
               onChangeText={(value) => setFlightDraft((p) => ({ ...p, airline: value }))}
             />
             <Input
               label="Flight number"
               placeholder="e.g. SQ 923"
+              error={fieldError('flight', 'flightNo')}
               value={flightDraft.flightNo}
               onChangeText={(value) => setFlightDraft((p) => ({ ...p, flightNo: value }))}
             />
@@ -1287,6 +1311,7 @@ export function TravelPlanLogisticsSections({
             <Input
               label="From"
               placeholder="e.g. Surabaya (SUB)"
+              error={fieldError('flight', 'from')}
               value={flightDraft.from}
               onChangeText={(value) => setFlightDraft((p) => ({ ...p, from: value }))}
               required
@@ -1294,6 +1319,7 @@ export function TravelPlanLogisticsSections({
             <Input
               label="To"
               placeholder="e.g. Singapore (SIN)"
+              error={fieldError('flight', 'to')}
               value={flightDraft.to}
               onChangeText={(value) => setFlightDraft((p) => ({ ...p, to: value }))}
               required
@@ -1303,18 +1329,21 @@ export function TravelPlanLogisticsSections({
             <Input
               label="Date"
               type="date"
+              error={fieldError('flight', 'date')}
               value={flightDraft.date}
               onChangeText={(value) => setFlightDraft((p) => ({ ...p, date: value }))}
             />
             <Input
               label="Time"
               type="time"
+              error={fieldError('flight', 'time')}
               value={flightDraft.time}
               onChangeText={(value) => setFlightDraft((p) => ({ ...p, time: value }))}
             />
             <Input
               label="Duration"
               placeholder="e.g. 3h 25m"
+              error={fieldError('flight', 'duration')}
               value={flightDraft.duration}
               onChangeText={(value) => setFlightDraft((p) => ({ ...p, duration: value }))}
             />
@@ -1323,12 +1352,14 @@ export function TravelPlanLogisticsSections({
             <Input
               label="Terminal"
               placeholder="e.g. 2E"
+              error={fieldError('flight', 'terminal')}
               value={flightDraft.terminal}
               onChangeText={(value) => setFlightDraft((p) => ({ ...p, terminal: value }))}
             />
             <Input
               label="Gate"
               placeholder="e.g. C21"
+              error={fieldError('flight', 'gate')}
               value={flightDraft.gate}
               onChangeText={(value) => setFlightDraft((p) => ({ ...p, gate: value }))}
             />
@@ -1336,24 +1367,24 @@ export function TravelPlanLogisticsSections({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Input
               label="Booking ref"
+              error={fieldError('flight', 'bookingRef')}
               value={flightDraft.bookingRef}
               onChangeText={(value) => setFlightDraft((p) => ({ ...p, bookingRef: value }))}
             />
             <Input
               label="Cost"
-              type="number"
-              min={0}
-              step="0.01"
+              type="text"
+              inputMode="decimal"
+              placeholder="0.00"
+              error={fieldError('flight', 'cost')}
               value={flightDraft.cost}
               onChangeText={(value) => setFlightDraft((p) => ({ ...p, cost: value }))}
             />
-            <Input
-              label="Currency"
-              maxLength={3}
+            <PlannerCurrencyField
+              id="plan-flight-currency"
               value={flightDraft.currency}
-              onChangeText={(value) =>
-                setFlightDraft((p) => ({ ...p, currency: value.toUpperCase() }))
-              }
+              error={fieldError('flight', 'currency')}
+              onChange={(value) => setFlightDraft((p) => ({ ...p, currency: value }))}
             />
           </div>
         </form>
@@ -1383,12 +1414,14 @@ export function TravelPlanLogisticsSections({
           </div>
         }
       >
-        <form id="plan-stay-form" onSubmit={(e) => void handleSaveStay(e)} className="space-y-3">
-          {bookingSaveError ? <div role="alert" className="rounded-lg border p-3 text-sm"><strong>Booking change not saved.</strong> {bookingSaveError} Your draft remains here; review the linked itinerary before retrying. {onRefreshPlan ? <Button type="button" size="sm" variant="outline" onClick={onRefreshPlan}>Refresh itinerary</Button> : null}</div> : null}
+        <form noValidate id="plan-stay-form" onSubmit={(e) => void handleSaveStay(e)} className="space-y-3">
+          <p className="text-xs leading-relaxed" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>Record a named property, stay dates and its original cost. A reservation reference is optional.</p>
+          {bookingSaveError ? <div role="alert" className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--token-semantic-colors-feedback-danger)' }}><strong>Booking change not saved.</strong> {bookingSaveError} Your draft remains here. {onRefreshPlan && !bookingSaveError.startsWith('Please correct') ? <Button type="button" size="sm" variant="outline" onClick={onRefreshPlan}>Refresh itinerary</Button> : null}</div> : null}
           {editingStayId && linkedBookingDates.has(`stay:${editingStayId}`) ? <p role="note" className="text-xs">This booking is linked to the itinerary. Save changes here; the server must confirm any linked schedule change.</p> : null}
           <Input
             label="Property name"
             placeholder="e.g. Zostel Manali"
+              error={fieldError('stay', 'hotelName')}
             value={stayDraft.hotelName}
             onChangeText={(value) => setStayDraft((p) => ({ ...p, hotelName: value }))}
             required
@@ -1396,6 +1429,7 @@ export function TravelPlanLogisticsSections({
           <Input
             label="Address"
             placeholder="Street or neighborhood"
+              error={fieldError('stay', 'address')}
             value={stayDraft.address}
             onChangeText={(value) => setStayDraft((p) => ({ ...p, address: value }))}
           />
@@ -1403,6 +1437,7 @@ export function TravelPlanLogisticsSections({
             <Input
               label="Check-in"
               type="date"
+              error={fieldError('stay', 'checkIn')}
               value={stayDraft.checkIn}
               onChangeText={(value) => setStayDraft((p) => ({ ...p, checkIn: value }))}
             />
@@ -1410,6 +1445,7 @@ export function TravelPlanLogisticsSections({
               label="Check-out"
               type="date"
               min={stayDraft.checkIn || undefined}
+              error={fieldError('stay', 'checkOut')}
               value={stayDraft.checkOut}
               onChangeText={(value) => setStayDraft((p) => ({ ...p, checkOut: value }))}
             />
@@ -1417,28 +1453,30 @@ export function TravelPlanLogisticsSections({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Input
               label="Confirmation #"
+              error={fieldError('stay', 'confirmationNo')}
               value={stayDraft.confirmationNo}
               onChangeText={(value) => setStayDraft((p) => ({ ...p, confirmationNo: value }))}
             />
             <Input
               label="Cost"
-              type="number"
-              min={0}
-              step="0.01"
+              type="text"
+              inputMode="decimal"
+              placeholder="0.00"
+              error={fieldError('stay', 'cost')}
               value={stayDraft.cost}
               onChangeText={(value) => setStayDraft((p) => ({ ...p, cost: value }))}
             />
-            <Input
-              label="Currency"
-              maxLength={3}
+            <PlannerCurrencyField
+              id="plan-stay-currency"
               value={stayDraft.currency}
-              onChangeText={(value) =>
-                setStayDraft((p) => ({ ...p, currency: value.toUpperCase() }))
-              }
+              error={fieldError('stay', 'currency')}
+              onChange={(value) => setStayDraft((p) => ({ ...p, currency: value }))}
             />
           </div>
+          <Input label="Contact" placeholder="Phone, email or host name" value={stayDraft.contact} error={fieldError('stay', 'contact')} onChangeText={(value) => setStayDraft(p => ({ ...p, contact: value }))} />
           <Input
-            label="Contact / Notes"
+            label="Notes"
+              error={fieldError('stay', 'notes')}
             value={stayDraft.notes}
             onChangeText={(value) => setStayDraft((p) => ({ ...p, notes: value }))}
           />
@@ -1471,8 +1509,9 @@ export function TravelPlanLogisticsSections({
           </div>
         }
       >
-        <form id="plan-transport-form" onSubmit={(e) => void handleSaveTransport(e)} className="space-y-3">
-          {bookingSaveError ? <div role="alert" className="rounded-lg border p-3 text-sm"><strong>Booking change not saved.</strong> {bookingSaveError} Your draft remains here; review the linked itinerary before retrying. {onRefreshPlan ? <Button type="button" size="sm" variant="outline" onClick={onRefreshPlan}>Refresh itinerary</Button> : null}</div> : null}
+        <form noValidate id="plan-transport-form" onSubmit={(e) => void handleSaveTransport(e)} className="space-y-3">
+          <p className="text-xs leading-relaxed" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>Record pickup and drop-off details. Add schedule and ticket details when available.</p>
+          {bookingSaveError ? <div role="alert" className="rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--token-semantic-colors-feedback-danger)' }}><strong>Booking change not saved.</strong> {bookingSaveError} Your draft remains here. {onRefreshPlan && !bookingSaveError.startsWith('Please correct') ? <Button type="button" size="sm" variant="outline" onClick={onRefreshPlan}>Refresh itinerary</Button> : null}</div> : null}
           {editingTransportId && linkedBookingDates.has(`transport:${editingTransportId}`) ? <p role="note" className="text-xs">This booking is linked to the itinerary. Save changes here; the server must confirm any linked schedule change.</p> : null}
           <div>
             <p
@@ -1516,6 +1555,7 @@ export function TravelPlanLogisticsSections({
           <Input
             label="Operator / Line"
             placeholder="e.g. Special Express / Eurostar / RedBus"
+              error={fieldError('transport', 'operator')}
             value={transportDraft.operator}
             onChangeText={(value) => setTransportDraft((p) => ({ ...p, operator: value }))}
           />
@@ -1524,6 +1564,7 @@ export function TravelPlanLogisticsSections({
             <Input
               label="From"
               placeholder="Origin station or pickup"
+              error={fieldError('transport', 'from')}
               value={transportDraft.from}
               onChangeText={(value) => setTransportDraft((p) => ({ ...p, from: value }))}
               required
@@ -1531,6 +1572,7 @@ export function TravelPlanLogisticsSections({
             <Input
               label="To"
               placeholder="Destination station or dropoff"
+              error={fieldError('transport', 'to')}
               value={transportDraft.to}
               onChangeText={(value) => setTransportDraft((p) => ({ ...p, to: value }))}
               required
@@ -1540,12 +1582,14 @@ export function TravelPlanLogisticsSections({
             <Input
               label="Date"
               type="date"
+              error={fieldError('transport', 'date')}
               value={transportDraft.date}
               onChangeText={(value) => setTransportDraft((p) => ({ ...p, date: value }))}
             />
             <Input
               label="Time"
               type="time"
+              error={fieldError('transport', 'time')}
               value={transportDraft.time}
               onChangeText={(value) => setTransportDraft((p) => ({ ...p, time: value }))}
             />
@@ -1553,29 +1597,34 @@ export function TravelPlanLogisticsSections({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Input
               label="PNR / Ticket #"
+              error={fieldError('transport', 'pnr')}
               value={transportDraft.pnr}
               onChangeText={(value) => setTransportDraft((p) => ({ ...p, pnr: value }))}
             />
             <Input
               label="Cost"
-              type="number"
-              min={0}
-              step="0.01"
+              type="text"
+              inputMode="decimal"
+              placeholder="0.00"
+              error={fieldError('transport', 'cost')}
               value={transportDraft.cost}
               onChangeText={(value) => setTransportDraft((p) => ({ ...p, cost: value }))}
             />
-            <Input
-              label="Currency"
-              maxLength={3}
+            <PlannerCurrencyField
+              id="plan-transport-currency"
               value={transportDraft.currency}
-              onChangeText={(value) =>
-                setTransportDraft((p) => ({ ...p, currency: value.toUpperCase() }))
-              }
+              error={fieldError('transport', 'currency')}
+              onChange={(value) => setTransportDraft((p) => ({ ...p, currency: value }))}
             />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input label="Duration" placeholder="e.g. 2h 15m" value={transportDraft.duration} error={fieldError('transport', 'duration')} onChangeText={(value) => setTransportDraft(p => ({ ...p, duration: value }))} />
+            <Input label="Booking reference" value={transportDraft.bookingRef} error={fieldError('transport', 'bookingRef')} onChangeText={(value) => setTransportDraft(p => ({ ...p, bookingRef: value }))} />
           </div>
           <Input
             label="Seat / Coach / Notes"
             placeholder="e.g. Coach B2 · Seat 12B"
+              error={fieldError('transport', 'notes')}
             value={transportDraft.notes}
             onChangeText={(value) => setTransportDraft((p) => ({ ...p, notes: value }))}
           />

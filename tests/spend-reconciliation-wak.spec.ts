@@ -1,7 +1,7 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
-const LOCAL='http://localhost:3220';
+const LOCAL=process.env.WAKERU_PLAYWRIGHT_LOCAL_URL??'http://localhost:3220';
 test('WAK-FIN-RECON-001 authoritative approved correction stays distinct across ledger, report, summary and failed refresh',async({page,context,baseURL})=>{
   test.skip(baseURL!==LOCAL,'Use the local-only playwright.meeting-local.config.ts');
   const tripId='fixture-reconciliation';
@@ -11,8 +11,8 @@ test('WAK-FIN-RECON-001 authoritative approved correction stays distinct across 
   const stops=[{_id:'fixture-stop',name:'Fixture Stop',currency:'IDR',totalSpentBase:1000,totalSpentLocal:200000,expenseCount:4,order:0}];
   const trip={_id:tripId,title:'Fixture Correction Journey',baseCurrency:'INR',status:'completed',totalSpentBase:1000,startDate:'2026-12-18',endDate:'2026-12-19',members:people,stops};
   const expenses=[
-    {_id:'original',tripId,title:'Original fixture expense',category:'food',stopId:'fixture-stop',amount:1000,amountLocal:1000,amountBase:1000,localCurrency:'INR',baseCurrency:'INR',currency:'INR',paidBy:people[0].userId,isSettled:true,date:'2026-12-18'},
-    ...people.slice(1).map((person,index)=>({_id:'adjustment-'+index,tripId,title:'Adjustment ledger record '+index,category:'food',stopId:'fixture-stop',amount:25,amountLocal:25,amountBase:25,localCurrency:'INR',baseCurrency:'INR',currency:'INR',paidBy:person.userId,isSettled:false,date:'2026-12-19'})),
+    {_id:'original',tripId,title:'Original fixture expense',category:'food',stopId:'fixture-stop',amount:1000,amountLocal:1000,amountBase:1000,localCurrency:'INR',baseCurrency:'INR',currency:'INR',paidBy:people[0].userId,isSettled:true,isPrivateVault:false,isArchived:false,date:'2026-12-18'},
+    ...people.slice(1).map((person,index)=>({_id:'adjustment-'+index,tripId,title:'Adjustment ledger record '+index,category:'food',stopId:'fixture-stop',amount:25,amountLocal:25,amountBase:25,localCurrency:'INR',baseCurrency:'INR',currency:'INR',paidBy:person.userId,isSettled:false,isPrivateVault:false,isArchived:false,date:'2026-12-19'})),
   ];
   const reconciliationTotal={grossMinor:'100000',approvedAdjustmentMinor:'-10000',netMinor:'90000',originalExpenseCount:1};
   const reconciliation={
@@ -61,22 +61,69 @@ test('WAK-FIN-RECON-001 authoritative approved correction stays distinct across 
     return route.fulfill({json:{success:true,data:{}}});
   });
   const panel=page.getByRole('region',{name:'Shared spend reconciliation'});
-  const verifyPanel=async()=>{
-    await expect(panel.getByText('Gross recorded spend')).toBeVisible();
-    await expect(panel.getByText('₹1,000.00',{exact:true})).toBeVisible();
-    await expect(panel.getByText('-₹100.00',{exact:true})).toBeVisible();
-    await expect(panel.getByText('₹900.00',{exact:true})).toBeVisible();
-    await expect(panel.getByText(/matches gross, not adjusted net/)).toBeVisible();
-    await expect(panel.getByText('Adjustment ledger records',{exact:true})).toBeVisible();
+  const verifyPanel=async(target:Locator=panel)=>{
+    await expect(target.getByText('Gross recorded spend')).toBeVisible();
+    await expect(target.getByText('₹1,000.00',{exact:true})).toBeVisible();
+    await expect(target.getByText('-₹100.00',{exact:true})).toBeVisible();
+    await expect(target.getByText('₹900.00',{exact:true})).toBeVisible();
+    await expect(target.getByText(/matches gross, not adjusted net/)).toBeVisible();
+    await expect(target.getByText('Adjustment ledger records',{exact:true})).toBeVisible();
   };
+  await page.setViewportSize({width:1440,height:900});
   await page.goto('/trips/'+tripId);
-  await page.getByRole('tab',{name:'Expenses'}).click();
+  const cover=page.getByTestId('trip-overview-cover'), compact=page.getByTestId('trip-compact-header');
+  const tabs=page.getByRole('tablist',{name:'Trip workspace sections'});
+  await expect(cover).toBeVisible();
+  await expect(compact).toHaveCount(0);
+  await tabs.getByRole('tab',{name:'Expenses'}).click();
+  await expect(cover).toHaveCount(0);
+  await expect(compact).toBeVisible();
+  await expect(page.getByRole('group',{name:'Trip actions'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Add Expense',exact:true})).toHaveCount(1);
+  await expect(page.getByText('Original fixture expense').first()).toBeInViewport();
   await expect(panel.getByText('Loading verified reconciliation…')).toBeVisible();
   await expect(panel.getByText('₹900.00',{exact:true})).toHaveCount(0);
   initialWait=false;release();
-  await verifyPanel();
-  await panel.getByText('Verified category and stop breakdown').click();
-  await expect(panel.getByText(/Fixture Stop/)).toBeVisible();
+  await expect(panel.getByText('Net approved spend',{exact:true})).toBeVisible();
+  await expect(panel.getByText(/₹900.00/)).toBeVisible();
+  await expect(panel.getByText(/matches gross, not adjusted net/)).toBeVisible();
+  const drawer=page.getByRole('dialog',{name:'Shared spend reconciliation'});
+  const spendButton=panel.getByRole('button',{name:'Spend details'});
+  await spendButton.click();
+  await verifyPanel(drawer);
+  await drawer.getByText('Verified category and stop breakdown').click();
+  await expect(drawer.getByText(/Fixture Stop/)).toBeVisible();
+  await expect(drawer.getByText(/does not determine payments or balances owed/)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).not.toBeVisible();
+  await expect(spendButton).toBeFocused();
+  await page.getByRole('button',{name:'More',exact:true}).click();
+  const tools=page.getByRole('dialog',{name:'Trip Actions & Tools'});
+  await expect(tools.getByRole('button',{name:'Budget',exact:true})).toBeVisible();
+  await expect(tools.getByRole('button',{name:'Invite',exact:true})).toBeVisible();
+  await expect(tools.getByRole('button',{name:'PDF Report'})).toBeVisible();
+  await tools.getByRole('button',{name:'Close modal'}).click();
+
+  // Navigation is section-owned, not data-dependent: cover only on Overview.
+  for(const name of ['Settle','Stops','Members','Explore']){
+    await tabs.getByRole('tab',{name,exact:true}).click();
+    await expect(compact).toBeVisible();
+    await expect(cover).toHaveCount(0);
+    await expect(page.getByRole('group',{name:'Trip actions'})).toHaveCount(0);
+  }
+  await tabs.getByRole('tab',{name:'Overview',exact:true}).click();
+  await expect(cover).toBeVisible();await expect(compact).toHaveCount(0);
+  await tabs.getByRole('tab',{name:'Expenses',exact:true}).click();
+  await expect(compact).toBeVisible();await expect(cover).toHaveCount(0);
+  await expect(page.getByText('Original fixture expense').first()).toBeInViewport();
+  await page.setViewportSize({width:390,height:844});
+  await expect(page.getByText('Original fixture expense').first()).toBeInViewport();
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await spendButton.click();await expect(drawer).toBeVisible();
+  await verifyPanel(drawer);
+  await drawer.getByRole('button',{name:'Close modal'}).click();
+  await expect(drawer).not.toBeVisible();
+  await page.setViewportSize({width:1440,height:900});
 
   await page.getByRole('button',{name:'Full Ledger View'}).click();
   await verifyPanel();

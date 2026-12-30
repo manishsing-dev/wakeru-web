@@ -57,7 +57,7 @@ test('Planner renders over transparent layout with GlassCard panels and bounded 
   assert.ok(!workspace.includes('#faf8f3'));
   assert.match(workspace, /<GlassCard/);
   assert.match(timeline, /max-h-\[400px\][\s\S]*?overflow-y-auto/);
-  assert.match(prep, /max-h-\[300px\][\s\S]*?overflow-y-auto/);
+  assert.match(prep, /max-h-\[min\(36rem,58vh\)\][\s\S]*?overflow-y-auto/);
 });
 
 test('Notifications and settlements retain internal scrolling; friends uses full-width natural-height panels', () => {

@@ -228,12 +228,13 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
     isAdmin && ((trip?.pendingJoinRequestsCount ?? 1) > 0 || activeTab === 'Members'),
   );
   const workspaceRef = React.useRef<HTMLDivElement | null>(null);
+  const tripPageRef = React.useRef<HTMLDivElement | null>(null);
 
   const focusTab = (tab: TripTabId) => {
     setActiveTab(tab);
     if (typeof window !== 'undefined') {
       requestAnimationFrame(() => {
-        workspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        (tab === 'Overview' ? tripPageRef.current : workspaceRef.current)?.scrollIntoView({ behavior: 'auto', block: 'start' });
       });
     }
   };
@@ -449,11 +450,11 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
   };
 
   return (
-    <div className="space-y-4">
-      {activeTab !== 'Planner' ? (
+    <div ref={tripPageRef} className="min-w-0 space-y-4 scroll-mt-4">
+      {activeTab === 'Overview' ? (
         <>
           {/* Hero Banner */}
-          <GlassCard padding="none" className="overflow-hidden">
+          <GlassCard data-testid="trip-overview-cover" padding="none" className="overflow-hidden">
         <div className="relative h-[330px] w-full sm:h-[380px]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -622,124 +623,60 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
         </div>
       </GlassCard>
 
-      {/* Trip actions */}
-      <div
-        role="group"
-        aria-label="Trip actions"
-        className="chip-scroll-strip min-w-0 flex-nowrap gap-2 py-0.5"
-      >
-        {canEdit ? (
-          <Button
-            variant="primary"
-            size="sm"
-            className="shrink-0"
-            style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-            onClick={() => router.push(`/trips/${tripId}/expenses/add`)}
-            leftIcon={<AppIcon name="plus" size={16} />}
-          >
-            Add Expense
-          </Button>
-        ) : null}
-        {isAdmin ? (
-          <Button
-            variant="glass"
-            size="sm"
-            className="shrink-0"
-            style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-            onClick={() => setAddMemberModal(true)}
-            leftIcon={<AppIcon name="user-plus" size={16} />}
-          >
-            Invite
-          </Button>
-        ) : null}
-        <Button
-          variant="glass"
-          size="sm"
-          className="shrink-0"
-          style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-          onClick={() => focusTab('Planner')}
-          leftIcon={<AppIcon name="calendar" size={16} />}
-        >
-          View itinerary
-        </Button>
-        <Button
-          variant="glass"
-          size="sm"
-          className="shrink-0"
-          style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-          onClick={() =>
-            isAdmin
-              ? router.push(`/trips/${tripId}/settings#budget`)
-              : focusTab('Planner')
-          }
-          leftIcon={<AppIcon name="pie-chart" size={16} />}
-        >
-          Budget
-        </Button>
-        <Button
-          variant="glass"
-          size="sm"
-          className="shrink-0"
-          style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-          onClick={() => setPublishBlueprintOpen(true)}
-          leftIcon={<AppIcon name="share-2" size={16} />}
-        >
-          Share Plan
-        </Button>
-        <Button
-          variant="glass"
-          size="sm"
-          className="shrink-0"
-          style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-          onClick={() => router.push(`/trips/${tripId}/map`)}
-          leftIcon={<AppIcon name="map" size={16} />}
-        >
-          Route Map
-        </Button>
-        <Button
-          variant="glass"
-          size="sm"
-          className="shrink-0"
-          style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-          onClick={() => router.push(`/settlements/${tripId}`)}
-          leftIcon={<AppIcon name="check-circle" size={16} />}
-        >
-          Settle Up{settlementStatus === 'ready' ? ` (${pendingSettlementsCount})` : ''}
-        </Button>
-        <Button
-          variant="glass"
-          size="sm"
-          className="shrink-0"
-          style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-          onClick={openReport}
-          leftIcon={<AppIcon name="file-text" size={16} />}
-        >
-          PDF Report
-        </Button>
-        <Button
-          variant="glass"
-          size="sm"
-          className="shrink-0"
-          style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-          onClick={() => setMoreToolsOpen(true)}
-          leftIcon={<AppIcon name="more-horizontal" size={16} />}
-        >
-          More
-        </Button>
-      </div>
         </>
       ) : null}
 
-      {/* 7 Native Tabs */}
-      <div ref={workspaceRef} className="scroll-mt-4">
+      {/* Single navigation rail; only Overview exposes the quick-action group.
+          Related tools remain available from More on every section. */}
+      <div ref={workspaceRef} className="flex min-w-0 flex-wrap items-center justify-between gap-2 scroll-mt-4">
         <ScrollableTabs
           tabs={TABS}
           activeKey={activeTab}
-          onChange={setActiveTab}
+          onChange={focusTab}
           size="sm"
           ariaLabel="Trip workspace sections"
         />
+        {activeTab === 'Overview' ? (
+          <div role="group" aria-label="Trip actions" className="flex min-w-0 flex-wrap items-center gap-2">
+            {canEdit ? (
+              <Button variant="primary" size="sm" className="shrink-0" onClick={() => router.push(`/trips/${tripId}/expenses/add`)} leftIcon={<AppIcon name="plus" size={16} />}>
+                Add Expense
+              </Button>
+            ) : null}
+            <Button variant="glass" size="sm" className="shrink-0" onClick={() => router.push(`/settlements/${tripId}`)} leftIcon={<AppIcon name="check-circle" size={16} />}>
+              Settle Up{settlementStatus === 'ready' ? ` (${pendingSettlementsCount})` : ''}
+            </Button>
+            <Button variant="glass" size="sm" className="shrink-0" onClick={openReport} leftIcon={<AppIcon name="file-text" size={16} />}>
+              PDF Report
+            </Button>
+            <Button variant="glass" size="sm" className="shrink-0" onClick={() => setMoreToolsOpen(true)} leftIcon={<AppIcon name="more-horizontal" size={16} />}>
+              More
+            </Button>
+          </div>
+        ) : null}
       </div>
+
+      {/* Planner owns a compact, draft-aware header. Every other workspace
+          section gets a compact identity header rather than the Overview cover. */}
+      {activeTab !== 'Overview' && activeTab !== 'Planner' ? (
+        <Card variant="solid" padding="sm" pattern="card" patternDensity="subtle" patternPlacement="corner-tr" data-testid="trip-compact-header">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="min-w-0">
+              <nav aria-label="Trip breadcrumb" className="flex items-center gap-1.5 text-xs text-secondary">
+                <button type="button" onClick={() => router.push('/trips')} className="font-semibold hover:underline focus-visible:outline-2">Trips</button>
+                <span aria-hidden="true">/</span>
+                <span className="font-semibold">{activeTab}</span>
+              </nav>
+              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight leading-snug break-words" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>{trip.title}</h1>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                <span className="inline-flex items-center gap-1"><AppIcon name="calendar" size={13} />{formatDateRange(trip.startDate, trip.endDate)}</span>
+                <span aria-hidden="true">·</span><span>{members.length} {members.length === 1 ? 'traveller' : 'travellers'}</span>
+              </div>
+            </div>
+            <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => setMoreToolsOpen(true)} leftIcon={<AppIcon name="more-horizontal" size={15} />}>More</Button>
+          </div>
+        </Card>
+      ) : null}
 
       {activeTab === 'Chat' && user && <TripChat key={tripId + ':' + (user._id || user.firebaseUid)} tripId={tripId} />}
 
@@ -934,32 +871,26 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
       ) : null}
 
       {activeTab === 'Expenses' ? (
-        <div className="space-y-4">
-          <div className="flex justify-between items-center">
-            <Typography variant="subtitle" weight="bold" color="textPrimary">
-              {expensesLoading || expensesPlaceholder ? 'Trip Expenses' : `Loaded Trip Expenses (${expenses.length})`}
-            </Typography>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => router.push(`/trips/${tripId}/expenses`)}
-              >
+        <div className="space-y-3">
+          <Card variant="solid" padding="sm" className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <Typography variant="subtitle" weight="bold" color="textPrimary">Trip expenses</Typography>
+              <Typography variant="caption" color="textSecondary">
+                {expensesLoading || expensesPlaceholder ? 'Checking expense records…' : expensesError ? 'Expense records unavailable' : `${expenses.length} loaded ${expenses.length === 1 ? 'expense' : 'expenses'}`}
+              </Typography>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => router.push(`/trips/${tripId}/expenses`)} leftIcon={<AppIcon name="list" size={14} />}>
                 Full Ledger View
               </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => router.push(`/trips/${tripId}/expenses/add`)}
-                leftIcon={<AppIcon name="plus" size={16} />}
-              >
+              <Button variant="primary" size="sm" onClick={() => router.push(`/trips/${tripId}/expenses/add`)} leftIcon={<AppIcon name="plus" size={16} />}>
                 Add Expense
               </Button>
             </div>
-          </div>
+          </Card>
 
-          <SpendReconciliationPanel state={reconciliation.state} stops={stops} onRetry={() => void reconciliation.refetch()} />
-          <GroupFinancialTimelinePanel tripId={tripId} />
+          <SpendReconciliationPanel compact state={reconciliation.state} stops={stops} onRetry={() => void reconciliation.refetch()}
+            toolbar={<GroupFinancialTimelinePanel tripId={tripId} compact />} />
 
           {expensesLoading && expenses.length === 0 ? (
             <div className="space-y-3">
@@ -992,7 +923,6 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
               tripEndDate={trip.endDate}
               hasNextPage={Boolean(hasMoreExpenses)}
               isFetchingNextPage={isFetchingMoreExpenses}
-              containerClassName="max-h-[520px] overflow-y-auto pr-1"
               onExpenseClick={(expense) =>
                 router.push(`/expenses/${expense._id || expense.id}`)
               }
@@ -1666,6 +1596,33 @@ export function TripDetailsClient({ tripId }: { tripId: string }) {
       >
         <div className="grid grid-cols-3 gap-3 sm:grid-cols-3">
           {[
+            ...(canEdit ? [{
+              label: 'Add Expense',
+              disabled: false, hint: undefined,
+              icon: 'plus' as const,
+              bg: 'var(--token-semantic-colors-interaction-primary-soft)',
+              color: 'var(--token-semantic-colors-interaction-primary-default)',
+              onClick: () => { setMoreToolsOpen(false); router.push(`/trips/${tripId}/expenses/add`); },
+            }] : []),
+            ...(isAdmin ? [{
+              label: 'Invite',
+              disabled: false, hint: undefined,
+              icon: 'user-plus' as const,
+              bg: 'var(--token-semantic-colors-interaction-primary-soft)',
+              color: 'var(--token-semantic-colors-interaction-primary-default)',
+              onClick: () => { setMoreToolsOpen(false); setAddMemberModal(true); },
+            }] : []),
+            {
+              label: 'Budget',
+              icon: 'pie-chart' as const,
+              bg: 'var(--token-semantic-colors-surface-sunken)',
+              color: 'var(--token-semantic-colors-text-primary)',
+              onClick: () => {
+                setMoreToolsOpen(false);
+                if (isAdmin) router.push(`/trips/${tripId}/settings#budget`);
+                else setActiveTab('Planner');
+              },
+            },
             {
               label: 'Settle Up',
               icon: 'credit-card' as const,

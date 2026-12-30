@@ -1,27 +1,32 @@
-import { toMajorUnits, toMinorUnits } from './money.ts';
+import { validPlannerCurrency, plannerCurrencyDecimals } from './plannerBookingValidation.ts';
 
 type Price = { cost?: number; currency?: string; status?: string };
 export function bookingCurrencyCode(value: unknown): string | null {
-  const code = typeof value === 'string' ? value.trim().toUpperCase() : '';
-  return /^[A-Z]{3}$/.test(code) ? code : null;
+  return validPlannerCurrency(value);
 }
 function hasRecordedCost(item: Price) {
   return typeof item.cost === 'number' && Number.isFinite(item.cost) && item.cost > 0;
 }
+export function recordedMinor(item: Price): {currency:string;minor:number} | null {
+  const currency = bookingCurrencyCode(item.currency);
+  if (!hasRecordedCost(item) || !currency) return null;
+  const factor = 10 ** plannerCurrencyDecimals(currency);
+  const minor = Math.round((item.cost as number) * factor);
+  return Number.isSafeInteger(minor) && minor / factor === item.cost ? { currency, minor } : null;
+}
 function hasUnverifiedCost(item: Price) {
-  return item.cost != null && item.cost !== 0 && (!hasRecordedCost(item) || !bookingCurrencyCode(item.currency));
+  return item.cost != null && item.cost !== 0 && !recordedMinor(item);
 }
 /** Report recorded costs only by confirmed source currency; missing denomination
  * is not the trip base, including when a legacy booking never stored it. */
 export function bookingCostSummary(prices: Price[]) {
   const totals = new Map<string, number>();
   for (const item of prices) {
-    const currency = bookingCurrencyCode(item.currency);
-    if (!hasRecordedCost(item) || !currency) continue;
-    const cost = item.cost as number;
-    totals.set(currency, (totals.get(currency) ?? 0) + toMinorUnits(cost, currency));
+    const rate = recordedMinor(item);
+    if (!rate) continue;
+    totals.set(rate.currency, (totals.get(rate.currency) ?? 0) + rate.minor);
   }
-  return Array.from(totals, ([currency, minor]) => ({currency, amount: toMajorUnits(minor, currency)}));
+  return Array.from(totals, ([currency, minor]) => ({currency, amount: minor / 10 ** plannerCurrencyDecimals(currency)}));
 }
 
 export function isCancelledBooking(status: unknown): boolean {

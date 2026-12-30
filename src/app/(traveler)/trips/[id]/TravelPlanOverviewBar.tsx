@@ -1,6 +1,7 @@
 'use client';
 
 import { bookingCostsByStatus } from '@/lib/bookingCostSummary';
+import { plannerCurrencyDecimals } from '@/lib/plannerBookingValidation';
 import { formatReconciliationMinor } from '@/lib/spendReconciliation';
 import { paceAlertLabel } from '@/lib/budgetSpendingPace';
 
@@ -403,13 +404,13 @@ export function TravelPlanOverviewBar({
                   </span>
                   {bookingCosts.active.length > 0 ? bookingCosts.active.map(({currency, amount}) => (
                     <p key={currency} className="mt-0.5 font-bold tabular-nums" style={{ ...NUMERIC_STYLE, color: 'var(--token-semantic-colors-text-primary)' }}>
-                      {currency} {formatCurrency(amount, currency)}
+                      {currency} {formatCurrency(amount, currency, undefined, plannerCurrencyDecimals(currency))}
                     </p>
                   )) : bookingCosts.activeUnknownCount===0 ? <p className="mt-0.5 font-bold">No active recorded costs</p> : null}
                   {bookingCosts.activeUnknownCount > 0 && <p className="mt-1 text-[11px]">Active cost currency unavailable ({bookingCosts.activeUnknownCount})</p>}
                   {bookingCosts.cancelled.length > 0 ? (
                     <p className="mt-1 text-[11px]" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
-                      Cancelled records: {bookingCosts.cancelled.map(({currency, amount}) => `${currency} ${formatCurrency(amount, currency)}`).join(' · ')}. Not a refund.
+                      Cancelled records: {bookingCosts.cancelled.map(({currency, amount}) => `${currency} ${formatCurrency(amount, currency, undefined, plannerCurrencyDecimals(currency))}`).join(' · ')}. Not a refund.
                     </p>
                   ) : null}
                   {bookingCosts.cancelledUnknownCount > 0 && <p className="mt-1 text-[11px]">Cancelled cost currency unavailable ({bookingCosts.cancelledUnknownCount}). Not a refund.</p>}

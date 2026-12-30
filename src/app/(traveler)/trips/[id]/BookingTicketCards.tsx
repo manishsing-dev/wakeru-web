@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { formatCurrency, formatShortDate } from '@/lib/formatters';
-import { bookingCurrencyCode } from '@/lib/bookingCostSummary';
+import { bookingCurrencyCode, recordedMinor } from '@/lib/bookingCostSummary';
+import { validPlannerFlightNumber, validPlannerDuration, validPlannerName, validPlannerDate, validPlannerTime, plannerCurrencyDecimals } from '@/lib/plannerBookingValidation';
 import type {
   IAccommodationDetail,
   IFlightDetail,
@@ -16,7 +17,8 @@ function recordedCostLabel(cost:unknown,currency:unknown) {
   if (cost==null || cost===0) return 'No recorded cost';
   if (typeof cost!=='number' || !Number.isFinite(cost) || cost<0) return 'Cost unavailable';
   const code=bookingCurrencyCode(currency);
-  return code ? formatCurrency(cost,code) : 'Cost currency unavailable';
+  if (!code) return 'Cost currency unavailable';
+  return recordedMinor({cost,currency:code}) ? formatCurrency(cost,code,undefined,plannerCurrencyDecimals(code)) : 'Cost needs review';
 }
 
 const NUMERIC_STYLE: React.CSSProperties = {
@@ -157,9 +159,7 @@ export function extractRouteCode(place?: string, fallback = 'TRV'): string {
   const parenMatch = cleaned.match(/\(([A-Za-z]{3})\)/);
   if (parenMatch) return parenMatch[1].toUpperCase();
   if (/^[A-Za-z]{3}$/.test(cleaned)) return cleaned.toUpperCase();
-  const letters = cleaned.replace(/[^A-Za-z]/g, '').toUpperCase();
-  if (letters.length >= 3) return letters.slice(0, 3);
-  return (letters || fallback).padEnd(3, 'X').slice(0, 3);
+  return fallback;
 }
 
 export function formatTime12h(timeStr?: string): string {
@@ -167,13 +167,13 @@ export function formatTime12h(timeStr?: string): string {
   const trimmed = timeStr.trim();
   if (/^\d{1,2}:\d{2}$/.test(trimmed)) {
     const [h, m] = trimmed.split(':').map(Number);
-    if (Number.isFinite(h) && Number.isFinite(m)) {
+    if (Number.isFinite(h) && Number.isFinite(m) && h >= 0 && h <= 23 && m >= 0 && m <= 59) {
       const ampm = h >= 12 ? 'PM' : 'AM';
       const h12 = h % 12 || 12;
       return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
     }
   }
-  return trimmed;
+  return 'Time needs review';
 }
 
 export function getNightsCount(checkIn?: string, checkOut?: string): number | null {
@@ -298,8 +298,12 @@ export function FlightTicketCard({
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const fromCode = extractRouteCode(flight.from, 'DEP');
-  const toCode = extractRouteCode(flight.to, 'ARR');
+  const fromCode = extractRouteCode(flight.from, 'FROM');
+  const toCode = extractRouteCode(flight.to, 'TO');
+  const needsReview = !validPlannerName(flight.from ?? '',150,true) || !validPlannerName(flight.to ?? '',150,true) ||
+    Boolean(flight.flightNo && !validPlannerFlightNumber(flight.flightNo)) || Boolean(flight.duration && !validPlannerDuration(flight.duration)) ||
+    Boolean(flight.date && !validPlannerDate(flight.date.slice(0,10))) || Boolean(flight.time && !validPlannerTime(flight.time)) ||
+    Boolean(flight.currency && !bookingCurrencyCode(flight.currency));
   const refCode = flight.bookingRef || flight.confirmationNo || '';
   const barcodeLabel = [flight.flightNo, flight.bookingRef || flight.confirmationNo]
     .filter(Boolean)
@@ -314,7 +318,7 @@ export function FlightTicketCard({
 
   return (
     <article
-      className="relative flex flex-col justify-between overflow-hidden border transition-shadow hover:shadow-md"
+      className="@container relative flex min-w-0 flex-col justify-between overflow-hidden border transition-shadow hover:shadow-md"
       style={{
         borderRadius: 'var(--token-semantic-radii-card)',
         borderColor: 'color-mix(in oklab, #0284c7 26%, var(--token-semantic-colors-border-subtle))',
@@ -323,16 +327,16 @@ export function FlightTicketCard({
     >
       {/* Sky Aviation Header Banner (inspired by mobile boarding pass) */}
       <div
-        className="relative overflow-hidden px-4 py-3.5 text-white"
+        className="relative overflow-hidden px-3.5 py-2.5 text-white"
         style={{
-          background: 'linear-gradient(135deg, #0369a1 0%, #0ea5e9 56%, #38bdf8 100%)',
+          background: 'linear-gradient(120deg, #124866 0%, #145a77 70%, #1b7397 100%)',
         }}
       >
         {/* Subtle Stylized Wing & Cloud Motif */}
         <svg
           aria-hidden="true"
           viewBox="0 0 260 90"
-          className="pointer-events-none absolute -right-4 -top-2 h-24 w-56 opacity-25"
+          className="pointer-events-none absolute -right-4 -top-2 h-16 w-36 opacity-15"
         >
           <path
             d="M35 80 C85 45, 165 22, 245 8 L225 46 C165 56, 102 68, 35 80 Z"
@@ -353,7 +357,7 @@ export function FlightTicketCard({
                 {flight.airline || 'Flight booking'}
               </p>
               <p className="truncate text-[11px] font-semibold uppercase tracking-wider text-sky-100">
-                {[flight.flightNo || 'Direct', flight.type || 'departure'].join(' · ')}
+                {[flight.flightNo || 'Flight number not set', flight.type || 'departure'].join(' · ')}
               </p>
             </div>
           </div>
@@ -364,17 +368,18 @@ export function FlightTicketCard({
       </div>
 
       {/* Main Route Codes & Curved Flight Arc */}
-      <div className="space-y-3 px-4 pt-3.5 pb-2">
+      <div className="space-y-2.5 px-3.5 pt-3 pb-2">
+        {needsReview ? <Badge variant="warning" size="sm" label="Saved details need review" /> : null}
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           <div className="min-w-0">
             <p
-              className="text-2xl font-black tracking-tight"
+              className={fromCode === 'FROM' ? 'text-xs font-bold uppercase tracking-wide' : 'text-2xl font-black tracking-tight'}
               style={{ color: 'var(--token-semantic-colors-text-primary)' }}
             >
               {fromCode}
             </p>
             <p
-              className="truncate text-xs font-medium"
+              className={fromCode === 'FROM' ? 'break-words text-sm font-bold' : 'break-words text-xs font-medium'}
               style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
             >
               {flight.from || 'Origin'}
@@ -402,19 +407,19 @@ export function FlightTicketCard({
               className="text-[10px] font-semibold"
               style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
             >
-              {flight.duration || 'Non-stop'}
+              {flight.duration || 'Duration TBD'}
             </span>
           </div>
 
           <div className="min-w-0 text-right">
             <p
-              className="text-2xl font-black tracking-tight"
+              className={toCode === 'TO' ? 'text-xs font-bold uppercase tracking-wide' : 'text-2xl font-black tracking-tight'}
               style={{ color: 'var(--token-semantic-colors-text-primary)' }}
             >
               {toCode}
             </p>
             <p
-              className="truncate text-xs font-medium"
+              className={toCode === 'TO' ? 'break-words text-sm font-bold' : 'break-words text-xs font-medium'}
               style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
             >
               {flight.to || 'Destination'}
@@ -424,7 +429,7 @@ export function FlightTicketCard({
 
         {/* Date, Time & Spec Matrix */}
         <div
-          className="grid grid-cols-2 gap-2 rounded-xl border p-2.5 sm:grid-cols-4"
+          className="grid grid-cols-2 gap-2 rounded-xl border p-2.5 @min-[30rem]:grid-cols-4"
           style={{
             borderColor: 'var(--token-semantic-colors-border-subtle)',
             backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
@@ -441,7 +446,7 @@ export function FlightTicketCard({
               className="truncate text-xs font-bold"
               style={{ color: 'var(--token-semantic-colors-text-primary)' }}
             >
-              {flight.date ? formatShortDate(flight.date) : 'TBD'}
+              {flight.date ? validPlannerDate(flight.date.slice(0,10)) ? formatShortDate(flight.date) : 'Date needs review' : 'TBD'}
             </p>
           </div>
           <div>
@@ -469,7 +474,7 @@ export function FlightTicketCard({
               className="truncate text-xs font-bold"
               style={{ color: 'var(--token-semantic-colors-text-primary)' }}
             >
-              {[flight.terminal ? `T${flight.terminal}` : '', flight.gate ? `G${flight.gate}` : '']
+              {[flight.terminal || '', flight.gate || '']
                 .filter(Boolean)
                 .join(' · ') || 'TBD'}
             </p>
@@ -498,7 +503,7 @@ export function FlightTicketCard({
       <TicketPerforationDivider />
 
       {/* Barcode & Show QR Stub */}
-      <div className="space-y-3 px-4 pt-1 pb-3.5">
+      <div className="space-y-2 px-3.5 pt-1 pb-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <p className="text-xs" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
@@ -588,7 +593,7 @@ export function StayTicketCard({
 
   return (
     <article
-      className="relative flex flex-col justify-between overflow-hidden border transition-shadow hover:shadow-md"
+      className="@container relative flex min-w-0 flex-col justify-between overflow-hidden border transition-shadow hover:shadow-md"
       style={{
         borderRadius: 'var(--token-semantic-radii-card)',
         borderColor: 'color-mix(in oklab, #d97706 28%, var(--token-semantic-colors-border-subtle))',
@@ -687,7 +692,7 @@ export function StayTicketCard({
 
       <TicketPerforationDivider />
 
-      <div className="space-y-3 px-4 pt-1 pb-3.5">
+      <div className="space-y-2 px-3.5 pt-1 pb-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {stay.confirmationNo ? (
@@ -778,12 +783,12 @@ export function TransportTicketCard({
   const meta = getTransportMeta(item.type);
   const isTrain = meta.typeKey === 'train';
   const refCode = item.pnr || item.bookingRef || '';
-  const fromCode = extractRouteCode(item.from, 'ORG');
-  const toCode = extractRouteCode(item.to, 'DST');
+  const fromCode = extractRouteCode(item.from, 'FROM');
+  const toCode = extractRouteCode(item.to, 'TO');
 
   return (
     <article
-      className="relative flex flex-col justify-between overflow-hidden border transition-shadow hover:shadow-md"
+      className="@container relative flex min-w-0 flex-col justify-between overflow-hidden border transition-shadow hover:shadow-md"
       style={{
         borderRadius: 'var(--token-semantic-radii-card)',
         borderColor: meta.borderTint,

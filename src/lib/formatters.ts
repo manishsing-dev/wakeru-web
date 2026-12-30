@@ -34,6 +34,7 @@ export function formatCurrency(
   amount: number,
   currency?: string,
   localeOverride?: string,
+  precisionOverride?: number,
 ): string {
   const resolvedCurrency = (
     currency ||
@@ -42,16 +43,17 @@ export function formatCurrency(
   ).toUpperCase();
   const cfg = getCurrencyConfig(resolvedCurrency);
   const safeAmount = Number.isFinite(amount) ? amount : 0;
+  const decimals = precisionOverride ?? cfg.decimals;
 
   try {
     return new Intl.NumberFormat(resolveCurrencyLocale(resolvedCurrency, localeOverride), {
       style: 'currency',
       currency: resolvedCurrency,
-      minimumFractionDigits: cfg.decimals,
-      maximumFractionDigits: cfg.decimals,
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
     }).format(safeAmount);
   } catch {
-    return `${cfg.symbol} ${safeAmount.toFixed(cfg.decimals)}`;
+    return `${cfg.symbol} ${safeAmount.toFixed(decimals)}`;
   }
 }
 

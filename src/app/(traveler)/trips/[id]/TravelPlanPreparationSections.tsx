@@ -24,6 +24,7 @@ import {
 import { visiblePackingCategories, packingCounts, packingRowId, packingMutationReceipt, confirmsPackingAssignment } from '@/lib/plannerPackingScope';
 import { getActiveQueryScope, getActiveQueryScopeRevision } from '@/lib/queryScope';
 import { formatShortDate } from '@/lib/formatters';
+import { validPlannerDate, validPlannerTask } from '@/lib/plannerBookingValidation';
 import { showConfirmDialog } from '@/stores/dialog.store';
 import { showToast } from '@/stores/toast.store';
 import {
@@ -107,6 +108,8 @@ export function TravelPlanChecklistPanel({
   const deleteMutation = useDeleteChecklistItem(tripId);
 
   const [newItemText, setNewItemText] = useState('');
+  const [newAttempted, setNewAttempted] = useState(false);
+  const [editAttempted, setEditAttempted] = useState(false);
   const [newPriority, setNewPriority] = useState<'low' | 'medium' | 'high'>('medium');
   const [newCategory, setNewCategory] = useState<'before-trip' | 'during-trip' | 'after-trip'>(
     'before-trip',
@@ -137,10 +140,20 @@ export function TravelPlanChecklistPanel({
     return map;
   }, [activeMembers]);
 
+  const checklistError = (item: string, assignee: string, dueDate: string) => {
+    if (!validPlannerTask(item)) return 'Enter a task containing letters (2–160 characters).';
+    if (assignee && !memberNameById.has(assignee)) return 'Choose an active trip member or leave this task unassigned.';
+    if (dueDate && !validPlannerDate(dueDate)) return 'Enter a valid calendar due date.';
+    return '';
+  };
+  const newError = newAttempted ? checklistError(newItemText, newAssignedTo, newDueDate) : '';
+  const editError = editAttempted ? checklistError(editDraft.item, editDraft.assignedTo, editDraft.dueDate) : '';
+
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newItemText.trim();
-    if (!trimmed) return;
+    setNewAttempted(true);
+    if (checklistError(newItemText, newAssignedTo, newDueDate)) return;
     const assignedName = newAssignedTo ? memberNameById.get(newAssignedTo) : undefined;
     try {
       await addMutation.mutateAsync({
@@ -151,6 +164,7 @@ export function TravelPlanChecklistPanel({
         ...(newDueDate ? { dueDate: newDueDate } : {}),
       });
       setNewItemText('');
+      setNewAttempted(false);
       setNewAssignedTo('');
       setNewDueDate('');
       showToast.success('Checklist updated', 'Item added.');
@@ -161,6 +175,7 @@ export function TravelPlanChecklistPanel({
 
   const openEditModal = (entry: IChecklistItem) => {
     setEditingItem(entry);
+    setEditAttempted(false);
     setEditDraft({
       item: entry.item,
       priority: entry.priority || 'medium',
@@ -176,7 +191,8 @@ export function TravelPlanChecklistPanel({
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     const itemId = editingItem?._id || editingItem?.id;
-    if (!itemId || !editDraft.item.trim()) return;
+    setEditAttempted(true);
+    if (!itemId || checklistError(editDraft.item, editDraft.assignedTo, editDraft.dueDate)) return;
     const assignedName = editDraft.assignedTo
       ? memberNameById.get(editDraft.assignedTo)
       : undefined;
@@ -223,7 +239,7 @@ export function TravelPlanChecklistPanel({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <Typography variant="subtitle" weight="bold" color="textPrimary">
-            Trip checklist ({checklist.length})
+            Trip checklist <span className="font-medium opacity-70">· {checklist.length}</span>
           </Typography>
           <Typography variant="caption" color="textSecondary">
             {completedCount} of {checklist.length} completed
@@ -234,12 +250,22 @@ export function TravelPlanChecklistPanel({
         ) : null}
       </div>
 
+      {checklist.length > 0 ? (
+        <div role="progressbar" aria-label="Checklist completion" aria-valuemin={0} aria-valuemax={checklist.length} aria-valuenow={completedCount}
+          className="h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: 'var(--token-semantic-colors-surface-sunken)' }}>
+          <div className="h-full rounded-full transition-[width]" style={{ width: `${completedCount / checklist.length * 100}%`, backgroundColor: 'var(--token-semantic-colors-interaction-primary-default)' }} />
+        </div>
+      ) : null}
       {canEdit ? (
-        <form onSubmit={(e) => void handleAdd(e)} className="space-y-2">
+        <form noValidate onSubmit={(e) => void handleAdd(e)} className="space-y-2">
+          {newError ? <p role="alert" className="text-xs font-medium" style={{ color: 'var(--token-semantic-colors-feedback-error-text)' }}>{newError}</p> : null}
           <div className="flex items-center gap-2">
             <div className="min-w-0 flex-1">
               <Input
                 placeholder="Add checklist item..."
+                aria-label="Add checklist item"
+                aria-invalid={Boolean(newError)}
+                maxLength={160}
                 value={newItemText}
                 onChangeText={setNewItemText}
               />
@@ -259,7 +285,7 @@ export function TravelPlanChecklistPanel({
               className="cursor-pointer text-xs font-semibold select-none"
               style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
             >
-              Optional details (assignee, due date, priority, phase)
+              Task details · assignee, due date, priority
             </summary>
             <div className="mt-2.5 grid grid-cols-1 gap-2 @min-[24rem]:grid-cols-2">
               <label className="flex min-w-0 flex-col gap-1.5 text-sm font-semibold" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
@@ -318,7 +344,7 @@ export function TravelPlanChecklistPanel({
         </form>
       ) : null}
 
-      <div className="max-h-[300px] space-y-2 overflow-y-auto pr-1">
+      <div className="max-h-[min(36rem,58vh)] space-y-1.5 overflow-y-auto pr-0.5">
         {checklist.length === 0 ? (
           <p
             className="rounded-xl border border-dashed px-3 py-4 text-center text-xs"
@@ -339,7 +365,7 @@ export function TravelPlanChecklistPanel({
             return (
               <div
                 key={cid || `${entry.item}-${idx}`}
-                className="flex items-center justify-between gap-2 rounded-xl border p-2.5 backdrop-blur-sm"
+                className="flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2"
                 style={{
                   borderColor: 'var(--token-semantic-colors-border-default)',
                   backgroundColor: 'color-mix(in oklab, var(--token-semantic-colors-surface-background) 56%, transparent)',
@@ -362,7 +388,7 @@ export function TravelPlanChecklistPanel({
                   />
                   <span className="min-w-0 flex-1 space-y-0.5">
                     <span
-                      className="block truncate text-sm font-medium"
+                      className="block break-words text-sm font-medium"
                       style={{
                         color: entry.checked
                           ? 'var(--token-semantic-colors-text-tertiary)'
@@ -434,9 +460,11 @@ export function TravelPlanChecklistPanel({
           </>
         }
       >
-        <form id="checklist-edit-form" onSubmit={(e) => void handleSaveEdit(e)} className="space-y-3">
+        <form noValidate id="checklist-edit-form" onSubmit={(e) => void handleSaveEdit(e)} className="space-y-3">
           <Input
             label="Task"
+            error={editError || undefined}
+            maxLength={160}
             value={editDraft.item}
             onChangeText={(val) => setEditDraft((p) => ({ ...p, item: val }))}
             required
