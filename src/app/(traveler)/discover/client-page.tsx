@@ -14,6 +14,7 @@ import {
 } from '@/hooks/useLocal';
 import { useTranslation } from '@/lib/i18n';
 import { formatCurrency } from '@/lib/formatters';
+import { listingStartingRate, sortListingsByRate } from '@/lib/discoveryRate';
 import { CURATED_TRAVEL_COVERS, getTripCoverImage } from '@/lib/tripImage';
 import { getRegionMeta, useRegionStore, type MarketplaceRegionCode } from '@/stores/region.store';
 import { useWishlistStore } from '@/stores/wishlist.store';
@@ -221,6 +222,7 @@ export default function DiscoverClientPage() {
   const {
     data: cityBusinesses = [],
     isLoading: loadingCity,
+    isError: cityError,
     refetch: refetchCity,
   } = useDestinationBusinesses(
     selectedCity === 'ALL' ? undefined : selectedCity,
@@ -236,6 +238,8 @@ export default function DiscoverClientPage() {
   }, [destinationRecords, tMaster]);
 
   const activeSource = selectedCity === 'ALL' ? nearbyBusinesses : cityBusinesses;
+  const activeError = selectedCity === 'ALL' ? nearbyError : cityError;
+  const retryCurrent = selectedCity === 'ALL' ? refetchNearby : refetchCity;
   const isLoading =
     (selectedCity === 'ALL' ? loadingNearby : loadingCity) && activeSource.length === 0;
 
@@ -266,18 +270,8 @@ export default function DiscoverClientPage() {
       });
     } else if (sortBy === 'rating') {
       sorted.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
-    } else if (sortBy === 'price_asc') {
-      sorted.sort(
-        (a, b) =>
-          (a.services?.[0]?.basePriceMinor ?? a.priceMinor ?? Number.MAX_SAFE_INTEGER) -
-          (b.services?.[0]?.basePriceMinor ?? b.priceMinor ?? Number.MAX_SAFE_INTEGER),
-      );
-    } else if (sortBy === 'price_desc') {
-      sorted.sort(
-        (a, b) =>
-          (b.services?.[0]?.basePriceMinor ?? b.priceMinor ?? 0) -
-          (a.services?.[0]?.basePriceMinor ?? a.priceMinor ?? 0),
-      );
+    } else if (sortBy === 'price_asc' || sortBy === 'price_desc') {
+      return sortListingsByRate(sorted,sortBy==='price_asc');
     }
     return sorted;
   }, [activeSource, verifiedOnly, searchQuery, sortBy, coords.lat, coords.lng]);
@@ -516,8 +510,8 @@ export default function DiscoverClientPage() {
                 <option value="recommended">Recommended</option>
                 <option value="distance">Nearest Distance</option>
                 <option value="rating">Highest Rated</option>
-                <option value="price_asc">Price: Low to High</option>
-                <option value="price_desc">Price: High to Low</option>
+                <option value="price_asc">Price: Low to High (by currency)</option>
+                <option value="price_desc">Price: High to Low (by currency)</option>
               </select>
           }
         >
@@ -672,11 +666,11 @@ export default function DiscoverClientPage() {
           <Skeleton height={270} />
           <Skeleton height={270} />
         </div>
-      ) : nearbyError && activeSource.length === 0 ? (
+      ) : activeError && activeSource.length === 0 ? (
         <RetryErrorState
           title="Unable to Load Venues"
           message="Could not connect to the marketplace discovery feed."
-          onRetry={() => void refetchNearby()}
+          onRetry={() => void retryCurrent()}
         />
       ) : filteredBusinesses.length === 0 ? (
         <GlassCard
@@ -877,10 +871,7 @@ export default function DiscoverClientPage() {
             {filteredBusinesses.map((biz) => {
               const isSaved = favoriteIds.includes(biz.id);
               const isCompared = compareIds.includes(biz.id);
-              const startingMinor =
-                biz.services?.[0]?.basePriceMinor ?? biz.services?.[0]?.priceMinor ?? biz.priceMinor;
-              const startingCurrency =
-                biz.services?.[0]?.currency || biz.currency || regionMeta.currency || 'INR';
+              const startingRate = listingStartingRate(biz);
               const computedDistance =
                 biz.distanceKm ??
                 computeHaversineKm(coords.lat, coords.lng, biz.latitude, biz.longitude);
@@ -1008,14 +999,14 @@ export default function DiscoverClientPage() {
                     style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
                   >
                     <div className="tabular-nums min-w-0">
-                      {typeof startingMinor === 'number' && startingMinor > 0 ? (
+                      {startingRate !== null ? (
                         <>
                           <Typography variant="bodySm" weight="bold" color="textPrimary" truncate>
-                            {formatCurrency(startingMinor / 100, startingCurrency)}
+                            {formatCurrency(startingRate.major, startingRate.currency)}
                           </Typography>
                           {groupSplitSize > 1 ? (
                             <Typography variant="caption" color="textSecondary" truncate>
-                              ~{formatCurrency(startingMinor / 100 / groupSplitSize, startingCurrency)} / person
+                              ~{formatCurrency(startingRate.major / groupSplitSize, startingRate.currency)} / person
                             </Typography>
                           ) : null}
                         </>

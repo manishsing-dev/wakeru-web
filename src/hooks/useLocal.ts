@@ -16,7 +16,7 @@ import { localAdminApi } from '@/api/admin';
 import { isAdminUser } from '@/lib/roleHelpers';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useRegionStore } from '@/stores/region.store';
-import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
+import { getActiveQueryScope, getActiveQueryScopeRevision, type QueryScope } from '@/lib/queryScope';
 import { safeVendorReservation,type SafeVendorReservation } from '@/lib/vendorReservationProof';
 import { currentVendorBookingDetail,currentVendorBookingListRow } from '@/lib/vendorBookingReview';
 import { vendorFinanceScope,ownedVendorRow,ownedVendorRows,ownedVendorPayoutSettings,type VendorFinanceScope } from '@/lib/vendorFinanceScope';
@@ -342,11 +342,11 @@ export function useCreateBookingRequest() {
   return useMutation({
     mutationFn: ({
       businessId,
-      payload,
+      payload,regionCode,
     }: {
       businessId: string;
-      payload: Parameters<typeof localDiscoverApi.createBookingRequest>[1];
-    }) => localDiscoverApi.createBookingRequest(businessId, payload),
+      payload: Parameters<typeof localDiscoverApi.createBookingRequest>[1];regionCode?:RegionCode;
+    }) => localDiscoverApi.createBookingRequest(businessId, payload,regionCode),
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.local.travelerBookings,
@@ -371,12 +371,15 @@ export function useServiceAvailability(
     checkOut: params?.checkOut || '',
     unitsNeeded: params?.unitsNeeded ?? 1,
   };
-  const enabled = validMarketplaceAvailabilityRequest(request);
+  const region=useRegionStore(s=>s.regionCode),scope=getActiveQueryScope(),revision=getActiveQueryScopeRevision();
+  const exactScope=()=>scope.userId!=='anon'&&scope.region===region&&getActiveQueryScopeRevision()===revision;
+  const enabled = validMarketplaceAvailabilityRequest(request)&&exactScope();
   const query = useQuery({
-    queryKey: ['local', 'availability', request.businessId, request.serviceId, request.checkIn, request.checkOut, request.unitsNeeded],
+    queryKey: ['local', 'availability',region,scope.userId,revision, request.businessId, request.serviceId, request.checkIn, request.checkOut, request.unitsNeeded],
     queryFn: async () => {
-      if (!enabled) return null;
-      const res = await localDiscoverApi.checkAvailability(request.businessId, { serviceId: request.serviceId, checkIn: request.checkIn, checkOut: request.checkOut, unitsNeeded: request.unitsNeeded });
+      if(!enabled||!exactScope())return null;
+      const res = await localDiscoverApi.checkAvailability(request.businessId, { serviceId: request.serviceId, checkIn: request.checkIn, checkOut: request.checkOut, unitsNeeded: request.unitsNeeded },region);
+      if(!exactScope())throw new Error('Availability scope changed');
       const verified = verifiedMarketplaceAvailability(res,request);
       if (!verified) throw new Error('Availability evidence unavailable');
       return verified;
@@ -2591,11 +2594,11 @@ export function useCreateServiceHold() {
   return useMutation({
     mutationFn: ({
       serviceId,
-      payload,
+      payload,regionCode,
     }: {
       serviceId: string;
-      payload: Parameters<typeof localDiscoverApi.createServiceHold>[1];
-    }) => localDiscoverApi.createServiceHold(serviceId, payload),
+      payload: Parameters<typeof localDiscoverApi.createServiceHold>[1];regionCode?:RegionCode;
+    }) => localDiscoverApi.createServiceHold(serviceId, payload,regionCode),
   });
 }
 

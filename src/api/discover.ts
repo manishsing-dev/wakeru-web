@@ -1,4 +1,4 @@
-import apiClient, { fetchClient } from './client';
+import apiClient, { fetchClient, type RegionCode } from './client';
 import {
   BusinessIssueTypeSchema,
   ReportBusinessPayloadSchema,
@@ -97,13 +97,12 @@ export const localDiscoverApi = {
       ttlMinutes?: number;
       idempotencyKey?: string;
     },
+    regionCode?: RegionCode,
   ) =>
     apiClient.post<{ success: boolean; data: InventoryHold }>(
       `/discover/services/${serviceId}/holds`,
       payload,
-      payload.idempotencyKey
-        ? { idempotencyKey: payload.idempotencyKey }
-        : undefined,
+      {regionCode,skipRetry:true,...(payload.idempotencyKey?{idempotencyKey:payload.idempotencyKey}:{})},
     ),
 
   releaseServiceHold: (holdId: string) =>
@@ -207,6 +206,7 @@ export const localDiscoverApi = {
       checkOut?: string;
       unitsNeeded?: number;
     },
+    regionCode?: RegionCode,
   ) =>
     apiClient.get<{
       success: boolean;
@@ -221,7 +221,7 @@ export const localDiscoverApi = {
         startAt: string;
         endAt: string;
       };
-    }>(`/discover/businesses/${businessId}/availability`, { params }),
+    }>(`/discover/businesses/${businessId}/availability`, { params, regionCode, cache:'no-store',skipRetry:true }),
 
   createBookingRequest: (
     businessId: string,
@@ -240,6 +240,7 @@ export const localDiscoverApi = {
       paymentMode?: 'ONLINE_ESCROW' | 'PAY_AT_HOST';
       customInputs?: Record<string, unknown>;
     },
+    regionCode?: RegionCode,
   ) => {
     const cleanBody: Record<string, unknown> = {
       bookingDate: payload.bookingDate,
@@ -262,9 +263,7 @@ export const localDiscoverApi = {
     return apiClient.post<{ success: boolean; data: BookingRequest }>(
       `/discover/businesses/${businessId}/booking-requests`,
       cleanBody,
-      payload.idempotencyKey
-        ? { idempotencyKey: payload.idempotencyKey }
-        : undefined,
+      {regionCode,skipRetry:true,...(payload.idempotencyKey?{idempotencyKey:payload.idempotencyKey}:{})},
     );
   },
 

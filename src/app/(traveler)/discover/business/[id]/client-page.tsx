@@ -25,6 +25,9 @@ import {
 } from '@/hooks/useLocal';
 import { useMyTrips } from '@/hooks/useTrips';
 import { bookingQuoteExponent } from '@/lib/bookingCheckoutReview';
+import { getActiveQueryScope, getActiveQueryScopeRevision } from '@/lib/queryScope';
+import { useRegionStore } from '@/stores/region.store';
+import { validMarketplaceAvailabilityRequest } from '@/lib/marketplaceAvailabilityProof';
 import { formatCurrency, formatDate } from '@/lib/formatters';
 import { showToast } from '@/stores/toast.store';
 import type { BusinessService, InventoryHold } from '@/types/local.types';
@@ -70,6 +73,14 @@ function verifiedServiceRate(service:BusinessService,businessId:string) {
   const exponent=bookingQuoteExponent(service.currency);
   if(exponent===null||typeof service.currency!=='string')return null;
   return {quote:false as const,amountMajor:minor/(10**exponent),currency:service.currency};
+}
+// Only invoked by explicit booking/hold actions, never for render state.
+function freshInventoryTimestamp(checkedAt:number):boolean {
+  const now=Date.now();
+  return Number.isFinite(checkedAt)&&now-checkedAt<=30_000&&checkedAt-now<=5000;
+}
+function unexpiredHold(expiresAt:string):boolean {
+  return Date.parse(expiresAt)>Date.now();
 }
 function formatEnumLabel(value?: unknown): string {
   const raw = String(value || '').trim();
@@ -137,6 +148,8 @@ export default function BusinessDetailClientPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useAuth();
+  const region=useRegionStore(s=>s.regionCode),scope=getActiveQueryScope(),revision=getActiveQueryScopeRevision();
+  const sameScope=()=>Boolean(user?._id&&scope.userId===user._id&&scope.region===region&&getActiveQueryScopeRevision()===revision);
   const businessId = typeof params.id === 'string' ? params.id : '';
 
   const slotSelectId = useId();
@@ -190,6 +203,9 @@ export default function BusinessDetailClientPage() {
   );
   const [checkOut, setCheckOut] = useState(() => searchParams.get('checkOut') || '');
   const [guests, setGuests] = useState(() => searchParams.get('guests') || '2');
+  const [units,setUnits]=useState('1');
+  const unitsCount=/^[1-9][0-9]*$/.test(units)&&Number.isSafeInteger(Number(units))&&Number(units)<=100?Number(units):0;
+  const guestCount=/^[1-9][0-9]*$/.test(guests)&&Number.isSafeInteger(Number(guests))&&Number(guests)<=1000?Number(guests):0;
   const [selectedTripId, setSelectedTripId] = useState('');
   const [selectedSlotId, setSelectedSlotId] = useState('');
   const [pickupLocation, setPickupLocation] = useState('');
@@ -209,15 +225,15 @@ export default function BusinessDetailClientPage() {
   const [reportReviewTargetId, setReportReviewTargetId] = useState<string | null>(null);
   const [reportReviewReason, setReportReviewReason] = useState('Spam or misleading review');
 
-  const { data: availabilityData, isFetching: checkingAvailability } =
+  const { data: availabilityData, isFetching: checkingAvailability,isError:availabilityError,refetch:retryAvailability } =
     useServiceAvailability(
       businessId,
-      bookingModalOpen && checkIn
+      bookingModalOpen && checkIn && unitsCount>0 && sameScope() && business?.id===businessId && business.regionCode===region
         ? {
             serviceId: selectedService?.id,
             checkIn,
             checkOut: checkOut || undefined,
-            unitsNeeded: 1,
+            unitsNeeded: unitsCount,
           }
         : undefined,
     );
@@ -306,8 +322,24 @@ export default function BusinessDetailClientPage() {
   const schedulingMode = serviceBlueprint?.schedulingMode || 'DATE_RANGE';
   const latestSelectedService=selectedService?resolvedServices.find(s=>s.id===selectedService.id):undefined;
   const selectedRate=latestSelectedService?verifiedServiceRate(latestSelectedService,business.id):null;
-  const directBookingEnabled=business.listingPaymentMode==='DIRECT';
+  const directBookingEnabled=business.listingPaymentMode==='DIRECT'&&business.id===businessId&&business.regionCode===region&&business.status==='active'&&business.isOpen===true&&sameScope();
   const directRate=directBookingEnabled&&selectedRate&&!selectedRate.quote?selectedRate:null;
+  const dateRange=serviceBlueprint?.schedulingMode==='DATE_RANGE';
+  const dateProofRequest={businessId,serviceId:latestSelectedService?.id||'',checkIn,checkOut,unitsNeeded:unitsCount};
+  const exactDateRange=validMarketplaceAvailabilityRequest(dateProofRequest);
+  const checkedAt=Date.parse(availabilityData?.checkedAt||'');
+  const provenAvailable=Boolean(dateRange&&exactDateRange&&directRate&&sameScope()&&!checkingAvailability&&!availabilityError&&
+    availabilityData?.available===true&&availabilityData.currency===directRate.currency);
+  // The hook already expires display proof; recheck wall clock only at explicit actions.
+  const proofFresh=()=>provenAvailable&&freshInventoryTimestamp(checkedAt);
+  const holdMatches=(hold:InventoryHold|null)=>Boolean(hold&&typeof hold.id==='string'&&hold.id.trim()&&sameScope()&&
+    hold.regionCode===region&&hold.travelerUserId===user?._id&&hold.businessId===businessId&&hold.serviceId===latestSelectedService?.id&&
+    hold.schedulingMode==='DATE_RANGE'&&hold.quantity===unitsCount&&hold.startAt===checkIn+'T00:00:00.000Z'&&hold.endAt===checkOut+'T00:00:00.000Z'&&
+    hold.status==='ACTIVE'&&!hold.slotId);
+  const canRequest=Boolean(directRate&&serviceBlueprint?.schedulingMode&&checkIn&&guestCount>0&&unitsCount>0&&
+    (!dateRange||(exactDateRange&&((holdMatches(activeHold)&&holdSecondsLeft>0)||provenAvailable)))&&
+    (schedulingMode!=='TIME_SLOT'||selectedSlotId)&&(!checkOut||checkOut>=checkIn));
+
   const photoUrls = (() => {
     const urls: string[] = [];
     if (business.coverImageUrl) urls.push(business.coverImageUrl);
@@ -336,29 +368,29 @@ export default function BusinessDetailClientPage() {
     if(!directBookingEnabled||!exact||!rate||rate.quote){showToast.warning('Service request unavailable','Contact the host for a confirmed price or quote.');return;}
     setSelectedService(exact);
     setSelectedSlotId('');
+    setUnits('1');
     setActiveHold(null);
     setBookingModalOpen(true);
   };
 
   const handleLockHold = () => {
-    if (!selectedService?.id||!directRate||!checkIn||!serviceBlueprint?.schedulingMode||createHold.isPending) return;
+    if(!latestSelectedService?.id||!proofFresh()||!dateRange||createHold.isPending||activeHold)return;
     createHold.mutate(
       {
-        serviceId: selectedService.id,
+        serviceId: latestSelectedService.id,regionCode:region,
         payload: {
           businessId: business.id,
           schedulingMode,
           startAt: `${checkIn}T00:00:00.000Z`,
-          endAt: `${checkOut || checkIn}T23:59:59.000Z`,
-          slotId: selectedSlotId || undefined,
-          quantity: 1,
+          endAt: `${checkOut}T00:00:00.000Z`,
+          quantity: unitsCount,
           ttlMinutes: 10,
         },
       },
       {
         onSuccess: (res) => {
           const hold = (res as { data?: InventoryHold } | undefined)?.data;
-          if(hold?.id&&hold.businessId===business.id&&hold.serviceId===selectedService.id&&hold.status==='ACTIVE'&&Date.parse(hold.expiresAt)>Date.now()){
+          if(hold&&holdMatches(hold)&&unexpiredHold(hold.expiresAt)){
             setActiveHold(hold);showToast.success('Temporary inventory hold recorded','Final price and reservation confirmation are subject to server validation.');
           }else showToast.warning('Hold not confirmed','Check the availability before trying again.');
         },
@@ -384,9 +416,10 @@ export default function BusinessDetailClientPage() {
 
   const handleCreateBooking = (e: React.FormEvent) => {
     e.preventDefault();
-    if(!latestSelectedService||!directRate||!checkIn||createBooking.isPending){showToast.warning('Choose an available service','A confirmed service, price, currency and start date are required.');return;}
+    if(!latestSelectedService||!canRequest||createBooking.isPending||createHold.isPending){showToast.warning('Choose an available service','A verified service, date, party size and inventory are required where applicable.');return;}
     if(schedulingMode==='TIME_SLOT'&&!selectedSlotId){showToast.warning('Choose a time slot','Select an available window.');return;}
-    if(activeHold&&(activeHold.serviceId!==latestSelectedService.id||activeHold.businessId!==business.id||activeHold.status!=='ACTIVE'||holdSecondsLeft<=0)){showToast.warning('Hold expired or changed','Release or refresh your hold before sending the request.');return;}
+    if(activeHold&&(!holdMatches(activeHold)||!unexpiredHold(activeHold.expiresAt))){showToast.warning('Hold expired or changed','Release or refresh your hold before sending the request.');return;}
+    if(dateRange&&!activeHold&&!proofFresh()){showToast.warning('Check availability again','Current inventory evidence has expired.');return;}
     if (checkIn && checkOut && checkOut < checkIn) {
       showToast.warning(
         'Invalid Dates',
@@ -395,7 +428,6 @@ export default function BusinessDetailClientPage() {
       return;
     }
 
-    const guestCount = Math.max(1, Number.parseInt(guests || '1', 10) || 1);
     const customInputs: Record<string, unknown> = {};
     if (selectedSlotId) customInputs.slotId = selectedSlotId;
     if (pickupLocation.trim()) customInputs.pickupLocation = pickupLocation.trim();
@@ -403,13 +435,13 @@ export default function BusinessDetailClientPage() {
 
     createBooking.mutate(
       {
-        businessId: business.id,
+        businessId: business.id,regionCode:region,
         payload: {
           serviceId: latestSelectedService.id,
           bookingDate: checkIn,
           checkInDate: checkIn,
           checkOutDate: checkOut || undefined,
-          guestCount,
+          guestCount,unitsCount,
           tripId: selectedTripId || undefined,
           holdId: activeHold?.id,
           blueprintId: latestSelectedService.blueprintId || undefined,
@@ -1107,9 +1139,9 @@ export default function BusinessDetailClientPage() {
       {/* Booking Modal */}
       <Modal
         isOpen={bookingModalOpen}
-        onClose={() => setBookingModalOpen(false)}
+        onClose={() => {if(!createHold.isPending&&!createBooking.isPending)setBookingModalOpen(false);}}
         title={`Request Booking · ${selectedService?.name || selectedService?.serviceName || business.businessName}`}
-        description="Confirm your dates, party size, and optional 10-minute rate hold."
+        description="Confirm your dates, party size, and optional 10-minute inventory hold."
         size="lg"
         footer={
           <div className="flex justify-end gap-2">
@@ -1117,7 +1149,7 @@ export default function BusinessDetailClientPage() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setBookingModalOpen(false)}
+              onClick={() => setBookingModalOpen(false)} disabled={createHold.isPending||createBooking.isPending}
             >
               Cancel
             </Button>
@@ -1127,7 +1159,7 @@ export default function BusinessDetailClientPage() {
               variant="primary"
               size="sm"
               isLoading={createBooking.isPending}
-              disabled={!directRate||!checkIn||createHold.isPending}
+              disabled={!canRequest||createHold.isPending}
             >
               Send Booking Request
             </Button>
@@ -1140,7 +1172,7 @@ export default function BusinessDetailClientPage() {
               label="Check-in / Start Date"
               type="date"
               value={checkIn}
-              disabled={Boolean(activeHold)}
+              disabled={Boolean(activeHold)||createHold.isPending}
               onChangeText={(value)=>{setCheckIn(value);setSelectedSlotId('');}}
             />
             <Input
@@ -1148,7 +1180,7 @@ export default function BusinessDetailClientPage() {
               type="date"
               min={checkIn || undefined}
               value={checkOut}
-              disabled={Boolean(activeHold)}
+              disabled={Boolean(activeHold)||createHold.isPending}
               onChangeText={setCheckOut}
             />
           </div>
@@ -1165,7 +1197,7 @@ export default function BusinessDetailClientPage() {
               <select
                 id={slotSelectId}
                 value={selectedSlotId}
-                disabled={Boolean(activeHold)}
+                disabled={Boolean(activeHold)||createHold.isPending}
                 onChange={(e) => setSelectedSlotId(e.target.value)}
                 className="w-full border px-3 py-2 font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
                 style={TOKEN_SELECT_STYLE}
@@ -1200,9 +1232,11 @@ export default function BusinessDetailClientPage() {
             </div>
           ) : null}
 
-          <Input label="Guests" type="number" min="1" value={guests} onChangeText={setGuests} />
+          <Input label="Guests" type="number" min="1" max="1000" step="1" value={guests} onChangeText={setGuests} />
+          {dateRange&&<Input label="Rooms / units" type="number" min="1" max="100" step="1" value={units} disabled={Boolean(activeHold)||createHold.isPending} onChangeText={setUnits}/>}
+          {(!guestCount||!unitsCount)&&<p role="alert" className="text-sm text-secondary">Enter whole positive guest and unit counts.</p>}
 
-          {checkIn ? (
+          {dateRange&&checkIn ? (
             <div
               className="flex items-center justify-between border px-3.5 py-2.5 text-xs"
               style={{
@@ -1216,7 +1250,7 @@ export default function BusinessDetailClientPage() {
               </Typography>
               {checkingAvailability ? (
                 <Badge variant="neutral" size="sm" label="Checking..." />
-              ) : availabilityData ? (
+              ) : availabilityData&&availabilityData.currency===directRate?.currency ? (
                 <Badge
                   variant={availabilityData.available === false ? 'danger' : 'success'}
                   size="sm"
@@ -1229,13 +1263,13 @@ export default function BusinessDetailClientPage() {
                   }
                 />
               ) : (
-                <Badge variant="neutral" size="sm" label={checkOut ? 'Not verified' : 'Select end date'} />
+                <><Badge variant="neutral" size="sm" label={checkOut ? 'Not verified' : 'Select end date'} />{exactDateRange&&<Button size="sm" variant="outline" type="button" onClick={()=>void retryAvailability()}>Check availability again</Button>}</>
               )}
             </div>
           ) : null}
 
           {/* Inventory Hold Bar */}
-          {selectedService?.id ? (
+          {dateRange&&selectedService?.id ? (
             <div
               className="flex flex-wrap items-center justify-between gap-2 border p-3"
               style={{
@@ -1252,7 +1286,7 @@ export default function BusinessDetailClientPage() {
                 <Typography variant="caption" weight="bold" color="textPrimary" className="block">
                   {activeHold
                     ? `Inventory Hold Active (${Math.floor(holdSecondsLeft / 60)}m ${holdSecondsLeft % 60}s left)`
-                    : 'Optional 10-Min Rate Hold'}
+                    : 'Optional 10-Min Inventory Hold'}
                 </Typography>
                 <Typography variant="caption" color="textSecondary" className="block">
                   Locks selected dates &amp; capacity while submitting
@@ -1274,7 +1308,7 @@ export default function BusinessDetailClientPage() {
                   size="sm"
                   variant="secondary"
                   isLoading={createHold.isPending}
-                  disabled={!directRate||!serviceBlueprint?.schedulingMode||!checkIn}
+                  disabled={!provenAvailable||!dateRange}
                   onClick={handleLockHold}
                 >
                   Lock Slot
