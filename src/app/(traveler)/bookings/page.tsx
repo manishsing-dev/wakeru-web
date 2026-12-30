@@ -6,7 +6,8 @@ import {
   useTravelerBookings,
   useTravelerConversations,
 } from '@/hooks/useLocal';
-import { formatCurrency, formatDateRange, formatDateTime } from '@/lib/formatters';
+import { formatDateRange, formatDateTime } from '@/lib/formatters';
+import { formatBookingReason, formatBookingDisplayTotal, formatBookingDisplayAmount, bookingDisplayBreakdownCurrency } from '@/lib/bookingDisplay';
 import { HeroHorizonBackdrop } from '@/components/dashboard/DashboardArtwork';
 import { BackgroundPattern } from '@/components/background-patterns';
 import { useCardSurfaceClass } from '@/design-system/components/GlassCard';
@@ -662,12 +663,7 @@ export default function BookingsPage() {
                       booking.service?.serviceName || booking.serviceName || formatLabel(category);
                     const guestCount =
                       booking.guestCount ?? booking.requestedDates?.partySize;
-                    const currency =
-                      booking.currency || booking.priceBreakdown?.currency || 'INR';
-                    const amountMinor =
-                      booking.priceBreakdown?.travelerPaysMinor ??
-                      booking.priceSnapshotMinor ??
-                      0;
+
                     const date = getBookingPeriod(booking);
                     const city = booking.business?.city;
                     const coverImageUrl = getBookingCoverUrl(booking);
@@ -739,7 +735,7 @@ export default function BookingsPage() {
                           className="px-3 py-3 whitespace-nowrap text-right font-bold tabular-nums"
                           style={NUMERIC_STYLE}
                         >
-                          {formatCurrency(amountMinor / 100, currency)}
+                          {formatBookingDisplayTotal(booking)}
                         </TableCell>
                         <TableCell className="px-3 py-3 whitespace-nowrap text-right">
                           <div
@@ -818,12 +814,7 @@ export default function BookingsPage() {
                   booking.service?.serviceName || booking.serviceName || formatLabel(category);
                 const guestCount =
                   booking.guestCount ?? booking.requestedDates?.partySize;
-                const currency =
-                  booking.currency || booking.priceBreakdown?.currency || 'INR';
-                const amountMinor =
-                  booking.priceBreakdown?.travelerPaysMinor ??
-                  booking.priceSnapshotMinor ??
-                  0;
+
                 const date = getBookingPeriod(booking);
                 const city = booking.business?.city;
                 const coverImageUrl = getBookingCoverUrl(booking);
@@ -867,7 +858,7 @@ export default function BookingsPage() {
                           TOTAL
                         </Typography>
                         <Typography variant="body" weight="bold" color="textPrimary">
-                          {formatCurrency(amountMinor / 100, currency)}
+                          {formatBookingDisplayTotal(booking)}
                         </Typography>
                       </div>
                     </div>
@@ -996,7 +987,7 @@ export default function BookingsPage() {
             ? `Reference ${selectedBooking.bookingReference || selectedBooking.id}`
             : undefined
         }
-        size="2xl"
+        size="xl"
         variant="drawer"
         footer={
           selectedBooking ? (
@@ -1065,12 +1056,7 @@ function BookingDrawerContent({ booking }: { booking: BookingRequest }) {
   const status = getStatus(booking);
   const isCancelled = CANCELLED_STATUSES.has(status);
   const normalizedCategory = resolveNormalizedCategory(booking);
-  const currency =
-    booking.priceBreakdown?.currency || booking.currency || 'INR';
-  const totalMinor =
-    booking.priceBreakdown?.travelerPaysMinor ??
-    booking.priceBreakdown?.totalMinor ??
-    booking.priceSnapshotMinor;
+  const currency = bookingDisplayBreakdownCurrency(booking);
   const service = booking.service;
   const attributes = getFilteredServiceAttributes(booking, normalizedCategory);
   const amenities = getStringValues(service?.attributes?.amenities);
@@ -1080,8 +1066,9 @@ function BookingDrawerContent({ booking }: { booking: BookingRequest }) {
   const coverImageUrl = getBookingCoverUrl(booking);
   const cancelledTimestamp =
     booking.cancelledAt || booking.declinedAt || booking.rejectedAt || booking.expiredAt;
-  const cancelReason =
-    booking.cancellationReason || booking.vendorNote || booking.rejectionReason || booking.reason;
+  const cancelReason = formatBookingReason(
+    booking.cancellationReason || booking.vendorNote || booking.rejectionReason || booking.reason,
+  );
   const dateStart =
     booking.checkInDate ||
     booking.requestedDates?.checkIn ||
@@ -1111,45 +1098,14 @@ function BookingDrawerContent({ booking }: { booking: BookingRequest }) {
     .filter((value, index, list) => list.indexOf(value) === index)
     .join(', ');
   const history = booking.statusHistory || booking.reservation?.statusHistory || [];
+  const supplementalCancellationReason = formatBookingReason(booking.cancellationReason);
+  const showSupplementalReason = Boolean(supplementalCancellationReason && (!isCancelled || supplementalCancellationReason !== cancelReason));
 
   return (
-    <div className="space-y-4">
-      {isCancelled ? (
-        <div
-          role="status"
-          className="border px-4 py-3"
-          style={{
-            borderRadius: 'var(--token-semantic-radii-card)',
-            borderColor: 'var(--token-semantic-colors-feedback-error-border)',
-            backgroundColor: 'var(--token-semantic-colors-feedback-error-background)',
-          }}
-        >
-          <div className="flex items-start gap-2.5">
-            <AppIcon
-              name="circle-alert"
-              size={16}
-              color="var(--token-semantic-colors-feedback-error-text)"
-              className="mt-0.5 shrink-0"
-            />
-            <div className="min-w-0 space-y-0.5">
-              <Typography variant="bodySm" weight="bold" color="danger">
-                Booking {formatLabel(status)}
-                {cancelledTimestamp ? ` · ${formatDateTime(cancelledTimestamp)}` : ''}
-              </Typography>
-              <Typography variant="caption" color="textSecondary" className="block">
-                {cancelReason || 'This reservation is no longer active.'}
-              </Typography>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      <Card variant="outlined" padding="none" className="overflow-hidden">
+    <div className="min-w-0 space-y-3" data-testid="booking-drawer-receipt">
+      <section className="overflow-hidden rounded-2xl border border-subtle bg-surface-raised" aria-label="Reservation receipt">
         {coverImageUrl && !coverError ? (
-          <div
-            className="h-36 w-full overflow-hidden border-b"
-            style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
-          >
+          <div className="relative h-28 w-full overflow-hidden border-b border-subtle sm:h-32">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={coverImageUrl}
@@ -1159,86 +1115,58 @@ function BookingDrawerContent({ booking }: { booking: BookingRequest }) {
             />
           </div>
         ) : null}
-        <div className="flex flex-wrap items-start justify-between gap-4 p-4">
-          <div className="space-y-2">
-            <Badge variant={getStatusVariant(status)} size="sm">
-              {formatLabel(status)}
-            </Badge>
-            <div>
-              <Typography variant="h2" weight="bold" color="textPrimary">
-                {service?.serviceName || booking.serviceName || formatLabel(booking.bookingType)}
-              </Typography>
-              <Typography variant="caption" color="textSecondary">
-                {formatLabel(booking.businessCategory || booking.business?.category || booking.bookingType)}
-                {booking.business?.city ? ` · ${booking.business.city}` : ''}
+        <div className="min-w-0 space-y-3 p-3.5 sm:p-4">
+          {isCancelled ? (
+            <div role="status" className="flex min-w-0 items-start gap-2 rounded-xl border px-3 py-2.5"
+              style={{ borderColor: 'var(--token-semantic-colors-feedback-error-border)', backgroundColor: 'var(--token-semantic-colors-feedback-error-background)' }}>
+              <AppIcon name="circle-alert" size={16} className="mt-0.5 shrink-0" color="var(--token-semantic-colors-feedback-error-text)" />
+              <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                <Typography variant="bodySm" weight="bold" color="danger">Booking {formatLabel(status)}</Typography>
+                <Typography variant="caption" color="textPrimary" className="block">{cancelReason || 'This reservation is no longer active.'}</Typography>
+                {cancelledTimestamp && <Typography variant="caption" color="textSecondary" className="block">{formatDateTime(cancelledTimestamp)}</Typography>}
+              </div>
+            </div>
+          ) : (
+            <Badge variant={getStatusVariant(status)} size="sm">{formatLabel(status)}</Badge>
+          )}
+          <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+            <Typography variant="h2" weight="bold" color="textPrimary">
+              {service?.serviceName || booking.serviceName || formatLabel(booking.bookingType)}
+            </Typography>
+            <Typography variant="caption" color="textSecondary">
+              {formatLabel(booking.businessCategory || booking.business?.category || booking.bookingType)}
+              {booking.business?.city ? ` · ${booking.business.city}` : ''}
+            </Typography>
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2.5 rounded-xl bg-surface-sunken px-3 py-3">
+            <div className="min-w-0">
+              <Typography variant="overline" color="textSecondary">BOOKING TOTAL</Typography>
+              <Typography variant="h2" weight="bold" color="textPrimary" className="tabular-nums [overflow-wrap:anywhere]" style={NUMERIC_STYLE}>
+                {formatBookingDisplayTotal(booking)}
               </Typography>
             </div>
+            <span className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-subtle bg-surface-raised px-2.5 py-1.5 text-xs font-semibold text-primary">
+              <AppIcon name="credit-card" size={14} className="shrink-0" />{formatPaymentMode(booking.paymentMode)}
+            </span>
           </div>
-          <div className="text-right tabular-nums" style={NUMERIC_STYLE}>
-            <Typography variant="overline" color="textTertiary">
-              BOOKING TOTAL
-            </Typography>
-            <Typography variant="h2" weight="bold" color="textPrimary">
-              {formatCurrency(totalMinor / 100, currency)}
-            </Typography>
-            {booking.paymentMode ? (
-              <Typography variant="caption" color="textSecondary">
-                {formatPaymentMode(booking.paymentMode)}
-              </Typography>
-            ) : null}
-          </div>
+          <section aria-label="Booking summary" className="grid min-w-0 gap-x-3 gap-y-3 border-t border-subtle pt-3 sm:grid-cols-2">
+            <div className="min-w-0">
+              <BookingMeta icon="calendar" label={booking.bookingType?.toUpperCase() === 'STAY' ? 'Stay dates' : 'Booking date'}
+                value={dateStart ? formatDateRange(dateStart, dateEnd) : 'Dates to be confirmed'} />
+              {booking.requestedDates?.time ? <Typography variant="caption" color="textSecondary" className="mt-1 block pl-6">Requested time: {booking.requestedDates.time}</Typography> : null}
+            </div>
+            <BookingMeta icon="users" label="Party"
+              value={[
+                guestCount !== undefined ? `${guestCount} ${guestCount === 1 ? 'guest' : 'guests'}` : null,
+                unitsCount !== undefined ? `${unitsCount} ${unitsCount === 1 ? 'unit' : 'units'}` : null,
+              ].filter(Boolean).join(' · ') || 'Not specified'} />
+            <BookingMeta icon="clock" label="Requested" value={booking.createdAt ? formatDateTime(booking.createdAt) : 'Date unavailable'} />
+          </section>
         </div>
-      </Card>
-
-      <section className="grid gap-3 sm:grid-cols-2" aria-label="Booking summary">
-        <Card variant="outlined" padding="md">
-          <BookingMeta
-            icon="calendar"
-            label={booking.bookingType?.toUpperCase() === 'STAY' ? 'Stay dates' : 'Booking date'}
-            value={dateStart ? formatDateRange(dateStart, dateEnd) : 'Dates to be confirmed'}
-          />
-          {booking.requestedDates?.time ? (
-            <Typography variant="caption" color="textSecondary" className="mt-2 block">
-              Requested time: {booking.requestedDates.time}
-            </Typography>
-          ) : null}
-        </Card>
-        <Card variant="outlined" padding="md">
-          <BookingMeta
-            icon="users"
-            label="Party"
-            value={
-              [
-                guestCount !== undefined
-                  ? `${guestCount} ${guestCount === 1 ? 'guest' : 'guests'}`
-                  : null,
-                unitsCount !== undefined
-                  ? `${unitsCount} ${unitsCount === 1 ? 'unit' : 'units'}`
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(' · ') || 'Not specified'
-            }
-          />
-        </Card>
-        <Card variant="outlined" padding="md">
-          <BookingMeta
-            icon="credit-card"
-            label="Payment method"
-            value={formatPaymentMode(booking.paymentMode)}
-          />
-        </Card>
-        <Card variant="outlined" padding="md">
-          <BookingMeta
-            icon="clock"
-            label="Requested"
-            value={booking.createdAt ? formatDateTime(booking.createdAt) : 'Date unavailable'}
-          />
-        </Card>
       </section>
 
       {service ? (
-        <Card variant="outlined" padding="md" className="space-y-4">
+        <Card variant="solid" padding="sm" className="min-w-0 space-y-3" aria-label="Service details">
           <div>
             <Typography variant="h3" weight="bold" color="textPrimary">
               Service details
@@ -1249,16 +1177,11 @@ function BookingDrawerContent({ booking }: { booking: BookingRequest }) {
           </div>
 
           {attributes.length > 0 ? (
-            <dl className="grid gap-2.5 sm:grid-cols-2">
+            <dl className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2.5 border-t border-subtle pt-2.5">
               {attributes.map(([key, value]) => (
                 <div
                   key={key}
-                  className="border p-3"
-                  style={{
-                    borderRadius: 'var(--token-semantic-radii-control)',
-                    borderColor: 'var(--token-semantic-colors-border-subtle)',
-                    backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                  }}
+                  className="min-w-0 border-b border-subtle pb-2 [overflow-wrap:anywhere]"
                 >
                   <dt>
                     <Typography variant="caption" color="textSecondary">
@@ -1284,7 +1207,7 @@ function BookingDrawerContent({ booking }: { booking: BookingRequest }) {
                 {visibleAmenities.map((amenity) => (
                   <span
                     key={amenity}
-                    className="inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium"
+                    className="inline-flex min-w-0 items-center rounded-lg border px-2.5 py-1 text-xs font-medium [overflow-wrap:anywhere]"
                     style={{
                       borderColor: 'var(--token-semantic-colors-border-subtle)',
                       backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
@@ -1298,7 +1221,8 @@ function BookingDrawerContent({ booking }: { booking: BookingRequest }) {
                   <button
                     type="button"
                     onClick={() => setShowAllAmenities((prev) => !prev)}
-                    className="inline-flex cursor-pointer items-center rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
+                    aria-expanded={showAllAmenities}
+                    className="inline-flex cursor-pointer items-center rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
                     style={{
                       borderColor: 'var(--token-semantic-colors-interaction-primary-default)',
                       backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)',
@@ -1317,7 +1241,7 @@ function BookingDrawerContent({ booking }: { booking: BookingRequest }) {
               <Typography variant="overline" weight="bold" color="textTertiary">
                 INCLUDED
               </Typography>
-              <ul className="mt-2 space-y-2">
+              <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
                 {inclusions.map((inclusion) => (
                   <li key={inclusion} className="flex items-start gap-2">
                     <AppIcon
@@ -1338,7 +1262,7 @@ function BookingDrawerContent({ booking }: { booking: BookingRequest }) {
       ) : null}
 
       {booking.business || booking.businessName ? (
-        <Card variant="outlined" padding="md" className="space-y-3">
+        <Card variant="solid" padding="sm" className="min-w-0 space-y-2.5">
           <Typography variant="h3" weight="bold" color="textPrimary">
             Host &amp; location
           </Typography>
@@ -1373,9 +1297,9 @@ function BookingDrawerContent({ booking }: { booking: BookingRequest }) {
         </Card>
       ) : null}
 
-      <Card variant="outlined" padding="md" className="space-y-3">
+      <Card variant="solid" padding="sm" className="min-w-0 space-y-2.5">
         <Typography variant="h3" weight="bold" color="textPrimary">
-          Price summary
+          Price breakdown
         </Typography>
         {booking.priceBreakdown ? (
           <div className="space-y-2">
@@ -1404,36 +1328,19 @@ function BookingDrawerContent({ booking }: { booking: BookingRequest }) {
             The itemized price breakdown was not provided for this booking.
           </Typography>
         )}
-        <div
-          className="flex items-center justify-between gap-3 border-t pt-3"
-          style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
-        >
-          <Typography variant="body" weight="bold" color="textPrimary">
-            Total
-          </Typography>
-          <Typography
-            variant="body"
-            weight="bold"
-            color="textPrimary"
-            className="tabular-nums"
-            style={NUMERIC_STYLE}
-          >
-            {formatCurrency(totalMinor / 100, currency)}
-          </Typography>
-        </div>
       </Card>
 
       {booking.travelerNote ||
       booking.notes ||
       booking.cancellationTerms ||
-      booking.cancellationReason ? (
-        <Card variant="outlined" padding="md" className="space-y-3">
+      showSupplementalReason ? (
+        <Card variant="solid" padding="sm" className="min-w-0 space-y-2.5">
           {booking.travelerNote || booking.notes ? (
             <div>
               <Typography variant="overline" weight="bold" color="textTertiary">
                 YOUR NOTES
               </Typography>
-              <Typography variant="bodySm" color="textPrimary" className="mt-1">
+              <Typography variant="bodySm" color="textPrimary" className="mt-1 [overflow-wrap:anywhere]">
                 {booking.travelerNote || booking.notes}
               </Typography>
             </div>
@@ -1448,25 +1355,25 @@ function BookingDrawerContent({ booking }: { booking: BookingRequest }) {
               </Typography>
             </div>
           ) : null}
-          {booking.cancellationReason ? (
+          {showSupplementalReason ? (
             <div>
               <Typography variant="overline" weight="bold" color="textTertiary">
                 CANCELLATION REASON
               </Typography>
               <Typography variant="caption" color="textPrimary" className="mt-1 block">
-                {booking.cancellationReason}
+                {supplementalCancellationReason}
               </Typography>
             </div>
           ) : null}
         </Card>
       ) : null}
 
-      <Card variant="outlined" padding="md" className="space-y-3">
+      <Card variant="solid" padding="sm" className="min-w-0 space-y-2.5">
         <Typography variant="h3" weight="bold" color="textPrimary">
           Booking activity
         </Typography>
         {history.length > 0 ? (
-          <ol className="space-y-3">
+          <ol className="space-y-2.5">
             {history.map((entry, index) => (
               <li key={`${entry.status}-${entry.timestamp}-${index}`} className="flex gap-3">
                 <span
@@ -1478,14 +1385,14 @@ function BookingDrawerContent({ booking }: { booking: BookingRequest }) {
                         : 'var(--token-semantic-colors-border-strong)',
                   }}
                 />
-                <div className="min-w-0">
+                <div className="min-w-0 [overflow-wrap:anywhere]">
                   <Typography variant="bodySm" weight="semibold" color="textPrimary">
                     {formatLabel(entry.status)}
                   </Typography>
                   <Typography variant="caption" color="textSecondary">
                     {formatLabel(entry.actor)}
                     {entry.timestamp ? ` · ${formatDateTime(entry.timestamp)}` : ''}
-                    {entry.reason ? ` · ${entry.reason}` : ''}
+                    {formatBookingReason(entry.reason) ? ` · ${formatBookingReason(entry.reason)}` : ''}
                   </Typography>
                 </div>
               </li>
@@ -1508,7 +1415,7 @@ function PriceRow({
 }: {
   label: string;
   amountMinor: number;
-  currency: string;
+  currency: unknown;
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
@@ -1521,7 +1428,7 @@ function PriceRow({
         className="tabular-nums"
         style={NUMERIC_STYLE}
       >
-        {formatCurrency(amountMinor / 100, currency)}
+        {formatBookingDisplayAmount(amountMinor, currency, label === 'Discount')}
       </Typography>
     </div>
   );

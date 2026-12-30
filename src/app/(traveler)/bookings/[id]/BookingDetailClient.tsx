@@ -10,6 +10,7 @@ import {
   useTravelerBookingDetail,
 } from '@/hooks/useLocal';
 import { formatDate } from '@/lib/formatters';
+import { formatBookingReason } from '@/lib/bookingDisplay';
 import { localDiscoverApi } from '@/api/discover';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useRegionStore } from '@/stores/region.store';
@@ -80,7 +81,7 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
 
   if (isLoading && !hasCached) {
     return (
-      <div className="mx-auto max-w-4xl space-y-4">
+      <div className="w-full min-w-0 space-y-4">
         <Skeleton height={44} />
         <Skeleton height={156} />
         <Skeleton height={200} />
@@ -252,11 +253,9 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      {cancelUncertain ? <Card variant="outlined" padding="md"><p role="status">Cancellation needs review. Refresh the current booking before any further action; no refund is confirmed.</p><Button variant="outline" size="sm" onClick={()=>void refreshBookingStatus()}>Refresh booking</Button></Card> : null}
-      {status==='CANCELLED'||status==='CANCELED'?<Card variant="outlined" padding="md"><p role="status">{cancellationMessage(refundEvidence??'unknown')}</p></Card>:null}
+    <div className="w-full min-w-0 space-y-4" data-testid="booking-detail-receipt">
       {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <Card variant="solid" padding="sm" className="flex flex-wrap items-center justify-between gap-3">
         <Button
           variant="outline"
           size="sm"
@@ -300,9 +299,25 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
             </Button>
           ) : null}
         </div>
-      </div>
+      </Card>
 
-      <Card variant="outlined" padding="md" className="space-y-2" aria-label="Current payment status">
+      <Card variant="solid" padding="sm" className="space-y-3" aria-label="Booking and payment review">
+        {cancelUncertain ? (
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5"
+            style={{ borderColor: 'var(--token-semantic-colors-feedback-warning-border)', backgroundColor: 'var(--token-semantic-colors-feedback-warning-background)' }}>
+            <p role="status" className="min-w-0 flex-1 text-sm text-primary">Cancellation needs review. Refresh the current booking before any further action; no refund is confirmed.</p>
+            <Button variant="outline" size="sm" onClick={()=>void refreshBookingStatus()}>Refresh booking</Button>
+          </div>
+        ) : null}
+        {status==='CANCELLED'||status==='CANCELED' ? (
+          <div className="flex items-start gap-2 rounded-xl border px-3 py-2.5"
+            style={{ borderColor: 'var(--token-semantic-colors-feedback-warning-border)', backgroundColor: 'var(--token-semantic-colors-feedback-warning-background)' }}>
+            <AppIcon name="circle-alert" size={16} color="var(--token-semantic-colors-feedback-warning-text)" className="mt-0.5 shrink-0" />
+            <p role="status" className="min-w-0 text-sm text-primary">{cancellationMessage(refundEvidence??'unknown')}</p>
+          </div>
+        ) : null}
+        <section aria-label="Current payment status" className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl bg-surface-sunken px-3 py-2.5">
+          <div className="min-w-0 flex-1 basis-56 space-y-1 [overflow-wrap:anywhere]">
         {checkingStatus ? (
           <Typography variant="bodySm" color="textSecondary">Checking current payment status…</Typography>
         ) : reservationId ? (
@@ -336,19 +351,19 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
             <Typography variant="caption" color="textSecondary">No online capture or new checkout is verified here.</Typography>
           </>
         )}
-        <Button size="sm" variant="outline" disabled={checkingStatus||checkoutPreparing} onClick={()=>void refreshBookingStatus()}>Refresh booking status</Button>
+          </div>
+          <Button size="sm" variant="outline" disabled={checkingStatus||checkoutPreparing} onClick={()=>void refreshBookingStatus()}>Refresh booking status</Button>
+        </section>
       </Card>
 
       {/* Primary Booking Summary Card */}
       <Card
-        variant="outlined"
-        padding="lg"
-        pattern="hero"
-        patternDensity="minimal"
-        className="space-y-4"
+        variant="solid"
+        padding="md"
+        className="min-w-0 space-y-3"
       >
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 space-y-1.5">
+          <div className="min-w-0 flex-1 space-y-1.5 [overflow-wrap:anywhere]">
             <div className="flex flex-wrap items-center gap-2">
               <Badge
                 variant={
@@ -397,11 +412,9 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
 
           {(
             <div
-              className="shrink-0 border px-4 py-2.5 text-right tabular-nums"
+              className="min-w-0 rounded-xl px-3 py-2.5 text-left tabular-nums sm:text-right"
               style={{
                 ...NUMERIC_STYLE,
-                borderRadius: 'var(--token-semantic-radii-control)',
-                borderColor: 'var(--token-semantic-colors-border-subtle)',
                 backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
               }}
             >
@@ -416,8 +429,9 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
         </div>
       </Card>
 
+      <div className={`grid min-w-0 items-start gap-3 ${booking.notes ? 'xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
       {/* Booking Status Timeline */}
-      <Card variant="outlined" padding="md" className="space-y-3.5">
+      <Card variant="solid" padding="md" className="min-w-0 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Typography variant="overline" weight="bold" color="textTertiary">
             BOOKING PROGRESS TIMELINE
@@ -436,14 +450,9 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
             return (
               <div
                 key={step}
-                className="flex items-center justify-center gap-1.5 border px-3 py-2.5 text-center transition-colors"
+                className="flex min-w-0 items-center justify-center gap-1.5 px-2 py-2 text-center transition-colors"
                 style={{
                   borderRadius: 'var(--token-semantic-radii-control)',
-                  borderColor: isCurrent
-                    ? 'var(--token-semantic-colors-interaction-primary-default)'
-                    : reached
-                      ? 'var(--token-semantic-colors-feedback-success-border)'
-                      : 'var(--token-semantic-colors-border-subtle)',
                   backgroundColor: isCurrent
                     ? 'var(--token-semantic-colors-interaction-primary-soft)'
                     : reached
@@ -474,37 +483,34 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
           })}
         </div>
 
-        {isNegativeTerminal && cancellationReason ? (
+        {isNegativeTerminal && formatBookingReason(cancellationReason) ? (
           <div
-            className="rounded-xl border px-3 py-2 text-xs"
+            className="rounded-xl border px-3 py-2 text-sm [overflow-wrap:anywhere]"
             style={{
               borderColor: 'var(--token-semantic-colors-feedback-error-border)',
               backgroundColor: 'var(--token-semantic-colors-feedback-error-background)',
               color: 'var(--token-semantic-colors-feedback-error-text)',
             }}
           >
-            <strong>Reason:</strong> {cancellationReason}
+            <strong>Reason:</strong> {formatBookingReason(cancellationReason)}
           </div>
         ) : null}
 
         {statusHistory.length > 0 ? (
-          <div
-            className="space-y-1.5 border-t pt-3"
+          <ol
+            className="space-y-2 border-t pt-3"
             style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
           >
             {statusHistory.map((h, i) => (
-              <div
-                key={`${h.status}-${h.timestamp}-${i}`}
-                className="flex flex-wrap items-center justify-between gap-2 text-xs"
-                style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
-              >
-                <span>
+              <li key={`${h.status}-${h.timestamp}-${i}`} className="flex min-w-0 items-start gap-2 text-xs text-secondary">
+                <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-surface-sunken border border-default" />
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   <strong style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
                     {formatStatusLabel(h.status)}
                   </strong>{' '}
                   · {h.actor}
-                  {h.reason ? ` — ${h.reason}` : ''}
-                </span>
+                  {formatBookingReason(h.reason) ? ` — ${formatBookingReason(h.reason)}` : ''}
+                </div>
                 {h.timestamp ? (
                   <span
                     className="tabular-nums"
@@ -513,22 +519,23 @@ function ScopedBookingDetail({bookingId,scope}:{bookingId:string;scope:QueryScop
                     {formatDate(h.timestamp)}
                   </span>
                 ) : null}
-              </div>
+              </li>
             ))}
-          </div>
+          </ol>
         ) : null}
       </Card>
 
       {booking.notes ? (
-        <Card variant="outlined" padding="md" className="space-y-1.5">
+        <Card variant="solid" padding="md" className="min-w-0 space-y-1.5">
           <Typography variant="overline" weight="bold" color="textTertiary">
             NOTES
           </Typography>
-          <Typography variant="bodySm" color="textPrimary">
+          <Typography variant="bodySm" color="textPrimary" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
             {booking.notes}
           </Typography>
         </Card>
       ) : null}
+      </div>
 
       {business &&
       typeof business.latitude === 'number' &&

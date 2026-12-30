@@ -118,10 +118,10 @@ export function TripCarousel({
         : 'Recent Trip';
 
   return (
-    <section aria-labelledby={headingId} className="space-y-3">
-      {/* Solid Section Header */}
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-1 flex-col gap-2.5">
+      {/* Section Header */}
       <div
-        className="flex items-center justify-between gap-2 border px-3.5 py-2"
+        className="flex flex-wrap items-center justify-between gap-2 border px-3 py-2"
         style={{
           borderRadius: 'var(--token-semantic-radii-control)',
           backgroundColor: 'var(--token-semantic-colors-surface-raised)',
@@ -257,7 +257,7 @@ export function TripCarousel({
           </div>
         </Card>
       ) : (
-        <div className="space-y-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
           <div
             ref={trackRef}
             role={hasMultiple ? 'region' : undefined}
@@ -278,8 +278,8 @@ export function TripCarousel({
             }}
             className={
               hasMultiple
-                ? 'flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1 scrollbar-none'
-                : 'w-full'
+                ? 'flex min-w-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto pb-1 scrollbar-none'
+                : 'flex min-w-0 flex-1 w-full'
             }
             style={{
               overscrollBehaviorX: hasMultiple ? 'contain' : undefined,
@@ -312,12 +312,13 @@ export function TripCarousel({
                   }}
                   className={
                     hasMultiple
-                      ? 'w-[86%] min-w-0 max-w-[390px] shrink-0 snap-start sm:w-[350px] lg:w-[365px]'
-                      : 'w-full max-w-[420px]'
+                      ? 'flex w-[86%] min-w-0 shrink-0 snap-start flex-col sm:w-[92%]'
+                      : 'flex min-w-0 flex-1 w-full flex-col'
                   }
                 >
                   <TripCard
                     trip={trip}
+                    presentation="dashboard"
                     selected={index === clampedActiveIndex && hasMultiple}
                     statusLabel={statusLabel}
                     fallbackCurrency={baseCurrency}

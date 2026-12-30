@@ -46,6 +46,8 @@ export interface TripCardData {
 export interface TripCardProps {
   trip: TripCardData;
   className?: string;
+  /** Wide composition is opt-in; trip portfolio retains its existing cards. */
+  presentation?: 'portrait' | 'dashboard';
   /** Dashboard selection/finance controls use the exact same card layout. */
   selected?: boolean;
   statusLabel?: string;
@@ -78,7 +80,8 @@ function TripCover({ source }: { source: string }) {
   );
 }
 
-export function TripCard({ trip, className = '', selected = false, statusLabel, fallbackCurrency = 'INR', onOpenTrip, onOpenFinance }: TripCardProps) {
+export function TripCard({ trip, className = '', presentation = 'portrait', selected = false, statusLabel, fallbackCurrency = 'INR', onOpenTrip, onOpenFinance }: TripCardProps) {
+  const dashboard = presentation === 'dashboard';
   const isDark = useThemeStore((store) => store.isDark);
   const tripId = trip.tripId || trip.id || trip._id || '';
   const title = trip.name || trip.title || 'Untitled Trip';
@@ -112,23 +115,23 @@ export function TripCard({ trip, className = '', selected = false, statusLabel, 
   const actionClass = 'absolute inset-0 z-20 rounded-[24px] focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-[var(--token-semantic-colors-focus-ring)]';
 
   return (
-    <article data-trip-card data-trip-card-mode={isDark ? 'immersive' : 'light'} className={`group relative isolate flex h-full min-w-0 flex-col overflow-hidden rounded-[24px] border p-1.5 transition-[box-shadow,border-color] motion-reduce:transition-none ${className}`}
+    <article data-trip-card data-trip-card-mode={isDark ? 'immersive' : 'light'} data-trip-card-presentation={presentation} className={`group relative isolate flex h-full min-w-0 flex-col overflow-hidden rounded-[24px] border p-1.5 transition-[box-shadow,border-color] motion-reduce:transition-none ${dashboard ? 'sm:grid sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-2 xl:min-h-[228px]' : ''} ${className}`}
       style={{ backgroundColor: isDark ? '#13262d' : surface, borderColor: selected ? 'var(--token-semantic-colors-interaction-primary-default)' : line, boxShadow: 'var(--token-semantic-shadows-trip-card)' }}>
-      <div aria-hidden="true" className={`absolute overflow-hidden ${isDark ? 'inset-0 rounded-[23px]' : 'inset-x-1.5 top-1.5 rounded-[19px] h-[174px] sm:h-[186px]'}`} style={{ background: coverBackdrop }}>
+      <div aria-hidden="true" className={`absolute overflow-hidden ${isDark ? 'inset-0 rounded-[23px]' : 'inset-x-1.5 top-1.5 rounded-[19px] h-[174px] sm:h-[186px]'} ${dashboard ? 'sm:inset-y-1.5 sm:left-1.5 sm:right-[60%] sm:h-auto sm:rounded-[19px]' : ''}`} style={{ background: coverBackdrop }}>
         <TripCover key={cover} source={cover} />
         <div className="absolute inset-0" style={{ background: isDark ? 'linear-gradient(180deg,rgba(8,24,32,.14),rgba(8,24,32,.18) 22%,rgba(8,24,32,.83) 39%,rgba(6,19,25,.98) 76%)' : 'linear-gradient(180deg,rgba(12,26,34,.10),transparent 65%)' }} />
       </div>
-      <div className="relative z-10 flex min-h-[154px] flex-none items-start justify-between gap-2 p-3 sm:min-h-[168px]" aria-label={`${statusLabel ?? currentStatus.label}, ${currency}`}>
+      <div className={`relative z-10 flex min-h-[154px] flex-none items-start justify-between gap-2 p-3 sm:min-h-[168px] ${dashboard ? 'sm:col-start-1 sm:row-start-1 sm:min-h-0 sm:flex-wrap sm:content-start sm:gap-1.5 sm:p-2.5' : ''}`} aria-label={`${statusLabel ?? currentStatus.label}, ${currency}`}>
         <Badge variant={statusVariant} size="sm">{statusLabel ?? currentStatus.label}</Badge>
         <span className="shrink-0 rounded-full border border-white/35 bg-slate-950/75 px-2.5 py-1 text-[11px] font-semibold text-white">{currency}</span>
       </div>
 
-      <div className={`relative -mt-5 flex min-w-0 flex-1 flex-col ${isDark ? 'rounded-none' : 'rounded-t-[22px] rounded-b-[18px]'} px-3.5 pb-3 pt-3.5 sm:px-4`} style={{ background: isDark ? 'linear-gradient(180deg,rgba(8,24,32,0),rgba(8,24,32,.66) 45%,rgba(8,24,32,.86))' : surface, color: text }}>
+      <div className={`relative -mt-5 flex min-w-0 flex-1 flex-col ${isDark ? 'rounded-none' : 'rounded-t-[22px] rounded-b-[18px]'} px-3.5 pb-3 pt-3.5 sm:px-4 ${dashboard ? 'sm:col-start-2 sm:row-start-1 sm:mt-0 sm:rounded-[18px] sm:px-2.5 sm:pt-2.5' : ''}`} style={{ background: isDark ? 'linear-gradient(180deg,rgba(8,24,32,0),rgba(8,24,32,.66) 45%,rgba(8,24,32,.86))' : surface, color: text }}>
         <div className="flex min-w-0 items-center gap-1.5 text-xs font-medium" style={{ color: secondary }}>
           <AppIcon name="calendar" size={13} className="shrink-0" />
           <span className="min-w-0 truncate" title={dates}>{dates}</span>
         </div>
-        <h3 title={title} className="mt-1 min-h-[2.6em] overflow-hidden text-[17px] font-bold leading-[1.3] tracking-tight line-clamp-2 [overflow-wrap:anywhere]" style={{ color: text }}>{title}</h3>
+        <h3 title={title} className={`mt-1 min-h-[2.6em] overflow-hidden text-[17px] font-bold leading-[1.3] tracking-tight line-clamp-2 [overflow-wrap:anywhere] ${dashboard ? 'sm:min-h-0 sm:text-lg' : ''}`} style={{ color: text }}>{title}</h3>
         {trip.destination && <p className="mt-0.5 truncate text-xs" style={{ color: secondary }} title={trip.destination}>{trip.destination}</p>}
 
         <div className="mb-3 mt-3 space-y-1.5 border-t pt-2.5" style={{ borderColor: line }}>
@@ -144,7 +147,7 @@ export function TripCard({ trip, className = '', selected = false, statusLabel, 
           {budget > 0 && <div className="flex items-center gap-2"><div role="progressbar" aria-label="Budget spent" aria-valuemin={0} aria-valuemax={100} aria-valuenow={visualPercent} aria-valuetext={`${percentage}% spent`} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full" style={{ backgroundColor: isDark ? '#ffffff28' : 'var(--token-semantic-colors-surface-sunken)' }}><div className="h-full rounded-full" style={{ width: `${visualPercent}%`, backgroundColor: fill }} /></div><span className="text-[11px] font-semibold tabular-nums" style={{ color: secondary }}>{percentage}%</span></div>}
         </div>
 
-        <div className="mt-auto flex min-w-0 flex-wrap items-center justify-between gap-2 border-t pt-2.5" style={{ borderColor: line }}>
+        <div className={`mt-auto flex min-w-0 flex-wrap items-center justify-between gap-2 border-t pt-2.5 ${dashboard ? "xl:mt-0" : ""}`} style={{ borderColor: line }}>
           <div className="flex min-w-0 items-center gap-2" title={memberSummary}>
             {members.length ? <AvatarGroup urls={members.map(member => member.photoURL || member.avatarUrl || member.avatar || '')} names={members.map(member => member.displayName || member.name || 'Traveler')} max={3} size="xs" /> : <AppIcon name="users" size={16} color={secondary} />}
             <span className="text-[11px] font-medium" style={{ color: secondary }}>{memberSummary}</span>

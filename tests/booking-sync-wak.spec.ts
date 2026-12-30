@@ -421,3 +421,59 @@ test('WAK financial freeze cancellation requires fresh owned pending detail and 
   expect(state.cancellations).toEqual(['cancel-bad','cancel-online']);
   expect(state.writes).toEqual([]);expect(state.unexpectedWrites).toEqual([]);expect(state.external).toEqual([]);
 });
+
+test('WAK booking receipt UI compact and readable; exponent-correct itemization, no raw audit code or unsafe actions',async({page,context,baseURL})=>{
+  test.skip(baseURL!==LOCAL,'Synthetic loopback only');
+  const state=await checkoutFixture(context);
+  const fixture=state.rows.get('stale')!;
+  const reason='[AUDIT_CLEANUP] Conflicting owner self-booking automatically cancelled';
+  state.rows.clear();
+  state.rows.set('receipt',{...fixture,id:'receipt',businessName:'Fixture Receipt Venue',bookingReference:'QA-RECEIPT',
+    status:'CANCELLED',bookingType:'STAY',serviceName:'Fixture Room',paymentStatus:'CREATED',currency:'KWD',priceSnapshotMinor:1050,
+    guestCount:2,unitsCount:1,checkInDate:'2026-12-28',checkOutDate:'2026-12-29',cancelledAt:'2026-12-29T12:00:00Z',
+    cancellationReason:reason,notes:'Fixture traveler note',statusHistory:[{status:'CANCELLED',createdAt:'2026-12-29T12:00:00Z',reason}],
+    service:{id:'fixture-service',serviceName:'Fixture Room',serviceType:'room',priceUnit:'per_night',attributes:{
+      roomType:'Fixture Deluxe',maxGuests:2,vaultPin:'fixture-secret',amenities:['WiFi','Garden','Parking','Pool','Breakfast','Lift','Desk'],inclusions:['Fixture breakfast']}},
+    priceBreakdown:{currency:'KWD',travelerPaysMinor:1050,totalMinor:1050,subtotalMinor:1000,taxMinor:100,discountMinor:50}});
+  state.statusOverrides.set('receipt',{quote:{amountMinor:1050,currency:'KWD',currencyExponent:3}});
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto('/bookings');
+  await expect(page.getByText(/KWD .*1\.050/)).toBeVisible();
+  const opener=page.getByRole('button',{name:'View details',exact:true});
+  await opener.click();
+  const dialog=page.getByRole('dialog',{name:'Fixture Receipt Venue',exact:true});
+  const receipt=dialog.getByTestId('booking-drawer-receipt');
+  await expect(receipt.getByText('A conflicting booking by the venue owner was automatically cancelled.').first()).toBeVisible();
+  await expect(receipt.getByText(/AUDIT_CLEANUP|fixture-secret/)).toHaveCount(0);
+  await expect(receipt.getByText(/KWD .*1\.050/)).toHaveCount(1);
+  await expect(receipt.getByText(/KWD .*1\.000/)).toBeVisible();
+  await expect(receipt.getByText(/−KWD .*0\.050/)).toBeVisible();
+  await expect(receipt.getByText('Pay at venue',{exact:true})).toHaveCount(1);
+  await expect(receipt.getByText('Fixture Deluxe',{exact:true})).toBeVisible();
+  await receipt.getByRole('button',{name:'+1 more',exact:true}).click();
+  await expect(receipt.getByText('Desk',{exact:true})).toBeVisible();
+  await expect(receipt.getByRole('button',{name:'Show less',exact:true})).toHaveAttribute('aria-expanded','true');
+  await expect(dialog.getByRole('button',{name:'Book again'})).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'Open full booking'})).toBeVisible();
+  for(const action of ['Continue checkout','Review cancellation','View reservation pass']) await expect(dialog.getByRole('button',{name:action})).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await page.setViewportSize({width:390,height:844});
+  await opener.click();
+  await expect(dialog.getByRole('button',{name:'Open full booking'})).toBeVisible();
+  expect(await receipt.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
+  await dialog.getByRole('button',{name:'Open full booking'}).click();
+  await expect(page).toHaveURL(/\/bookings\/receipt$/);
+  const detail=page.getByTestId('booking-detail-receipt');
+  await expect(detail.getByText('Refund status is unavailable; cancellation does not confirm a refund.')).toBeVisible();
+  await expect(detail.getByText('Checkout status needs review',{exact:true})).toBeVisible();
+  await expect(detail.getByText(/Do not start a replacement checkout or pay again/)).toBeVisible();
+  await expect(detail.getByText(/KWD .*1\.050/).first()).toBeVisible();
+  await expect(detail.getByText(/AUDIT_CLEANUP/)).toHaveCount(0);
+  for(const action of ['Complete Checkout','Cancel Request','Open Voucher Pass']) await expect(page.getByRole('button',{name:action,exact:true})).toHaveCount(0);
+  expect(await detail.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBeTruthy();
+  await page.getByRole('button',{name:'Refresh booking status'}).click();
+  await expect(detail.getByText('Checkout status needs review',{exact:true})).toBeVisible();
+  expect(state.writes).toEqual([]);expect(state.cancellations).toEqual([]);expect(state.unexpectedWrites).toEqual([]);expect(state.external).toEqual([]);
+});

@@ -18,6 +18,7 @@ interface ExecutiveBalanceCardProps {
   currency?: string;
   onPressExplain?: () => void;
   className?: string;
+  compactLayout?: boolean;
 }
 
 export function ExecutiveBalanceCard({
@@ -27,6 +28,7 @@ export function ExecutiveBalanceCard({
   currency = 'INR',
   onPressExplain,
   className = '',
+  compactLayout = false,
 }: ExecutiveBalanceCardProps) {
   const [showCalculationModal, setShowCalculationModal] = useState(false);
   const [hideAmounts, setHideAmounts] = useState(false);
@@ -59,7 +61,7 @@ export function ExecutiveBalanceCard({
     <>
       <GlassCard
         variant="prominent"
-        padding="md"
+        padding={compactLayout ? "sm" : "md"}
         className={`relative flex flex-col justify-between overflow-hidden ${className}`}
         style={{
           borderColor:
@@ -83,9 +85,9 @@ export function ExecutiveBalanceCard({
           density="subtle"
           className="absolute inset-0 z-0"
         />
-        <BalanceGlobeArtwork />
+        <BalanceGlobeArtwork animated={!compactLayout} className={compactLayout ? "opacity-45" : ""} />
 
-        <div className="relative z-10 flex flex-col gap-4">
+        <div className={`relative z-10 flex flex-col ${compactLayout ? "gap-2.5" : "gap-4"}`}>
           {/* Header Row */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -137,11 +139,13 @@ export function ExecutiveBalanceCard({
             </Badge>
           </div>
 
-          {/* Primary Net Balance */}
-          <div className="space-y-1.5 pr-16 sm:pr-28">
+          {/* Compact desktop puts the net and its two reconciled balances on one row.
+              Mobile and other consumers retain the established stacked presentation. */}
+          <div className={compactLayout ? "contents xl:grid xl:min-w-0 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] xl:items-center xl:gap-2" : "contents"}>
+          <div className={`space-y-1.5 ${compactLayout ? "min-w-0 pr-0 xl:space-y-1" : "pr-16 sm:pr-28"}`}>
             {hideAmounts ? (
               <p
-                className="font-extrabold tracking-tight"
+                className={`font-extrabold tracking-tight ${compactLayout ? "xl:!text-2xl" : ""}`}
                 style={{
                   fontFamily: 'var(--token-semantic-typography-numeric-family)',
                   fontSize: 'var(--token-primitive-font-size-4xl)',
@@ -155,10 +159,10 @@ export function ExecutiveBalanceCard({
               <AmountDisplay
                 amount={netBalance}
                 currency={currency}
-                size="display"
+                size={compactLayout ? "xl" : "display"}
                 showSign={!isZero}
                 color={netColor}
-                className="block truncate"
+                className={compactLayout ? "block [overflow-wrap:anywhere] xl:!text-2xl" : "block truncate"}
               />
             )}
 
@@ -176,7 +180,7 @@ export function ExecutiveBalanceCard({
 
           {/* Nested Split Container: You Owe | Owed to You */}
           <div
-            className="grid grid-cols-2 items-center border"
+            className="grid min-w-0 grid-cols-2 items-stretch border"
             style={{
               borderRadius: 'var(--token-semantic-radii-card)',
               backgroundColor:
@@ -185,10 +189,10 @@ export function ExecutiveBalanceCard({
             }}
           >
             {/* Left: You Owe */}
-            <div className="flex items-center gap-2.5 p-3 min-w-0">
+            <div className={`flex items-center gap-2.5 min-w-0 ${compactLayout ? "p-2" : "p-3"}`}>
               <div
                 aria-hidden="true"
-                className="inline-flex shrink-0 items-center justify-center rounded-full border"
+                className={`inline-flex shrink-0 items-center justify-center rounded-full border ${compactLayout ? "xl:hidden" : ""}`}
                 style={{
                   width: 'var(--token-semantic-sizes-control-sm)',
                   height: 'var(--token-semantic-sizes-control-sm)',
@@ -206,7 +210,7 @@ export function ExecutiveBalanceCard({
                 </Typography>
                 {hideAmounts ? (
                   <p
-                    className="font-bold truncate"
+                    className={compactLayout ? "font-bold truncate xl:whitespace-normal xl:[overflow-wrap:anywhere]" : "font-bold truncate"}
                     style={{
                       fontFamily: 'var(--token-semantic-typography-numeric-family)',
                       fontSize: 'var(--token-primitive-font-size-lg)',
@@ -221,7 +225,7 @@ export function ExecutiveBalanceCard({
                     currency={currency}
                     size="md"
                     variant="negative"
-                    className="block truncate"
+                    className={compactLayout ? "block truncate xl:whitespace-normal xl:[overflow-wrap:anywhere] xl:overflow-visible" : "block truncate"}
                   />
                 )}
               </div>
@@ -229,14 +233,14 @@ export function ExecutiveBalanceCard({
 
             {/* Right: Owed to You */}
             <div
-              className="flex items-center gap-2.5 border-l p-3 min-w-0"
+              className={`flex items-center gap-2.5 border-l min-w-0 ${compactLayout ? "p-2" : "p-3"}`}
               style={{
                 borderColor: 'var(--token-semantic-colors-border-subtle)',
               }}
             >
               <div
                 aria-hidden="true"
-                className="inline-flex shrink-0 items-center justify-center rounded-full border"
+                className={`inline-flex shrink-0 items-center justify-center rounded-full border ${compactLayout ? "xl:hidden" : ""}`}
                 style={{
                   width: 'var(--token-semantic-sizes-control-sm)',
                   height: 'var(--token-semantic-sizes-control-sm)',
@@ -255,7 +259,7 @@ export function ExecutiveBalanceCard({
                 </Typography>
                 {hideAmounts ? (
                   <p
-                    className="font-bold truncate"
+                    className={compactLayout ? "font-bold truncate xl:whitespace-normal xl:[overflow-wrap:anywhere]" : "font-bold truncate"}
                     style={{
                       fontFamily: 'var(--token-semantic-typography-numeric-family)',
                       fontSize: 'var(--token-primitive-font-size-lg)',
@@ -270,16 +274,17 @@ export function ExecutiveBalanceCard({
                     currency={currency}
                     size="md"
                     variant="positive"
-                    className="block truncate"
+                    className={compactLayout ? "block truncate xl:whitespace-normal xl:[overflow-wrap:anywhere] xl:overflow-visible" : "block truncate"}
                   />
                 )}
               </div>
             </div>
           </div>
+          </div>
 
           {/* Footer: Calculation explainer */}
           <div
-            className="flex items-center justify-between gap-2 border-t pt-2.5 text-xs"
+            className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 text-xs"
             style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
           >
             <button

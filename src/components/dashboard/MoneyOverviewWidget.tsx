@@ -22,17 +22,17 @@ export function MoneyOverviewWidget({ month }: { month?: string }) {
 
   if (isLoading) {
     return (
-      <Card variant="outlined" padding="md" className="space-y-3">
+      <Card variant="outlined" padding="sm" className="space-y-2.5" aria-label="Loading monthly finance">
         <div className="flex items-center justify-between">
           <Skeleton width={120} height={12} />
           <Skeleton width={96} height={24} />
         </div>
-        <Skeleton width={160} height={28} />
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <Skeleton height={52} />
-          <Skeleton height={52} />
-          <Skeleton height={52} />
-          <Skeleton height={52} />
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+          <Skeleton height={60} className="col-span-2 sm:col-span-1" />
+          <Skeleton height={60} />
+          <Skeleton height={60} />
+          <Skeleton height={60} />
+          <Skeleton height={60} />
         </div>
       </Card>
     );
@@ -162,12 +162,13 @@ export function MoneyOverviewWidget({ month }: { month?: string }) {
   ];
 
   return (
-    <Card variant="outlined" padding="md" className="space-y-3.5">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <Typography variant="overline" weight="bold" color="textTertiary" truncate>
-            {labelText}
-          </Typography>
+    <Card variant="outlined" padding="sm" className="space-y-2.5" data-testid="dashboard-finance-strip">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="min-w-0">
+            <Typography variant="subtitle" weight="bold" color="textPrimary">Monthly Finance</Typography>
+            <Typography variant="caption" color="textSecondary" truncate>{labelText}</Typography>
+          </div>
           <Badge variant="neutral" size="sm" label={`${totalTx} entr${totalTx === 1 ? 'y' : 'ies'}`} />
         </div>
         <Button
@@ -180,12 +181,13 @@ export function MoneyOverviewWidget({ month }: { month?: string }) {
         </Button>
       </div>
 
-      <div className="space-y-0.5">
-        <Typography variant="caption" color="textTertiary">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+      <div className="col-span-2 min-w-0 rounded-lg border border-default bg-surface-sunken px-3 py-2 sm:col-span-1">
+        <Typography variant="caption" color="textSecondary">
           MONTHLY NET BALANCE
         </Typography>
         <p
-          className="text-2xl font-extrabold tracking-tight tabular-nums"
+          className="text-lg font-extrabold tracking-tight tabular-nums [overflow-wrap:anywhere]"
           style={{
             ...NUMERIC_STYLE,
             color: netIsPositive
@@ -197,12 +199,10 @@ export function MoneyOverviewWidget({ month }: { month?: string }) {
           {formatCurrency(netBalance, currency)}
         </p>
       </div>
-
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {metrics.map((metric) => (
           <div
             key={metric.label}
-            className="border px-3 py-2"
+            className="min-w-0 border px-3 py-2"
             style={{
               borderRadius: 'var(--token-semantic-radii-control)',
               backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
@@ -213,7 +213,7 @@ export function MoneyOverviewWidget({ month }: { month?: string }) {
               {metric.label}
             </Typography>
             <p
-              className="mt-0.5 truncate text-sm font-bold tabular-nums"
+              className="mt-0.5 text-sm font-bold tabular-nums [overflow-wrap:anywhere]"
               style={{
                 ...NUMERIC_STYLE,
                 color: metric.color,
@@ -227,7 +227,7 @@ export function MoneyOverviewWidget({ month }: { month?: string }) {
 
       {topPeople.length > 0 ? (
         <div
-          className="space-y-2 border-t pt-3"
+          className="space-y-2 border-t pt-2.5"
           style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
         >
           <Typography variant="overline" weight="bold" color="textTertiary">

@@ -321,7 +321,7 @@ export function DashboardClient() {
   const tripsToDisplay = activeTrips.length > 0 ? activeTrips : recentlyCompleted;
 
   return (
-    <div className="space-y-5">
+    <div data-testid="travel-command-center" className="space-y-4">
       {/* Greeting & Quick Utility Header */}
       <section
         className={`workspace-page-hero relative isolate overflow-hidden ${greetingSurfaceClass}`}
@@ -460,7 +460,7 @@ export function DashboardClient() {
           <ActionCenterPreview />
           {/* Pending Action Alerts */}
           {pendingActions.length > 0 ? (
-            <div className="flex flex-wrap gap-2.5">
+            <div aria-label="Pending actions" className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 16rem), 1fr))' }}>
               {pendingActions.map((action, i) => {
                 const isUrgent = action.priority === 'urgent';
                 const targetRoute = getDashboardActionRoute(action);
@@ -469,7 +469,7 @@ export function DashboardClient() {
                     key={`${action.actionType}-${i}`}
                     type="button"
                     onClick={() => router.push(targetRoute)}
-                    className="flex w-full max-w-full cursor-pointer items-center gap-3 border px-3.5 py-2.5 text-left transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 sm:w-fit sm:max-w-lg"
+                    className="flex min-w-0 w-full cursor-pointer items-center gap-2.5 border px-3 py-2 text-left transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2"
                     style={{
                       borderRadius: 'var(--token-semantic-radii-control)',
                       backgroundColor: isUrgent
@@ -502,10 +502,10 @@ export function DashboardClient() {
                       />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <Typography variant="bodySm" weight="bold" color="textPrimary" truncate>
+                      <Typography variant="bodySm" weight="bold" color="textPrimary" className="[overflow-wrap:anywhere]">
                         {action.title}
                       </Typography>
-                      <Typography variant="caption" color="textSecondary" truncate>
+                      <Typography variant="caption" color="textSecondary" className="[overflow-wrap:anywhere]">
                         {action.message}
                       </Typography>
                     </div>
@@ -528,30 +528,32 @@ export function DashboardClient() {
             </div>
           ) : null}
 
-          {/* Horizontal Swipeable Trip Carousel */}
-          <TripCarousel
-            trips={tripsToDisplay.slice(0, 8)}
-            isActiveList={activeTrips.length > 0}
-            baseCurrency={baseCurrency}
-            isLoading={dashboardQuery.isPending && !dashboardQuery.data}
-            isError={dashboardQuery.isError && !dashboardQuery.data}
-            onRetry={() => void dashboardQuery.refetch()}
-            onOpenTrip={(id) => router.push(`/trips/${id}`)}
-            onOpenFinance={() => router.push('/finance')}
-            onCreateTrip={() => router.push('/trips/create')}
-            onSeeAll={() => router.push('/trips')}
-          />
+          {/* Travel workspace: the trip is the lead surface, balances and shortcuts stay alongside. */}
+          <section data-testid="dashboard-primary-grid" aria-label="Trips, balances and quick actions" className="grid min-w-0 grid-cols-1 items-stretch gap-4 xl:grid-cols-12 xl:items-start">
+            <div className="flex min-w-0 flex-col xl:col-span-7">
+              <TripCarousel
+                trips={tripsToDisplay.slice(0, 8)}
+                isActiveList={activeTrips.length > 0}
+                baseCurrency={baseCurrency}
+                isLoading={dashboardQuery.isPending && !dashboardQuery.data}
+                isError={dashboardQuery.isError && !dashboardQuery.data}
+                onRetry={() => void dashboardQuery.refetch()}
+                onOpenTrip={(id) => router.push(`/trips/${id}`)}
+                onOpenFinance={() => router.push('/finance')}
+                onCreateTrip={() => router.push('/trips/create')}
+                onSeeAll={() => router.push('/trips')}
+              />
+            </div>
 
-          {/* Financial Summary (7 cols) + Quick Actions 2x2 Grid (5 cols) */}
-          <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
-            <div className="lg:col-span-7">
+            <div className="flex min-w-0 flex-col gap-3 xl:col-span-5">
+              <div className="min-w-0">
               {mixed && hasVerifiedCurrencyGroups ? <CurrencyBalances groups={balances?.byCurrency ?? []} /> : !mixed && hasVerifiedBalance ? <ExecutiveBalanceCard
                 netBalance={netBalance}
                 totalOwed={totalOwed}
                 totalLent={totalLent}
                 currency={baseCurrency}
                 onPressExplain={() => setShowBreakdownModal(true)}
-                className="h-full"
+                compactLayout
               /> : (
                 <Card variant="outlined" padding="md" className="h-full" role="status">
                   <Typography variant="subtitle" weight="bold">Balances unavailable</Typography>
@@ -563,9 +565,9 @@ export function DashboardClient() {
 
             <Card
               variant="outlined"
-              padding="md"
+              padding="sm"
               aria-labelledby="quick-actions-heading"
-              className="flex h-full flex-col justify-between gap-3 lg:col-span-5"
+              className="flex min-w-0 flex-col gap-2.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -605,13 +607,13 @@ export function DashboardClient() {
                 </button>
               </div>
 
-              <div className="grid flex-1 grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2 min-[1800px]:grid-cols-4">
                 {QUICK_ACTION_CONFIG.map((action) => (
                   <button
                     key={action.id}
                     type="button"
                     onClick={() => router.push(action.route)}
-                    className="flex min-w-0 cursor-pointer items-center justify-between gap-2 border p-3 text-left transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2"
+                    className="flex min-w-0 cursor-pointer items-center justify-between gap-1.5 border px-2.5 py-2 text-left transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 xl:px-2 xl:py-1.5"
                     style={{
                       borderRadius: 'var(--token-semantic-radii-control)',
                       borderColor: 'var(--token-semantic-colors-border-subtle)',
@@ -619,10 +621,10 @@ export function DashboardClient() {
                       outlineColor: 'var(--token-semantic-colors-focus-ring)',
                     }}
                   >
-                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-2 xl:gap-1.5">
                       <span
                         aria-hidden="true"
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center border sm:h-9 sm:w-9"
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center border xl:h-7 xl:w-7"
                         style={{
                           borderRadius: 'var(--token-semantic-radii-control)',
                           backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)',
@@ -637,14 +639,14 @@ export function DashboardClient() {
                           variant="bodySm"
                           weight="bold"
                           color="textPrimary"
-                          truncate
+                          className="[overflow-wrap:anywhere]"
                         >
                           {action.label}
                         </Typography>
                         <Typography
                           variant="caption"
                           color="textSecondary"
-                          truncate
+                          className="[overflow-wrap:anywhere]"
                         >
                           {action.sub}
                         </Typography>
@@ -654,13 +656,14 @@ export function DashboardClient() {
                       name="chevron-right"
                       size={14}
                       color="var(--token-semantic-colors-text-tertiary)"
-                      className="hidden shrink-0 sm:inline-flex"
+                      className="hidden shrink-0 2xl:inline-flex min-[1800px]:hidden"
                     />
                   </button>
                 ))}
               </div>
             </Card>
-          </div>
+            </div>
+          </section>
 
           {/* Monthly Finance Overview */}
           <MoneyOverviewWidget />
@@ -705,7 +708,7 @@ export function DashboardClient() {
                     padding="md"
                     pattern="card"
                     patternDensity="minimal"
-                    className="flex h-full flex-col justify-between space-y-4"
+                    className="flex h-full min-w-0 flex-col gap-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
@@ -734,7 +737,7 @@ export function DashboardClient() {
                     </div>
 
                     {trendChartData.length > 0 ? (
-                      <SimpleBarChart data={trendChartData} height={156} />
+                      <SimpleBarChart data={trendChartData} height={160} />
                     ) : (
                       <EmptyState
                         compact
@@ -753,7 +756,7 @@ export function DashboardClient() {
                   <Card
                     variant="outlined"
                     padding="md"
-                    className="flex h-full flex-col justify-between space-y-4"
+                    className="flex h-full min-w-0 flex-col gap-3"
                   >
                     <div>
                       <Typography variant="subtitle" weight="bold" color="textPrimary">
@@ -765,7 +768,7 @@ export function DashboardClient() {
                     </div>
 
                     {categories.length > 0 ? (
-                      <div className="space-y-3">
+                      <div className="space-y-2.5">
                         {categories.slice(0, 6).map((category, index) => {
                           const config =
                             CATEGORY_CONFIG[category.category] ||

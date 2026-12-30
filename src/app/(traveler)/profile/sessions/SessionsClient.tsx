@@ -14,7 +14,6 @@ import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
-import { GlobalBackground } from '@/design-system/components/GlobalBackground';
 import { FilterBar } from '@/design-system/components/FilterBar';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -253,12 +252,8 @@ export function SessionsClient() {
   };
 
   return (
-    <GlobalBackground disableWallpaper>
-      <div
-        className="min-h-dvh w-full"
-        style={{ backgroundColor: 'var(--token-semantic-colors-surface-background)' }}
-      >
-        <div className="workspace-page space-y-5 p-4 sm:p-6">
+    <div className="workspace-page">
+      <div className="space-y-5">
           {/* Top Header */}
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
@@ -989,9 +984,8 @@ export function SessionsClient() {
               </div>
             </>
           )}
-        </div>
       </div>
-    </GlobalBackground>
+    </div>
   );
 }
 
