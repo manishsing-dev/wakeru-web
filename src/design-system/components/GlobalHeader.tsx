@@ -114,7 +114,7 @@ export function GlobalHeader({ onMenuPress }: GlobalHeaderProps) {
 
   return (
     <header
-      className={`sticky top-0 w-full px-2 pt-3 safe-pt safe-pl safe-pr sm:px-4 sm:pt-4 ${
+      className={`sticky top-0 w-full safe-pt safe-pl safe-pr ${
         isVendorPortal ? 'vendor-global-header' : 'traveler-workspace-header'
       }`}
       style={{
@@ -122,7 +122,7 @@ export function GlobalHeader({ onMenuPress }: GlobalHeaderProps) {
       }}
     >
       <div
-        className={`workspace-header-panel glass-panel-prominent mx-auto flex min-w-0 items-center justify-between gap-2 rounded-[22px] border px-3 sm:gap-3 ${
+        className={`workspace-header-panel glass-panel-prominent mx-auto flex min-w-0 items-center justify-between gap-2 sm:gap-3 ${
           isVendorPortal ? 'vendor-global-header-panel' : ''
         }`}
         style={{

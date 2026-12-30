@@ -115,7 +115,7 @@ export default function BusinessInboxPage({
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
+    <div className="workspace-page space-y-4">
       <PageHeader
         pattern
         eyebrow="Guest Messaging"

@@ -150,8 +150,8 @@ export function RequestsClient() {
     (activeTab === 'sent' && sentLoading && sent.length === 0);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="workspace-page space-y-6">
+      <div className="card-solid flex flex-wrap items-center justify-between gap-3 rounded-[var(--token-semantic-radii-card)] p-4 sm:p-5">
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"

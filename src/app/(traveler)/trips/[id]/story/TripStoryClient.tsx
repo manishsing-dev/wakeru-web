@@ -17,7 +17,7 @@ export function TripStoryClient({ tripId }: { tripId: string }) {
   const { auth, active, identityKey } = identity;
   if (!auth.isInitialized) return <Skeleton height={360}/>;
   if (!auth.isAuthenticated) return <EmptyState icon="film" title="Sign in to view this story" description="Trip stories are available to authorized travelers." />;
-  return <div className="max-w-6xl mx-auto space-y-4">
+  return <div className="workspace-page space-y-4">
     <Button variant="ghost" size="sm" onClick={() => router.push('/trips/' + tripId)} leftIcon={<AppIcon name="arrow-left" size={18}/>}>Back to Trip</Button>
     {active ? <PrivateStory key={identityKey} tripId={tripId} identity={identity}/> : <Skeleton height={360}/>}
   </div>;

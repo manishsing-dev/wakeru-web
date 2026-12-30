@@ -145,7 +145,7 @@ function ScopedVendorReservationsPage({businessId,scope,initialReservationId,zon
   const rangeStart=!pagination||pagination.total===0?0:(pagination.page-1)*pagination.limit+1;
   const rangeEnd=Math.min(pagination?.total??0,rangeStart+Math.max(0,reservations.length-1));
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
+    <div className="workspace-page space-y-4">
       <PageHeader pattern eyebrow="Check-In Records" title="Reservations & Check-In" subtitle="Review reservation references and check-in status. Access credentials require verified issuance." backLabel="Businesses" onBack={()=>router.push('/vendor')}/>
       <BusinessNavTabs businessId={businessId} activeTab="reservations"/>
       <Card><CardContent className="flex flex-wrap items-end gap-3 p-4">

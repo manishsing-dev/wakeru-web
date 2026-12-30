@@ -199,7 +199,7 @@ export function CommunityPlansClient() {
   const hasFilters = Boolean(searchText.trim() || styleTag.trim() || activeFilter !== 'all');
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 rounded-2xl p-3 md:p-5" style={{ background: 'color-mix(in srgb, var(--token-semantic-colors-surface-raised) 72%, transparent)', color: 'var(--token-semantic-colors-text-primary)' }}>
+    <div className="workspace-page space-y-6 rounded-2xl p-3 md:p-5" style={{ background: 'color-mix(in srgb, var(--token-semantic-colors-surface-raised) 72%, transparent)', color: 'var(--token-semantic-colors-text-primary)' }}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Typography variant="h1" weight="bold" color="textPrimary">

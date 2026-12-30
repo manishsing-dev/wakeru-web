@@ -275,7 +275,7 @@ function ScopedOffers({id,zone,scope}:{id:string;zone:string|null;scope:QuerySco
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
+    <div className="workspace-page space-y-4">
       <PageHeader
         pattern
         eyebrow="Promotions"

@@ -60,7 +60,7 @@ export default function BusinessAnalyticsPage({params}:{params:Promise<{id:strin
   const router=useRouter();
   const [timeframe,setTimeframe]=useState<Timeframe>('30d');
   const session=useVendorFinanceSession();
-  return <div className="mx-auto max-w-7xl space-y-4">
+  return <div className="workspace-page space-y-4">
     <PageHeader pattern eyebrow="Insights" title="Performance & Analytics" subtitle="Verified reporting availability." backLabel="Businesses" onBack={()=>router.push('/vendor')} actions={
       <div className="flex flex-wrap items-center gap-2">
         {(!session.scope||session.isLoading)&&<Button size="sm" variant="outline" disabled>Export CSV</Button>}

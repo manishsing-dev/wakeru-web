@@ -258,7 +258,7 @@ export function SessionsClient() {
         className="min-h-dvh w-full"
         style={{ backgroundColor: 'var(--token-semantic-colors-surface-background)' }}
       >
-        <div className="mx-auto w-full max-w-6xl space-y-5 p-4 sm:p-6">
+        <div className="workspace-page space-y-5 p-4 sm:p-6">
           {/* Top Header */}
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">

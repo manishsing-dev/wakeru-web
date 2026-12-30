@@ -318,7 +318,7 @@ function VerificationWorkspace({id,scope,region}: {id:string;scope:QueryScope;re
 
   if (isLoading && !verificationRaw) {
     return (
-      <div className="mx-auto max-w-7xl space-y-4">
+      <div className="workspace-page space-y-4">
         <Skeleton height={48} />
         <Skeleton height={160} />
       </div>
@@ -326,7 +326,7 @@ function VerificationWorkspace({id,scope,region}: {id:string;scope:QueryScope;re
   }
 
   if (!verificationRaw || verificationError) {
-    return <div className="mx-auto max-w-7xl space-y-4">
+    return <div className="workspace-page space-y-4">
       <PageHeader title="KYC & Verification Documents" backLabel="Details" onBack={() => router.push(`/vendor/businesses/${id}`)} />
       <BusinessNavTabs businessId={id} activeTab="verification" />
       <RetryErrorState title="Could not load verification documents" message="Current listing verification information could not be verified. Document actions are unavailable." isRetrying={verificationFetching} onRetry={() => void refetch()} />
@@ -334,7 +334,7 @@ function VerificationWorkspace({id,scope,region}: {id:string;scope:QueryScope;re
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
+    <div className="workspace-page space-y-4">
       <PageHeader
         pattern
         eyebrow={business?.category ? String(business.category).toUpperCase() : 'KYB / KYC'}

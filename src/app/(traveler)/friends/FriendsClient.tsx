@@ -539,9 +539,9 @@ export function FriendsClient() {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">
+    <div className="workspace-page space-y-4">
       {/* Top Header */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+      <header className="card-solid flex flex-wrap items-center justify-between gap-3 rounded-[var(--token-semantic-radii-card)] p-4 sm:p-5">
         <div className="min-w-0">
           <Typography variant="h2" weight="bold" color="textPrimary" truncate>
             Friends &amp; Companions
@@ -674,10 +674,10 @@ export function FriendsClient() {
       </div>
 
       {/* Main 12-Column Workspace */}
-      <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:min-h-0 lg:flex-1 lg:items-stretch lg:grid-cols-12">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-12">
         {/* Left 8 Columns: Tabbed Companions, Requests & Trip Invites */}
         <section
-          className={`${workspaceSurfaceClass} flex min-w-0 flex-col overflow-hidden lg:col-span-8 lg:h-full`}
+          className={`${workspaceSurfaceClass} flex min-w-0 flex-col overflow-hidden lg:col-span-8`}
           style={{
             borderRadius: 'var(--token-semantic-radii-card)',
           }}
@@ -736,7 +736,7 @@ export function FriendsClient() {
 
           </div>
 
-          <div className="space-y-4 p-4 sm:p-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+          <div className="space-y-4 p-4 sm:p-5">
             {/* TAB 1: COMPANIONS */}
             {activeTab === 'friends' ? (
               friendsState === 'loading' ? (
@@ -1301,7 +1301,7 @@ export function FriendsClient() {
         </section>
 
         {/* Right 4 Columns: People You Traveled With (Suggestions Rail) */}
-        <aside className="min-w-0 lg:sticky lg:top-4 lg:col-span-4">
+        <aside className="min-w-0 lg:col-span-4">
           <Card variant="outlined" padding="md" className="space-y-3.5">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -1345,7 +1345,7 @@ export function FriendsClient() {
                 No new suggestions right now. Invite companions anytime using their email.
               </div>
             ) : (
-              <div className="space-y-2 lg:max-h-[420px] lg:overflow-y-auto lg:pr-1">
+              <div className="space-y-2">
                 {visibleSuggestions.map((person) => {
                   const alreadyPending = pendingTargetIds.has(person.userId);
                   const isSendingThis = pendingSuggestionId === person.userId;

@@ -343,7 +343,7 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
 
   if (isLoading || isLoadingLedger) {
     return (
-      <div className="mx-auto max-w-4xl space-y-4">
+      <div className="workspace-page space-y-4">
         <Skeleton height={160} />
         <Skeleton height={44} />
         <Skeleton height={110} />
@@ -374,7 +374,7 @@ export function SettlementsListClient({ initialTab }: { initialTab?: string }) {
   const ledgerStatus = ledgerBalances?.status || (isSettledNet ? 'settled' : isPositiveNet ? 'in_credit' : 'in_debt');
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">
+    <div className="workspace-page space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">
       <PageHeroBanner
         className="shrink-0"
         eyebrow="SETTLEMENT LEDGER"

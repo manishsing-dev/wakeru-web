@@ -267,7 +267,7 @@ function ScopedBusinessBookings({ id, scope }: { id: string; scope: QueryScope }
   ) : null;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
+    <div className="workspace-page space-y-4">
       <PageHeader
         pattern
         eyebrow="Customer Requests"

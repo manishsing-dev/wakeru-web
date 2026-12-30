@@ -4,8 +4,8 @@ import { Typography } from '@/design-system/components/Typography';
 
 export default function FriendsLoading() {
   return (
-    <div role="status" aria-busy="true" aria-label="Loading friends and companions" className="mx-auto w-full max-w-6xl space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+    <div role="status" aria-busy="true" aria-label="Loading friends and companions" className="workspace-page space-y-4">
+      <header className="card-solid flex flex-wrap items-center justify-between gap-3 rounded-[var(--token-semantic-radii-card)] p-4 sm:p-5">
         <div className="min-w-0"><Typography variant="h2" weight="bold" color="textPrimary">Friends &amp; Companions</Typography><Typography variant="caption" color="textSecondary">Loading your travel circle…</Typography></div>
         <Skeleton width={128} height={40} />
       </header>

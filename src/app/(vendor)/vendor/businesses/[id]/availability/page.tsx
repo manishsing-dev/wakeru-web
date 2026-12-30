@@ -252,7 +252,7 @@ function AvailabilityWorkspace({ id, scope }: { id: string; scope: QueryScope })
   const fieldCls = 'rounded-lg border border-default bg-surface px-3 py-2 text-sm text-primary';
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
+    <div className="workspace-page space-y-4">
       <PageHeader
         pattern
         eyebrow="Schedule & Inventory"

@@ -721,7 +721,7 @@ export default function ServicesPage() {
     <Button size="sm" variant="ghost" onClick={()=>router.push('/vendor/businesses')}>My Listings</Button>
   </div>;
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
+    <div className="workspace-page space-y-4">
       <PageHeader
         pattern
         eyebrow="Catalog"

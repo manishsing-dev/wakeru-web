@@ -192,7 +192,7 @@ function CompareInner() {
   const remainingSlots = Math.max(0, MAX_COMPARE_VENUES - enrichedVenues.length);
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5">
+    <div className="workspace-page space-y-5">
       {/* Top Header */}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">

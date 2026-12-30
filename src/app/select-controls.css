@@ -1,0 +1,92 @@
+/* Native controls: no custom focus management, duplicated values or JS bundle
+ * for opening menus. Enhance the actual browser picker where available and
+ * retain the operating system's accessible control elsewhere. */
+.wakeru-select {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--token-semantic-sizes-touch-target-min);
+  padding: var(--token-primitive-spacing-2) var(--token-primitive-spacing-3);
+  border: var(--token-semantic-borders-default) solid var(--token-component-colors-input-border);
+  border-radius: var(--token-semantic-radii-control);
+  background-color: var(--token-component-colors-input-background);
+  color: var(--token-component-colors-input-text);
+  font-size: var(--token-semantic-typography-body-size);
+  font-weight: 500;
+}
+
+.wakeru-select:focus-visible {
+  outline: var(--token-semantic-borders-strong) solid var(--token-component-colors-input-focus);
+  outline-offset: var(--token-primitive-spacing-0-5);
+}
+
+.wakeru-select:disabled {
+  opacity: var(--token-semantic-opacity-disabled);
+  cursor: not-allowed;
+}
+
+/* This also gives the older native picker our color palette where its platform
+ * supports option styling. Restrict menu treatment to select controls in the
+ * authenticated workspaces; preserve listboxes and multi-choice controls. */
+:is(:where([data-shell]) select, select.wakeru-select):not([multiple], [size]) option {
+  background-color: var(--token-semantic-colors-surface-raised);
+  color: var(--token-semantic-colors-text-primary);
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  :is(:where([data-shell]) select, select.wakeru-select):not([multiple], [size]) {
+    appearance: base-select;
+  }
+
+  :is(:where([data-shell]) select, select.wakeru-select):not([multiple], [size])::picker(select) {
+    appearance: base-select;
+    margin-block: var(--token-primitive-spacing-1);
+    padding: var(--token-primitive-spacing-1);
+    border: var(--token-semantic-borders-default) solid var(--token-semantic-colors-border-default);
+    border-radius: var(--token-semantic-radii-control);
+    background: var(--token-semantic-colors-surface-raised);
+    color: var(--token-semantic-colors-text-primary);
+    box-shadow: var(--token-semantic-shadows-raised);
+    max-inline-size: calc(100vw - 1rem);
+    max-block-size: min(22rem, 65dvh);
+    overflow: auto;
+  }
+
+  :is(:where([data-shell]) select, select.wakeru-select):not([multiple], [size])::picker-icon {
+    color: var(--token-semantic-colors-text-secondary);
+    margin-inline-start: auto;
+  }
+
+  :is(:where([data-shell]) select, select.wakeru-select):not([multiple], [size]) option {
+    gap: var(--token-primitive-spacing-2);
+    min-height: var(--token-semantic-sizes-touch-target-min);
+    align-items: center;
+    padding: var(--token-primitive-spacing-2) var(--token-primitive-spacing-3);
+    border-radius: var(--token-semantic-radii-control);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: var(--token-semantic-typography-body-size);
+  }
+
+  :is(:where([data-shell]) select, select.wakeru-select):not([multiple], [size]) option:disabled {
+    color: var(--token-semantic-colors-text-disabled);
+  }
+
+  :is(:where([data-shell]) select, select.wakeru-select):not([multiple], [size]) option:checked:not(:disabled) {
+    background-color: var(--token-semantic-colors-interaction-primary-soft);
+    color: var(--token-semantic-colors-text-primary);
+    font-weight: 600;
+  }
+
+  :is(:where([data-shell]) select, select.wakeru-select):not([multiple], [size]) option:not(:disabled):is(:hover, :focus-visible) {
+    background-color: var(--token-semantic-colors-surface-muted);
+    color: var(--token-semantic-colors-text-primary);
+    outline: var(--token-semantic-borders-default) solid var(--token-component-colors-input-focus);
+    outline-offset: -1px;
+  }
+
+  :is(:where([data-shell]) select, select.wakeru-select):not([multiple], [size]) option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    color: var(--token-semantic-colors-interaction-primary-default);
+  }
+}

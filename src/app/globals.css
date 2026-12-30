@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./design-tokens.generated.css";
+@import "./select-controls.css";
 
 html {
   scroll-behavior: smooth;
@@ -920,6 +921,13 @@ dialog::backdrop {
   scrollbar-width: none;
 }
 
+.workspace-page {
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: none;
+}
+
+/* A single workspace gutter; intentionally narrow form/detail content stays local. */
 .app-main-container {
   max-inline-size: 100%;
   padding-block-end: calc(var(--token-semantic-sizes-bottom-bar-height) + var(--token-semantic-spacing-safe-bottom) + var(--token-primitive-spacing-6));
@@ -936,6 +944,35 @@ dialog::backdrop {
   }
 }
 
+/* Anchor the toolbar to the top edge, with only the two bottom corners curved. */
+.traveler-workspace-header,
+.vendor-global-header {
+  padding-block-start: var(--token-semantic-spacing-safe-top);
+  padding-inline: var(--token-semantic-spacing-safe-left) var(--token-semantic-spacing-safe-right);
+}
+
+.workspace-header-panel,
+.admin-workspace-header {
+  width: 100%;
+  max-width: none;
+  border: 0;
+  border-bottom: var(--token-semantic-borders-default) solid var(--token-semantic-colors-border-subtle);
+  border-radius: 0 0 var(--token-semantic-radii-control) var(--token-semantic-radii-control);
+  box-shadow: none;
+  padding-inline: var(--token-primitive-spacing-3);
+}
+
+.admin-workspace-header {
+  padding-inline: max(var(--token-primitive-spacing-3), var(--token-semantic-spacing-safe-left)) max(var(--token-primitive-spacing-3), var(--token-semantic-spacing-safe-right));
+}
+
+@media (width >= 640px) {
+  .workspace-header-panel,
+  .admin-workspace-header {
+    padding-inline: var(--token-primitive-spacing-6);
+  }
+}
+
 @media (width >= 768px) {
   .app-shell-main {
     padding-inline-start: calc(var(--token-semantic-sizes-sidebar-expanded) + var(--token-primitive-spacing-6));
@@ -947,22 +984,6 @@ dialog::backdrop {
 
   .app-main-container {
     padding-block-end: var(--token-primitive-spacing-8);
-  }
-
-  /* Full-width authenticated workspace. Keep mobile controls and page-local
-     reading/form widths; desktop header stays attached to the shell. */
-  .traveler-workspace-header {
-    padding: 0;
-  }
-
-  .traveler-workspace-header .workspace-header-panel {
-    width: 100%;
-    max-width: none;
-    border: 0;
-    border-bottom: var(--token-semantic-borders-default) solid var(--token-semantic-colors-border-subtle);
-    border-radius: 0;
-    box-shadow: none;
-    padding-inline: var(--token-primitive-spacing-6);
   }
 }
 
@@ -1151,19 +1172,14 @@ dialog::backdrop {
   background-color: var(--token-semantic-colors-business-accent);
 }
 
-.vendor-global-header {
-  padding: 0;
-}
-
-.vendor-global-header-panel {
+.vendor-portal-theme .workspace-header-panel.vendor-global-header-panel {
   width: 100%;
   max-width: none !important;
   height: var(--token-semantic-sizes-header-height);
-  padding-inline: var(--token-primitive-spacing-4);
   border: 0;
   border-bottom: 1px solid var(--token-semantic-colors-border-subtle);
-  border-radius: 0 !important;
-  box-shadow: none !important;
+  border-radius: 0 0 var(--token-semantic-radii-control) var(--token-semantic-radii-control);
+  box-shadow: none;
 }
 
 .vendor-portal-search {
@@ -1349,10 +1365,6 @@ dialog::backdrop {
 }
 
 @media (width <= 639px) {
-  .vendor-global-header-panel {
-    padding-inline: var(--token-primitive-spacing-2);
-  }
-
   .vendor-listings-card {
     padding: var(--token-primitive-spacing-3);
   }

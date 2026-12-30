@@ -162,7 +162,7 @@ export default function VendorDashboardPage() {
 
   if (sessionLoading || (hasVendor && bizLoading && businesses.length === 0)) {
     return (
-      <div className="mx-auto max-w-7xl space-y-3">
+      <div className="workspace-page space-y-3">
         <Skeleton height={44} />
         <Skeleton height={88} />
         <Skeleton height={240} />
@@ -568,7 +568,7 @@ export default function VendorDashboardPage() {
 
   return (
     <div
-      className="mx-auto max-w-7xl flex flex-col"
+      className="workspace-page flex flex-col"
       style={{ gap: 'var(--token-semantic-spacing-layout-section)' }}
     >
       <section

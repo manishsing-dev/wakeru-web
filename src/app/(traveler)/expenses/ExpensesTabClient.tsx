@@ -381,7 +381,7 @@ export function ExpensesTabClient() {
   ];
 
   return (
-    <div className="w-full min-w-0 space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">
+    <div className="workspace-page space-y-4">
       {/* Solid Hero Header */}
       <section
         className="relative isolate shrink-0 overflow-hidden border px-4 py-4 sm:px-6 sm:py-5"
@@ -661,7 +661,7 @@ export function ExpensesTabClient() {
       {isPlaceholderData && isFetching ? <p role="status" className="text-xs text-secondary">Updating results… previous results shown until refreshed.</p> : null}
 
       {/* Expense List / Table Container */}
-      <div className="w-full min-w-0 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
+      <div className="w-full min-w-0">
         {isLoading ? (
           <div className="overflow-y-auto">
             <SkeletonList label="Loading expenses…" kind={viewMode === 'table' ? 'table' : 'expense'} />
@@ -695,9 +695,9 @@ export function ExpensesTabClient() {
           <Card
             variant="outlined"
             padding="none"
-            className="flex w-full flex-col overflow-hidden lg:min-h-0 lg:flex-1"
+            className="flex w-full flex-col overflow-hidden"
           >
-            <Table containerClassName="border-0 rounded-none lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
+            <Table containerClassName="border-0 rounded-none">
               <TableHeader className="sticky top-0 z-10">
                 <TableRow>
                   <TableHead>Date</TableHead>
@@ -789,8 +789,6 @@ export function ExpensesTabClient() {
           <TripExpenseTimeline
             expenses={filteredExpenses}
             newestFirst
-            scrollFocusEffect
-            containerClassName="lg:flex-1 lg:min-h-0 lg:overflow-y-auto"
             footerNote={paginationSummary}
             hasNextPage={Boolean(hasNextPage)}
             isFetchingNextPage={isFetchingNextPage}

@@ -55,7 +55,7 @@ export function TripLeaderboardClient({ tripId }: { tripId: string }) {
   const baseCurrency = trip?.baseCurrency || 'INR';
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="workspace-page space-y-6">
       <div className="flex items-center gap-3">
         <Button
           variant="ghost"

@@ -170,7 +170,7 @@ export function AchievementsClient() {
 
   if (isLoading && !hasCached) {
     return (
-      <div className="mx-auto max-w-6xl space-y-5">
+      <div className="workspace-page space-y-5">
         <Skeleton height={96} />
         <Skeleton height={132} />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -201,7 +201,7 @@ export function AchievementsClient() {
   const hiddenAlertsCount = Math.max(0, achievementAlerts.length - 3);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="workspace-page space-y-5">
       <PageHeroBanner
         eyebrow="MILESTONES"
         title="Achievements & Milestones"

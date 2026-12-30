@@ -48,6 +48,7 @@ import { Badge } from '@/design-system/components/Badge';
 import { Button, IconButton } from '@/design-system/components/Button';
 import { GlassCard } from '@/design-system/components/GlassCard';
 import { Input } from '@/design-system/components/Input';
+import { Select } from '@/design-system/components/Select';
 import { Modal } from '@/design-system/components/Modal';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -253,25 +254,20 @@ export function TravelPlanChecklistPanel({
               Add
             </Button>
           </div>
-          <details className="rounded-xl border px-3 py-2" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
+          <details className="@container rounded-xl border px-3 py-2" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
             <summary
               className="cursor-pointer text-xs font-semibold select-none"
               style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
             >
               Optional details (assignee, due date, priority, phase)
             </summary>
-            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-[11px] font-semibold" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+            <div className="mt-2.5 grid grid-cols-1 gap-2 @min-[24rem]:grid-cols-2">
+              <label className="flex min-w-0 flex-col gap-1.5 text-sm font-semibold" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
                 Assigned to
-                <select
+                <Select
                   aria-label="Assigned to"
                   value={newAssignedTo}
                   onChange={(e) => setNewAssignedTo(e.target.value)}
-                  className="rounded-lg border bg-transparent px-2.5 py-1.5 text-xs"
-                  style={{
-                    borderColor: 'var(--token-semantic-colors-border-default)',
-                    color: 'var(--token-semantic-colors-text-primary)',
-                  }}
                 >
                   <option value="">Unassigned (Needs owner)</option>
                   {activeMembers.map((m) => (
@@ -279,7 +275,7 @@ export function TravelPlanChecklistPanel({
                       {m.displayName || m.name || 'Member'}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               <Input
                 label="Due date"
@@ -287,28 +283,23 @@ export function TravelPlanChecklistPanel({
                 value={newDueDate}
                 onChangeText={setNewDueDate}
               />
-              <label className="flex flex-col gap-1 text-[11px] font-semibold" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+              <label className="flex min-w-0 flex-col gap-1.5 text-sm font-semibold" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
                 Priority
-                <select
+                <Select
                   aria-label="Priority"
                   value={newPriority}
                   onChange={(e) =>
                     setNewPriority(e.target.value as 'low' | 'medium' | 'high')
                   }
-                  className="rounded-lg border bg-transparent px-2.5 py-1.5 text-xs"
-                  style={{
-                    borderColor: 'var(--token-semantic-colors-border-default)',
-                    color: 'var(--token-semantic-colors-text-primary)',
-                  }}
                 >
                   <option value="low">Low priority</option>
                   <option value="medium">Medium priority</option>
                   <option value="high">High priority</option>
-                </select>
+                </Select>
               </label>
-              <label className="flex flex-col gap-1 text-[11px] font-semibold" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+              <label className="flex min-w-0 flex-col gap-1.5 text-sm font-semibold" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
                 Trip phase
-                <select
+                <Select
                   aria-label="Phase"
                   value={newCategory}
                   onChange={(e) =>
@@ -316,16 +307,11 @@ export function TravelPlanChecklistPanel({
                       e.target.value as 'before-trip' | 'during-trip' | 'after-trip',
                     )
                   }
-                  className="rounded-lg border bg-transparent px-2.5 py-1.5 text-xs"
-                  style={{
-                    borderColor: 'var(--token-semantic-colors-border-default)',
-                    color: 'var(--token-semantic-colors-text-primary)',
-                  }}
                 >
                   <option value="before-trip">Before trip</option>
                   <option value="during-trip">During trip</option>
                   <option value="after-trip">After trip</option>
-                </select>
+                </Select>
               </label>
             </div>
           </details>
@@ -461,14 +447,9 @@ export function TravelPlanChecklistPanel({
               style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
             >
               Assigned to
-              <select
+              <Select
                 value={editDraft.assignedTo}
                 onChange={(e) => setEditDraft((p) => ({ ...p, assignedTo: e.target.value }))}
-                className="min-h-11 rounded-xl border bg-transparent px-3 text-sm"
-                style={{
-                  borderColor: 'var(--token-semantic-colors-border-default)',
-                  color: 'var(--token-semantic-colors-text-primary)',
-                }}
               >
                 <option value="">Unassigned</option>
                 {activeMembers.map((m) => (
@@ -476,7 +457,7 @@ export function TravelPlanChecklistPanel({
                     {m.displayName || m.name || 'Member'}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <Input
               label="Due date (optional)"
@@ -489,7 +470,7 @@ export function TravelPlanChecklistPanel({
               style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
             >
               Priority
-              <select
+              <Select
                 value={editDraft.priority}
                 onChange={(e) =>
                   setEditDraft((p) => ({
@@ -497,23 +478,18 @@ export function TravelPlanChecklistPanel({
                     priority: e.target.value as 'low' | 'medium' | 'high',
                   }))
                 }
-                className="min-h-11 rounded-xl border bg-transparent px-3 text-sm"
-                style={{
-                  borderColor: 'var(--token-semantic-colors-border-default)',
-                  color: 'var(--token-semantic-colors-text-primary)',
-                }}
               >
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
                 <option value="high">High</option>
-              </select>
+              </Select>
             </label>
             <label
               className="flex flex-col gap-1.5 text-sm font-semibold"
               style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
             >
               Phase
-              <select
+              <Select
                 value={editDraft.category}
                 onChange={(e) =>
                   setEditDraft((p) => ({
@@ -521,16 +497,11 @@ export function TravelPlanChecklistPanel({
                     category: e.target.value as 'before-trip' | 'during-trip' | 'after-trip',
                   }))
                 }
-                className="min-h-11 rounded-xl border bg-transparent px-3 text-sm"
-                style={{
-                  borderColor: 'var(--token-semantic-colors-border-default)',
-                  color: 'var(--token-semantic-colors-text-primary)',
-                }}
               >
                 <option value="before-trip">Before trip</option>
                 <option value="during-trip">During trip</option>
                 <option value="after-trip">After trip</option>
-              </select>
+              </Select>
             </label>
           </div>
         </form>
@@ -879,11 +850,11 @@ export function TravelPlanPackingAndDocs({
                                     const value = String(new FormData(e.currentTarget).get('assignee') || '');
                                     void handleAssignment(categoryId, itemId, value || null, assignedTo);
                                   }}>
-                                    <select aria-label={`Assign ${item.name} to`} name="assignee" defaultValue={assignedTo || ''} key={assignedTo || 'unassigned'} className="max-w-[130px] rounded border bg-transparent">
+                                    <Select aria-label={`Assign ${item.name} to`} name="assignee" defaultValue={assignedTo || ''} key={assignedTo || 'unassigned'} className="max-w-[130px]">
                                       <option value="">Unassigned</option>
                                       {assignmentOptions.map(m => <option key={m.userId} value={m.userId}>{m.displayName || m.name || (m.userId === currentMember?.userId ? 'Me' : 'Traveler')}</option>)}
                                       {assignedTo && !assignmentOptions.some(m => m.userId === assignedTo) ? <option value={assignedTo} disabled>Previous assignee</option> : null}
-                                    </select>
+                                    </Select>
                                     <button disabled={assignPackingMutation.isPending} type="submit" className="ml-1 underline">Save</button>
                                   </form>
                                 </details>
@@ -1071,12 +1042,12 @@ export function TravelPlanPackingAndDocs({
             ))}
           </div>
           {packingScope === 'shared' && assignmentOptions.length > 0 ? (
-            <label className="flex flex-col gap-1 text-xs font-semibold">
+            <label className="flex min-w-0 flex-col gap-1.5 text-sm font-semibold" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
               Assigned traveler (optional)
-              <select aria-label="Assigned traveler" value={packAssignee} onChange={e => setPackAssignee(e.target.value)} className="rounded-xl border bg-transparent p-2">
+              <Select aria-label="Assigned traveler" value={packAssignee} onChange={e => setPackAssignee(e.target.value)}>
                 <option value="">Unassigned</option>
                 {assignmentOptions.map(m => <option key={m.userId} value={m.userId}>{m.displayName || m.name || (m.userId === currentMember?.userId ? 'Me' : 'Traveler')}</option>)}
-              </select>
+              </Select>
             </label>
           ) : null}
           <Input
@@ -1107,23 +1078,18 @@ export function TravelPlanPackingAndDocs({
               style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
             >
               Priority
-              <select
+              <Select
                 value={packPriority}
                 onChange={(e) =>
                   setPackPriority(
                     e.target.value as 'essential' | 'recommended' | 'optional',
                   )
                 }
-                className="min-h-11 rounded-xl border bg-transparent px-3 text-sm"
-                style={{
-                  borderColor: 'var(--token-semantic-colors-border-default)',
-                  color: 'var(--token-semantic-colors-text-primary)',
-                }}
               >
                 <option value="essential">Essential</option>
                 <option value="recommended">Recommended</option>
                 <option value="optional">Optional</option>
-              </select>
+              </Select>
             </label>
           </div>
         </form>
@@ -1165,7 +1131,7 @@ export function TravelPlanPackingAndDocs({
               style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
             >
               Document type
-              <select
+              <Select
                 value={docDraft.type}
                 onChange={(e) =>
                   setDocDraft((p) => ({
@@ -1173,18 +1139,13 @@ export function TravelPlanPackingAndDocs({
                     type: e.target.value as IDocumentDetail['type'],
                   }))
                 }
-                className="min-h-11 rounded-xl border bg-transparent px-3 text-sm"
-                style={{
-                  borderColor: 'var(--token-semantic-colors-border-default)',
-                  color: 'var(--token-semantic-colors-text-primary)',
-                }}
               >
                 {DOCUMENT_TYPES.map((t) => (
                   <option key={t.value} value={t.value}>
                     {t.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <Input
               label="Document number"
@@ -1610,7 +1571,7 @@ export function TravelPlanContactsPanel({
               style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
             >
               Contact type
-              <select
+              <Select
                 value={draft.type}
                 onChange={(e) =>
                   setDraft((p) => ({
@@ -1618,18 +1579,13 @@ export function TravelPlanContactsPanel({
                     type: e.target.value as NonNullable<IContact['type']>,
                   }))
                 }
-                className="min-h-11 rounded-xl border bg-transparent px-3 text-sm"
-                style={{
-                  borderColor: 'var(--token-semantic-colors-border-default)',
-                  color: 'var(--token-semantic-colors-text-primary)',
-                }}
               >
                 {CONTACT_TYPES.map((t) => (
                   <option key={t.value} value={t.value}>
                     {t.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <Input
               label="Name"

@@ -329,7 +329,7 @@ function RemindersPane({
     allReminders.length === 0;
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">
+    <div className="workspace-page space-y-4">
       <PageHeroBanner
         className="shrink-0"
         eyebrow="PRODUCTIVITY"
@@ -348,7 +348,7 @@ function RemindersPane({
         }
       />
 
-      <Typography variant="caption" color="textSecondary">{tripFilterId?'Current trip reminders (up to 100).':pageInfo?'Page '+page+': '+(myReminders?.length??0)+' of '+pageInfo.total+' personal reminders, plus current incoming reminders. Counts and search apply to this page.':(tripFilterId?errorTripReminders:errorMine||errorIncoming)?'Current reminder data unavailable.': 'Loading current reminder counts.'}</Typography>
+      <Card variant="outlined" padding="sm"><Typography variant="caption" color="textSecondary">{tripFilterId?'Current trip reminders (up to 100).':pageInfo?'Page '+page+': '+(myReminders?.length??0)+' of '+pageInfo.total+' personal reminders, plus current incoming reminders. Counts and search apply to this page.':(tripFilterId?errorTripReminders:errorMine||errorIncoming)?'Current reminder data unavailable.': 'Loading current reminder counts.'}</Typography></Card>
       {/* KPIs */}
       <GlassCard variant="prominent" padding="md" className="shrink-0">
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 tabular-nums">
@@ -389,7 +389,7 @@ function RemindersPane({
       </GlassCard>
 
       {/* Search & Filters */}
-      <div className="shrink-0 space-y-3">
+      <Card variant="outlined" padding="sm" className="space-y-3">
         <FilterBar
           searchValue={searchQuery}
           onSearchChange={setSearchQuery}
@@ -428,10 +428,10 @@ function RemindersPane({
           onChange={setFilter}
         />
         </FilterBar>
-        {!tripFilterId&&pageInfo&&(<div className="flex gap-2"><Button size="sm" variant="outline" disabled={page<=1} onClick={()=>setPage(p=>Math.max(1,p-1))}>Previous</Button><Button size="sm" variant="outline" disabled={page*pageInfo.limit>=pageInfo.total} onClick={()=>setPage(p=>p+1)}>Next</Button></div>)}
-      </div>
+        {!tripFilterId&&pageInfo&&(page>1||pageInfo.total>pageInfo.limit)&&(<div className="flex gap-2"><Button size="sm" variant="outline" disabled={page<=1} onClick={()=>setPage(p=>Math.max(1,p-1))}>Previous</Button><Button size="sm" variant="outline" disabled={page*pageInfo.limit>=pageInfo.total} onClick={()=>setPage(p=>p+1)}>Next</Button></div>)}
+      </Card>
 
-      <div className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+      <div className="min-w-0">
         {isLoading ? (
           <div className="space-y-3">
             <Skeleton height={100} />

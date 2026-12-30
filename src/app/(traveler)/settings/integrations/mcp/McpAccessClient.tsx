@@ -544,7 +544,7 @@ export function McpAccessClient() {
   }, [operationDescriptors]);
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-7xl space-y-6 overflow-x-hidden pb-16">
+    <div className="workspace-page space-y-6 overflow-x-hidden pb-16">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs">
           <Link

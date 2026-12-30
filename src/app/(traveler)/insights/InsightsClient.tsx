@@ -293,7 +293,7 @@ export function InsightsClient({ initialTripId }: { initialTripId?: string }) {
 
   if (isLoading) {
     return (
-      <div className="mx-auto max-w-6xl space-y-4">
+      <div className="workspace-page space-y-4">
         <Skeleton height={120} />
         <Skeleton height={160} />
         <Skeleton height={260} />
@@ -305,7 +305,7 @@ export function InsightsClient({ initialTripId }: { initialTripId?: string }) {
   // partition. They cannot be used as a fallback for mixed or unknown analytics.
   if (period.mixed || period.status !== 'ready') {
     return (
-      <div className="mx-auto max-w-6xl space-y-6">
+      <div className="workspace-page space-y-6">
         <PageHeroBanner eyebrow="INTELLIGENCE · PRO" title="Spending Insights"
           subtitle="Monetary insights require comparable currencies."
           actions={<Button variant="glass" size="sm" onClick={()=>router.push('/analytics')}>Full Analytics</Button>} />
@@ -325,7 +325,7 @@ export function InsightsClient({ initialTripId }: { initialTripId?: string }) {
   const changePct = quickStats?.spendingChange ?? 0;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="workspace-page space-y-6">
       <PageHeroBanner
         eyebrow="INTELLIGENCE · PRO"
         title="Spending Insights"

@@ -221,7 +221,7 @@ function LeadWorkspace({ id, scope, region,zone }: { id: string; scope: QuerySco
   const selectedEmail = contactEmail(selectedLead?.travelerEmail);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
+    <div className="workspace-page space-y-4">
       <PageHeader
         pattern
         eyebrow="Customer Inquiries"

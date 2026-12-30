@@ -5,6 +5,7 @@ import { formatCurrency, getCategoryMeta } from '@/lib/formatters';
 import { useRegionStore } from '@/stores/region.store';
 import { Badge, type BadgeVariant } from './Badge';
 import { LedgerPaginationFooter } from './LedgerPaginationFooter';
+import { useCardSurfaceClass } from './GlassCard';
 
 export interface TransactionTimelineItem<T> {
   id: string;
@@ -129,6 +130,7 @@ export function TransactionTimeline<T>({
   onItemClick,
   onLoadMore,
 }: TransactionTimelineProps<T>) {
+  const surfaceClass = useCardSurfaceClass();
   const locale = useRegionStore((state) => state.locale);
   const timeZone = useRegionStore((state) => state.timezone);
 
@@ -363,12 +365,7 @@ export function TransactionTimeline<T>({
 
   return (
     <div
-      className={`relative w-full rounded-2xl border p-4 sm:p-5 backdrop-blur-md${scrollFocusEffect ? ' expense-scroll-focus' : ''} ${containerClassName}`}
-      style={{
-        backgroundColor: 'color-mix(in oklab, var(--token-semantic-colors-surface-raised) 86%, transparent)',
-        borderColor: 'var(--token-semantic-colors-border-subtle)',
-        boxShadow: 'var(--token-semantic-shadows-card)',
-      }}
+      className={`relative w-full rounded-[var(--token-semantic-radii-card)] ${surfaceClass} p-4 sm:p-5${scrollFocusEffect ? ' expense-scroll-focus' : ''} ${containerClassName}`}
     >
       {timelineBody}
     </div>

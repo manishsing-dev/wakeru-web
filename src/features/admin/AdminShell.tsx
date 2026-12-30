@@ -381,14 +381,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           {/* Right Column: Sticky Topbar + Main Content */}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <header
-              className="sticky top-0 shrink-0 border-b border-subtle bg-surface-raised safe-pt safe-pl safe-pr"
+              className="admin-workspace-header sticky top-0 shrink-0 bg-surface-raised safe-pt safe-pl safe-pr"
               style={{ zIndex: 'var(--token-semantic-z-index-dropdown)' }}
             >
               <div
                 className="relative isolate flex min-w-0 items-center justify-between gap-2 overflow-hidden sm:gap-3"
                 style={{
                   height: 'var(--token-semantic-sizes-header-height)',
-                  paddingInline: 'var(--token-primitive-spacing-4)',
                 }}
               >
                 <BackgroundPattern
@@ -526,7 +525,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             </header>
 
             <main className="app-scroll-region min-h-0 min-w-0 flex-1 overflow-x-clip px-3 py-4 pb-[calc(var(--token-semantic-sizes-bottom-bar-height)+var(--token-semantic-spacing-safe-bottom)+var(--token-primitive-spacing-4))] sm:px-6 md:py-4 md:pb-4">
-              <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col">
+              <div className="workspace-page flex min-h-full flex-col">
                 {children}
               </div>
             </main>

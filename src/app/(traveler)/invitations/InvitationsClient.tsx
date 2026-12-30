@@ -227,8 +227,8 @@ function InvitationsPane({
   };
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4">
+    <div className="workspace-page space-y-4">
+      <div className="card-solid flex shrink-0 flex-wrap items-center justify-between gap-4 rounded-[var(--token-semantic-radii-card)] p-4 sm:p-5">
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"
@@ -293,7 +293,7 @@ function InvitationsPane({
         />
       </div>
 
-      <div className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+      <div className="min-w-0">
         {activeTab === 'received' ? (
         isLoading ? (
           <div className="space-y-3">
@@ -311,13 +311,13 @@ function InvitationsPane({
             onRetry={() => void refetch()}
           />
         ) : pendingInvites.length === 0 ? (
-          <EmptyState
+          <GlassCard variant="outlined" padding="lg"><EmptyState
             icon="mail"
             title="No pending invitations"
             description="When a friend invites you to collaborate on a trip, it will show up here."
             actionLabel="Join with Invite Code"
             onAction={() => router.push('/trips/join')}
-          />
+          /></GlassCard>
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {pendingInvites.map((inv) => {
@@ -405,13 +405,13 @@ function InvitationsPane({
             <Skeleton height={96} />
           </div>
         ) : sentInvitations.length === 0 ? (
-          <EmptyState
+          <GlassCard variant="outlined" padding="lg"><EmptyState
             icon="send"
             title="No sent invitations"
             description="Send a direct invitation to add a friend to one of your trips."
             actionLabel="Send Invite"
             onAction={() => setSendModalOpen(true)}
-          />
+          /></GlassCard>
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {sentInvitations.map((inv) => {
@@ -472,11 +472,11 @@ function InvitationsPane({
           <Skeleton height={96} />
         </div>
       ) : adminJoinRequests.length === 0 ? (
-        <EmptyState
+        <GlassCard variant="outlined" padding="lg"><EmptyState
           icon="users"
           title="No pending join requests"
           description="Requests from travelers using your trip invite codes will appear here for approval."
-        />
+        /></GlassCard>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {adminJoinRequests.map((req) => {

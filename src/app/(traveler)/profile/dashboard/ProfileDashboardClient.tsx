@@ -62,7 +62,7 @@ export function ProfileDashboardClient() {
 
   if (isLoading && !hasCached) {
     return (
-      <div className="mx-auto max-w-5xl space-y-4">
+      <div className="workspace-page space-y-4">
         <Skeleton height={48} />
         <Skeleton height={160} />
         <Skeleton height={240} />
@@ -89,7 +89,7 @@ export function ProfileDashboardClient() {
   const completedTrips = dashboard?.recentlyCompleted || [];
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="workspace-page space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Button

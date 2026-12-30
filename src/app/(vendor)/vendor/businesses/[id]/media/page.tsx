@@ -196,7 +196,7 @@ export default function BusinessMediaPage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
+    <div className="workspace-page space-y-4">
       <PageHeader
         pattern
         eyebrow="Gallery & Cover"

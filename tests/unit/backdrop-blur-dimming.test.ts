@@ -60,7 +60,7 @@ test('Planner renders over transparent layout with GlassCard panels and bounded 
   assert.match(prep, /max-h-\[300px\][\s\S]*?overflow-y-auto/);
 });
 
-test('Notifications and list pages lock page height on desktop and scroll only the list container', () => {
+test('Notifications and settlements retain internal scrolling; friends uses full-width natural-height panels', () => {
   const notifications = fs.readFileSync(
     path.join(process.cwd(), 'src/app/(traveler)/notifications/NotificationsClient.tsx'),
     'utf8',
@@ -74,9 +74,12 @@ test('Notifications and list pages lock page height on desktop and scroll only t
     'utf8',
   );
 
-  for (const src of [notifications, settlements, friends]) {
+  for (const src of [notifications, settlements]) {
     assert.match(src, /lg:h-\[calc\(100dvh-7\.5rem\)\][\s\S]*?lg:overflow-hidden/);
     assert.match(src, /lg:overflow-y-auto/);
   }
+  assert.match(friends, /className="workspace-page space-y-4"/);
+  assert.doesNotMatch(friends, /lg:h-\[calc\(100dvh-7\.5rem\)\]/);
+  assert.match(friends, /items-start gap-4 lg:grid-cols-12/);
   assert.match(notifications, /<GlassCard[\s\S]*?pattern="header"/);
 });

@@ -168,7 +168,7 @@ export function ReceiptsClient({ initialTripId }: { initialTripId?: string }) {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="workspace-page space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Button
