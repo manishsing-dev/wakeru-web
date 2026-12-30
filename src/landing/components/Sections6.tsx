@@ -1,6 +1,6 @@
 'use client';
 import { useState } from "react";
-import { SectionHead, Reveal, Avatar, inr, CountUp, CardPattern, AmbientMist, type CardPatternKind } from "../lib/ui";
+import { SectionHead, Reveal, Avatar, inr, CountUp, CardPattern, type CardPatternKind } from "../lib/ui";
 import { IconCheck, IconCross, IconArrow, IconLock, IconUserCtl, IconShield, IconDevice, IconEye, IconDownload, IconPlane } from "../lib/icons";
 
 /* ================= COMPARISON ================= */
@@ -10,7 +10,6 @@ const TRIPSPLIT_DOES = ["Plan trips", "Track expenses", "Split intelligently", "
 export function Comparison() {
   return (
     <section id="compare" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist flip />
       <div className="absolute inset-0 dots-light opacity-50" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
@@ -79,7 +78,6 @@ const STEPS = [
 export function HowItWorks() {
   return (
     <section id="how" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist />
       <div className="absolute inset-0 topo" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
@@ -92,7 +90,7 @@ export function HowItWorks() {
           {/* route line */}
           <svg className="absolute left-0 right-0 top-[26px] w-full h-10 hidden md:block" viewBox="0 0 1200 40" preserveAspectRatio="none" aria-hidden>
             <path d="M20 20 C 200 -10, 400 50, 600 20 S 1000 -10, 1180 20" fill="none" stroke="var(--landing-primary)" strokeWidth="2.5" strokeDasharray="8 9" className="anim-dash" strokeLinecap="round" opacity="0.65" />
-            <g style={{ animation: "planePulse 2.4s ease-in-out infinite" }}>
+            <g>
               <path d="M1150 12 l26 8 -26 8 6 -8z" fill="#FFB350" transform="rotate(4 1160 20)" />
             </g>
           </svg>
@@ -223,7 +221,6 @@ export function Mobile() {
 
   return (
     <section id="mobile" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist flip />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <div className="grid lg:grid-cols-2 gap-14 items-center">
           <div className="order-2 lg:order-1">
@@ -281,7 +278,7 @@ export function Mobile() {
                     <div key={screen} className="h-full pt-8">
                       <PhoneScreen screen={screen} />
                     </div>
-                    <div className="absolute bottom-0 inset-x-0 h-14 bg-cream backdrop-blur border-t border-ink/10 grid place-items-center">
+                    <div className="absolute bottom-0 inset-x-0 h-14 bg-cream border-t border-ink/10 grid place-items-center">
                       <span className="h-1 w-24 rounded-full bg-paper" />
                     </div>
                   </div>
@@ -307,7 +304,6 @@ const TRUST = [
 export function Security() {
   return (
     <section id="security" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist />
       <div className="absolute inset-0 dots-light opacity-50" aria-hidden />
       <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8 py-20">
         <div className="grid lg:grid-cols-[0.9fr_1.1fr] gap-12 items-center">

@@ -1,6 +1,6 @@
 'use client';
 import { useState } from "react";
-import { SectionHead, Reveal, MaskLines, WaveBands, CardPattern, AmbientMist, type CardPatternKind } from "../lib/ui";
+import { SectionHead, Reveal, MaskLines, WaveBands, CardPattern, type CardPatternKind } from "../lib/ui";
 import {
   IconArrow, IconCheck, IconRoute, IconReceipt, IconSplit, IconWallet, IconChart, IconUsers,
   IconCamera, IconMap, IconCompass, IconBell, IconTrophy, IconMedal, IconPin, IconSpark,
@@ -47,7 +47,6 @@ const CREW_SCENARIOS: Array<{
 export function Testimonials() {
   return (
     <section id="stories" className="relative landing-section-mist text-ink border-t border-slate-200 overflow-hidden">
-      <AmbientMist flip />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
           kicker="Built for real workflows"
@@ -110,7 +109,6 @@ const FEATURES: { icon: React.ReactNode; title: string; copy: string }[] = [
 export function FeatureGrid() {
   return (
     <section id="all-features" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
           dark={false}
@@ -142,7 +140,6 @@ export function FeatureGrid() {
 export function Pricing() {
   return (
     <section id="pricing" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist flip />
       <div className="absolute inset-0 dots-light opacity-60" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
@@ -255,7 +252,6 @@ export function Faq() {
   const [open, setOpen] = useState(0);
   return (
     <section id="faq" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist />
       <div className="absolute inset-0 dots-light opacity-50" aria-hidden />
       <div className="relative z-10 mx-auto max-w-4xl px-5 sm:px-8 py-16 lg:py-22">
         <SectionHead
@@ -300,20 +296,19 @@ export function FinalCta() {
       className="relative overflow-hidden"
       style={{
         background:
-          'linear-gradient(135deg, #ffffff 0%, color-mix(in oklab, var(--landing-primary) 9%, #f8fafc) 100%)',
+          'linear-gradient(135deg, var(--landing-canvas) 0%, var(--landing-surface) 100%)',
       }}
     >
       <picture className="absolute inset-0 pointer-events-none">
         <source type="image/webp" srcSet="/landing-cta-480.webp 480w, /landing-cta-768.webp 768w, /landing-cta-1260.webp 1260w" sizes="100vw" />
         {/* Decorative local image, original PNG retained only as a format fallback. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={IMG.ctaFinal} alt="" aria-hidden loading="lazy" decoding="async" className="h-full w-full object-cover opacity-55" />
       </picture>
       <div
         className="absolute inset-0"
         style={{
           background:
-            'linear-gradient(to top, rgba(255,255,255,0.92) 0%, color-mix(in oklab, var(--landing-primary) 8%, rgba(255,255,255,0.78)) 55%, rgba(255,255,255,0.68) 100%)',
+            'linear-gradient(to top, color-mix(in srgb, var(--landing-canvas) 94%, transparent) 0%, color-mix(in srgb, var(--landing-canvas) 82%, transparent) 55%, color-mix(in srgb, var(--landing-canvas) 70%, transparent) 100%)',
         }}
       />
       <CardPattern kind="sun" />

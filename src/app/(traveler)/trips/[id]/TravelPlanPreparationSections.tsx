@@ -45,7 +45,7 @@ import type {
 import type { ITripMember } from '@/types/trip.types';
 import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
-import { Button } from '@/design-system/components/Button';
+import { Button, IconButton } from '@/design-system/components/Button';
 import { GlassCard } from '@/design-system/components/GlassCard';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
@@ -411,15 +411,14 @@ export function TravelPlanChecklistPanel({
                     >
                       <AppIcon name="pencil" size={13} />
                     </Button>
-                    <Button
+                    <IconButton
                       variant="ghost"
                       size="sm"
-                      aria-label={`Delete ${entry.item}`}
+                      label={`Delete ${entry.item}`}
+                      icon={<AppIcon name="trash-2" size={13} />}
                       loading={deleteMutation.isPending}
                       onClick={() => handleDelete(entry)}
-                    >
-                      <AppIcon name="trash-2" size={13} />
-                    </Button>
+                    />
                   </div>
                 ) : null}
               </div>
@@ -892,15 +891,14 @@ export function TravelPlanPackingAndDocs({
                             </div>
                           ) : null}
                           {canEdit && packingAuthorized && categoryId && itemId ? (
-                            <Button
+                            <IconButton
                               variant="ghost"
                               size="sm"
-                              aria-label={`Remove ${item.name}`}
+                              label={`Remove ${item.name}`}
+                              icon={<AppIcon name="trash-2" size={12} />}
                               loading={deletePackingMutation.isPending}
                               onClick={() => void handlePackingAction(categoryId, itemId, 'delete')}
-                            >
-                              <AppIcon name="trash-2" size={12} />
-                            </Button>
+                            />
                           ) : null}
                         </div>
                       );

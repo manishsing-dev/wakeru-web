@@ -1,6 +1,6 @@
 'use client';
 import { useState } from "react";
-import { SectionHead, Reveal, inr, Avatar, CardPattern, AmbientMist, type CardPatternKind } from "../lib/ui";
+import { SectionHead, Reveal, inr, Avatar, CardPattern, type CardPatternKind } from "../lib/ui";
 import {
   IconCheck, IconArrow, IconPin, IconShield, IconLock, IconTicket,
 } from "../lib/icons";
@@ -54,7 +54,6 @@ export function VendorCommerce() {
 
   return (
     <section id="vendor" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist />
       <div className="absolute inset-0 dots-light opacity-50" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <div className="grid lg:grid-cols-[1fr_1fr] gap-14 items-start">
@@ -280,7 +279,6 @@ export function SmartKey() {
 
   return (
     <section id="smartkey" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist flip />
       <div className="absolute inset-0 topo" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <div className="grid lg:grid-cols-2 gap-14 items-center">
@@ -400,7 +398,6 @@ const AUDIT_SCHEMA = [
 export function AdminConsole() {
   return (
     <section id="admin" className="relative landing-section-mist text-ink border-t border-slate-200 overflow-hidden">
-      <AmbientMist />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
           dark={false}
@@ -536,7 +533,6 @@ const COMPARISON = [
 export function DirectBooking() {
   return (
     <section id="book" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist flip />
       <div className="absolute inset-0 dots-light opacity-50" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <div className="grid lg:grid-cols-[1fr_1fr] gap-14 items-start">

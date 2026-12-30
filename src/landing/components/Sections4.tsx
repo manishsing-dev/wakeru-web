@@ -1,6 +1,6 @@
 'use client';
 import { useState } from "react";
-import { SectionHead, Reveal, Avatar, CardPattern, AmbientMist, inr, Dot } from "../lib/ui";
+import { SectionHead, Reveal, Avatar, CardPattern, inr, Dot } from "../lib/ui";
 import { IconPin, IconLink, IconCheck, IconBell, IconCalendar, IconUsers } from "../lib/icons";
 
 /* ================= MAP ================= */
@@ -28,7 +28,6 @@ export function MapSection() {
 
   return (
     <section id="explore" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
           dark={false}
@@ -99,7 +98,7 @@ export function MapSection() {
                 {/* stops */}
                 {STOPS.map((p, i) => (
                   <g key={p.id} onClick={() => setSel(i)} className="cursor-pointer" role="button" aria-label={`Select ${p.name}`}>
-                    {i === sel && <circle cx={p.x} cy={p.y} r="20" fill="var(--landing-primary)" opacity="0.25" style={{ animation: "pingSoft 2s ease-out infinite" }} />}
+                    {i === sel && <circle cx={p.x} cy={p.y} r="20" fill="var(--landing-primary)" opacity="0.25" />}
                     <circle cx={p.x} cy={p.y} r={i === sel ? 15 : 12} fill={i === sel ? "var(--landing-primary)" : "#fcf8ee"} stroke={i === sel ? "#fcf8ee" : "var(--landing-primary)"} strokeWidth="3" className="transition-all duration-300" />
                     <text x={p.x} y={p.y + 4.5} textAnchor="middle" fontSize="12" fontWeight="700" fontFamily="IBM Plex Mono" fill={i === sel ? "#fcf8ee" : "var(--landing-primary)"}>
                       {p.n}
@@ -179,7 +178,6 @@ export function Friends() {
 
   return (
     <section id="friends" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist flip />
       <div className="absolute inset-0 dots-light opacity-70" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
@@ -283,7 +281,6 @@ export function Reminders() {
 
   return (
     <section id="reminders" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist />
       <div className="absolute inset-0 dots-light opacity-50" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <div className="grid lg:grid-cols-2 gap-14 items-center">

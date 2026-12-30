@@ -1,6 +1,6 @@
 'use client';
 import { useState } from "react";
-import { SectionHead, Reveal, inr, MaskLines, BtnLink, CardPattern, AmbientMist, type CardPatternKind } from "../lib/ui";
+import { SectionHead, Reveal, inr, MaskLines, BtnLink, CardPattern, type CardPatternKind } from "../lib/ui";
 import { IconArrow, IconTrophy, IconSpark, IconMedal, IconCompass } from "../lib/icons";
 import storyStyles from "./PassportPreview.module.css";
 
@@ -15,7 +15,6 @@ export function Insights() {
 
   return (
     <section id="insights" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist flip />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
           dark={false}
@@ -112,7 +111,6 @@ export function Achievements() {
 
   return (
     <section id="achievements" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist />
       <div className="absolute inset-0 topo" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
@@ -250,7 +248,6 @@ const YEAR_DIMENSIONS: { title: string; subtitle: string; icon: string; pattern:
 export function YearReview() {
   return (
     <section id="year" className="relative landing-section-mist text-ink border-t border-slate-200 overflow-hidden">
-      <AmbientMist />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16 text-center">
         <Reveal>
           <p className="font-mono text-[11px] uppercase tracking-[0.28em] text-coral flex items-center justify-center gap-3">

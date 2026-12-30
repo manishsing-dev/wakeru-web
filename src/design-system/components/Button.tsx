@@ -108,6 +108,20 @@ const SIZE_STYLES: Record<ButtonSize, CSSProperties> = {
   },
 };
 
+/** A single decorative busy indicator; the button owns its accessible busy state. */
+function ButtonLoadingIndicator() {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-block shrink-0 motion-safe:animate-spin rounded-full border-2 border-current border-t-transparent"
+      style={{
+        width: 'var(--token-semantic-sizes-icon-sm)',
+        height: 'var(--token-semantic-sizes-icon-sm)',
+      }}
+    />
+  );
+}
+
 export function Button({
   children,
   title,
@@ -173,14 +187,7 @@ export function Button({
       {...(rest as Omit<HTMLMotionProps<'button'>, 'style' | 'type' | 'disabled' | 'onClick'>)}
     >
       {isBusy ? (
-        <span
-          aria-hidden="true"
-          className="inline-block animate-spin rounded-full border-2 border-current border-t-transparent"
-          style={{
-            width: 'var(--token-semantic-sizes-icon-sm)',
-            height: 'var(--token-semantic-sizes-icon-sm)',
-          }}
-        />
+        <ButtonLoadingIndicator />
       ) : (
         leftIcon
       )}
@@ -197,8 +204,10 @@ export function PrimaryButton(props: Omit<ButtonProps, 'variant'>) {
 export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'style'> {
   icon: React.ReactNode;
   label: string;
-  variant?: 'default' | 'ghost' | 'primary' | 'danger';
+  variant?: 'default' | 'ghost' | 'primary' | 'danger' | 'glass';
   size?: ButtonSize;
+  loading?: boolean;
+  isLoading?: boolean;
   onPress?: () => void;
   style?: CSSProperties;
 }
@@ -208,6 +217,8 @@ export function IconButton({
   label,
   variant = 'default',
   size = 'md',
+  loading = false,
+  isLoading = false,
   className = '',
   disabled = false,
   onClick,
@@ -216,6 +227,8 @@ export function IconButton({
   ...rest
 }: IconButtonProps) {
   const reducedMotion = useReducedMotion();
+  const isBusy = Boolean(loading || isLoading);
+  const isDisabled = Boolean(disabled || isBusy);
 
   const iconVariantStyles: Record<NonNullable<IconButtonProps['variant']>, CSSProperties> = {
     default: {
@@ -223,6 +236,7 @@ export function IconButton({
       color: 'var(--token-semantic-colors-text-primary)',
       border: 'var(--token-semantic-borders-default) solid var(--token-semantic-colors-border-default)',
     },
+    glass: VARIANT_STYLES.glass,
     ghost: {
       backgroundColor: 'transparent',
       color: 'var(--token-semantic-colors-text-secondary)',
@@ -252,25 +266,27 @@ export function IconButton({
       type="button"
       aria-label={label}
       title={label}
-      disabled={disabled}
+      disabled={isDisabled}
+      aria-busy={isBusy || undefined}
       onClick={(e) => {
-        if (disabled) return;
+        if (isDisabled) return;
         onClick?.(e);
         onPress?.();
       }}
-      whileTap={reducedMotion || disabled ? undefined : { scale: 0.94 }}
+      whileTap={reducedMotion || isDisabled ? undefined : { scale: 0.94 }}
       className={`inline-flex items-center justify-center rounded-full cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${className}`}
       style={{
         width: dim,
         height: dim,
         outlineColor: 'var(--token-semantic-colors-focus-ring)',
-        opacity: disabled ? 'var(--token-semantic-opacity-disabled)' : 'var(--token-primitive-opacity-opaque)',
+        opacity: isDisabled ? 'var(--token-semantic-opacity-disabled)' : 'var(--token-primitive-opacity-opaque)',
         ...iconVariantStyles[variant],
+        ...(isDisabled ? { cursor: 'not-allowed', boxShadow: 'none' } : {}),
         ...style,
       }}
       {...(rest as Omit<HTMLMotionProps<'button'>, 'style' | 'type' | 'disabled' | 'onClick'>)}
     >
-      {icon}
+      {isBusy ? <ButtonLoadingIndicator /> : icon}
     </motion.button>
   );
 }

@@ -1,5 +1,5 @@
 'use client';
-import { SectionHead, Reveal, MaskLines, Avatar, WaveBands, CardPattern, AmbientMist, type CardPatternKind, useInView, inr } from "../lib/ui";
+import { SectionHead, Reveal, MaskLines, Avatar, WaveBands, CardPattern, type CardPatternKind, useInView, inr } from "../lib/ui";
 import { IconSplit, IconRoute, IconWallet, IconUsers, IconChart, IconTrophy, IconBell, IconCompass, IconCamera } from "../lib/icons";
 
 /* ================= PROBLEM ================= */
@@ -15,7 +15,6 @@ const MESSAGES = [
 export function Problem() {
   return (
     <section id="problem" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist flip />
       <div className="absolute inset-0 dots-light opacity-60" aria-hidden />
       {/* scribble route */}
       <svg className="absolute -right-24 top-12 w-[380px] text-coral/25 hidden lg:block" viewBox="0 0 400 300" fill="none" aria-hidden>
@@ -303,7 +302,6 @@ const MODULES: {
 export function ValueModules() {
   return (
     <section id="features" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist />
       <div className="absolute inset-0 topo" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
@@ -337,7 +335,7 @@ export function ValueModules() {
   );
 }
   // 'use client';
-  // import { SectionHead, Reveal, MaskLines, Avatar, WaveBands, CardPattern, AmbientMist, type CardPatternKind, useInView, inr } from "../lib/ui";
+  // import { SectionHead, Reveal, MaskLines, Avatar, WaveBands, CardPattern, type CardPatternKind, useInView, inr } from "../lib/ui";
   // import { IconSplit, IconRoute, IconWallet, IconUsers, IconChart, IconTrophy, IconBell, IconCompass, IconCamera } from "../lib/icons";
 
   // /* ================= PROBLEM ================= */

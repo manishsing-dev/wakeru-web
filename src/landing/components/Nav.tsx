@@ -13,7 +13,6 @@ const LINKS = [
 ];
 
 export default function Nav() {
-  const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const [pastHero, setPastHero] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -21,13 +20,23 @@ export default function Nav() {
   const closeButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const onScroll = () => {
-      setScrolled(window.scrollY > 24);
-      setPastHero(window.scrollY > 640);
+    const hero = document.getElementById("top");
+    if (!hero || typeof IntersectionObserver === "undefined") return;
+    const mobile = window.matchMedia("(max-width: 1279px)");
+    let observer: IntersectionObserver | undefined;
+    const update = () => {
+      observer?.disconnect();
+      observer = undefined;
+      if (!mobile.matches) return;
+      observer = new IntersectionObserver(([entry]) => {
+        if (entry) setPastHero(!entry.isIntersecting && entry.boundingClientRect.bottom <= 0);
+      });
+      observer.observe(hero);
     };
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    const onMedia = () => { setPastHero(false); update(); };
+    update();
+    mobile.addEventListener("change", onMedia);
+    return () => { observer?.disconnect(); mobile.removeEventListener("change", onMedia); };
   }, []);
 
   useEffect(() => {
@@ -62,11 +71,7 @@ export default function Nav() {
         className="fixed top-3 sm:top-5 inset-x-0 z-50 px-3 sm:px-6 pointer-events-none"
       >
         <nav
-          className={`pointer-events-auto mx-auto flex items-center justify-between gap-4 rounded-full border px-4 sm:px-8 transition-all duration-500 ${
-            scrolled
-              ? "max-w-6xl h-[60px] bg-white/95 backdrop-blur-xl border-slate-200/90 shadow-[0_14px_38px_-16px_rgb(15_23_42/0.14)]"
-              : "max-w-7xl h-[64px] bg-white/90 backdrop-blur-lg border-slate-200/80 shadow-[0_10px_30px_-16px_rgb(15_23_42/0.1)]"
-          }`}
+          className="landing-main-nav pointer-events-auto mx-auto flex max-w-7xl h-[64px] items-center justify-between gap-4 rounded-full border px-4 sm:px-8"
           aria-label="Main"
         >
           <a href="#top" className="flex items-center gap-2.5 group" aria-label="Wakeru home">
@@ -126,7 +131,7 @@ export default function Nav() {
           open ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
         }`}
       >
-        <div className="absolute inset-0 bg-ink/35 backdrop-blur-sm" onClick={() => setOpen(false)} />
+        <div className="absolute inset-0 bg-ink/35" onClick={() => setOpen(false)} />
         <div
           id="landing-mobile-menu" ref={drawer} role="dialog" aria-modal="true" aria-label="Navigation menu"
           className={`absolute inset-y-0 right-0 w-[86%] max-w-sm bg-paper border-l border-ink/10 p-7 flex flex-col overflow-y-auto transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
@@ -186,14 +191,14 @@ export default function Nav() {
       {/* sticky mobile CTA */}
       <div
         aria-hidden={!pastHero || open}
-        className={`fixed bottom-4 inset-x-4 z-[60] xl:hidden transition-all duration-500 ${
+        className={`fixed bottom-4 inset-x-4 z-[60] xl:hidden transition-[transform,opacity] duration-200 ${
           pastHero && !open ? "translate-y-0 opacity-100" : "translate-y-24 opacity-0 pointer-events-none"
         }`}
       >
         <a
           href="/dashboard"
           tabIndex={pastHero && !open ? 0 : -1}
-          className="flex items-center justify-between gap-3 rounded-full bg-paper/95 backdrop-blur-xl border border-ink/10 px-5 py-3 shadow-[0_18px_50px_-12px_rgb(16_27_43/0.2)]"
+          className="landing-fixed-cta flex items-center justify-between gap-3 rounded-full border px-5 py-3"
         >
           <span className="flex items-center gap-2.5">
             <Logo size={26} />

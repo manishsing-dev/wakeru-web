@@ -1,24 +1,10 @@
 'use client';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from "react";
 
 import { observeLandingVisibility } from "./visibility";
 
 /* ---------- helpers ---------- */
 export const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
-
-function subscribeReducedMotion(callback: () => void) {
-  const mql = window.matchMedia("(prefers-reduced-motion: reduce)");
-  mql.addEventListener("change", callback);
-  return () => mql.removeEventListener("change", callback);
-}
-
-export function usePrefersReduced() {
-  return useSyncExternalStore(
-    subscribeReducedMotion,
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-    () => false,
-  );
-}
 
 export function useInView<T extends HTMLElement>(threshold = 0.18, once = true) {
   const ref = useRef<T | null>(null);
@@ -100,47 +86,25 @@ export function MaskLines({
   );
 }
 
-/* ---------- animated counter ---------- */
+/* ---------- stable demo counter ---------- */
 export function CountUp({
   to,
   prefix = "",
   suffix = "",
-  duration = 1500,
   decimals = 0,
-  immediate = false,
   className = "",
 }: {
   to: number;
   prefix?: string;
   suffix?: string;
-  duration?: number;
   decimals?: number;
-  immediate?: boolean;
   className?: string;
 }) {
-  const { ref, on } = useInView<HTMLSpanElement>(0.4);
-  const reduced = usePrefersReduced();
-  // Initialize to `to` so SSR / initial crawls never render 0 or 0% before intersection triggers.
-  const [val, setVal] = useState(to);
-  const raf = useRef(0);
-  useEffect(() => {
-    if (immediate) return;
-    if (!on || reduced) return;
-    const t0 = performance.now();
-    const tick = (t: number) => {
-      const p = Math.min(1, (t - t0) / duration);
-      setVal(to * (1 - Math.pow(1 - p, 3)));
-      if (p < 1) raf.current = requestAnimationFrame(tick);
-    };
-    raf.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf.current);
-  }, [on, to, duration, reduced, immediate]);
-  const effectiveVal = immediate || reduced || !on ? to : val;
   const display = decimals
-    ? effectiveVal.toFixed(decimals)
-    : Math.round(effectiveVal).toLocaleString("en-IN");
+    ? to.toFixed(decimals)
+    : Math.round(to).toLocaleString("en-IN");
   return (
-    <span ref={ref} className={className}>
+    <span className={className}>
       {prefix}
       {display}
       {suffix}
@@ -247,18 +211,6 @@ export function Avatar({
 /* ---------- layered theme-token card & section patterns ---------- */
 export type CardPatternKind = "waves" | "sun" | "dunes" | "rings";
 
-export function AmbientMist({ flip = false }: { flip?: boolean }) {
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 select-none"
-      style={{
-        background: `radial-gradient(ellipse 65% 65% at ${flip ? "88%" : "12%"} 22%, color-mix(in oklab, var(--landing-primary) 8%, transparent) 0%, transparent 82%)`,
-      }}
-    />
-  );
-}
-
 export function WaveBands({
   variant = "card",
   flip = false,
@@ -270,8 +222,8 @@ export function WaveBands({
 }) {
   const opacities =
     variant === "section"
-      ? [0.04, 0.07, 0.105, 0.14]
-      : [0.045, 0.085, 0.125, 0.175];
+      ? [0.025, 0.04, 0.06, 0.08]
+      : [0.025, 0.045, 0.065, 0.09];
 
   return (
     <div
@@ -335,21 +287,21 @@ export function CardPattern({
           className={`h-full w-full ${flip ? "-scale-x-100" : ""}`}
         >
           {/* Layered theme-token rising sun circles & orbital ring */}
-          <circle cx="290" cy="195" r="145" fill="var(--landing-primary)" fillOpacity="0.04" />
-          <circle cx="290" cy="195" r="110" fill="var(--landing-primary)" fillOpacity="0.065" />
-          <circle cx="290" cy="195" r="76" fill="var(--landing-primary)" fillOpacity="0.095" />
-          <circle cx="290" cy="195" r="44" fill="var(--landing-primary)" fillOpacity="0.14" />
+          <circle cx="290" cy="195" r="145" fill="var(--landing-primary)" fillOpacity="0.024" />
+          <circle cx="290" cy="195" r="110" fill="var(--landing-primary)" fillOpacity="0.039" />
+          <circle cx="290" cy="195" r="76" fill="var(--landing-primary)" fillOpacity="0.057" />
+          <circle cx="290" cy="195" r="44" fill="var(--landing-primary)" fillOpacity="0.084" />
           <circle
             cx="290"
             cy="195"
             r="128"
             fill="none"
             stroke="var(--landing-primary)"
-            strokeOpacity="0.18"
+            strokeOpacity="0.108"
             strokeWidth="1.2"
             strokeDasharray="4 6"
           />
-          <circle cx="176" cy="138" r="3.5" fill="var(--landing-primary)" fillOpacity="0.32" />
+          <circle cx="176" cy="138" r="3.5" fill="var(--landing-primary)" fillOpacity="0.192" />
         </svg>
       </div>
     );
@@ -367,10 +319,10 @@ export function CardPattern({
           className={`h-full w-full ${flip ? "-scale-x-100" : ""}`}
         >
           {/* Sweeping corner quarter-dune bands */}
-          <path d="M90 200 C 145 125, 240 80, 360 56 L 360 200 Z" fill="var(--landing-primary)" fillOpacity="0.045" />
-          <path d="M150 200 C 195 142, 270 108, 360 92 L 360 200 Z" fill="var(--landing-primary)" fillOpacity="0.08" />
-          <path d="M210 200 C 245 162, 300 136, 360 128 L 360 200 Z" fill="var(--landing-primary)" fillOpacity="0.12" />
-          <path d="M268 200 C 292 178, 326 164, 360 160 L 360 200 Z" fill="var(--landing-primary)" fillOpacity="0.165" />
+          <path d="M90 200 C 145 125, 240 80, 360 56 L 360 200 Z" fill="var(--landing-primary)" fillOpacity="0.027" />
+          <path d="M150 200 C 195 142, 270 108, 360 92 L 360 200 Z" fill="var(--landing-primary)" fillOpacity="0.048" />
+          <path d="M210 200 C 245 162, 300 136, 360 128 L 360 200 Z" fill="var(--landing-primary)" fillOpacity="0.072" />
+          <path d="M268 200 C 292 178, 326 164, 360 160 L 360 200 Z" fill="var(--landing-primary)" fillOpacity="0.099" />
         </svg>
       </div>
     );
@@ -387,14 +339,14 @@ export function CardPattern({
         preserveAspectRatio="xMaxYMin slice"
         className={`h-full w-full ${flip ? "-scale-x-100" : ""}`}
       >
-        <circle cx="285" cy="18" r="118" fill="none" stroke="var(--landing-primary)" strokeOpacity="0.11" strokeWidth="1.5" />
-        <circle cx="285" cy="18" r="88" fill="var(--landing-primary)" fillOpacity="0.04" />
-        <circle cx="285" cy="18" r="56" fill="var(--landing-primary)" fillOpacity="0.07" />
-        <circle cx="285" cy="18" r="28" fill="var(--landing-primary)" fillOpacity="0.11" />
+        <circle cx="285" cy="18" r="118" fill="none" stroke="var(--landing-primary)" strokeOpacity="0.066" strokeWidth="1.5" />
+        <circle cx="285" cy="18" r="88" fill="var(--landing-primary)" fillOpacity="0.024" />
+        <circle cx="285" cy="18" r="56" fill="var(--landing-primary)" fillOpacity="0.042" />
+        <circle cx="285" cy="18" r="28" fill="var(--landing-primary)" fillOpacity="0.066" />
         <path
           d="M0 172 Q 110 144 210 168 T 320 148 L 320 200 L 0 200 Z"
           fill="var(--landing-primary)"
-          fillOpacity="0.06"
+          fillOpacity="0.036"
         />
       </svg>
     </div>
@@ -404,10 +356,7 @@ export function CardPattern({
 /* ---------- small bits ---------- */
 export function Dot({ className = "bg-sea" }: { className?: string }) {
   return (
-    <span className="relative inline-flex h-2 w-2">
-      <span className={`absolute inline-flex h-full w-full rounded-full ${className}`} style={{ animation: "pingSoft 2.2s cubic-bezier(0,0,0.2,1) infinite" }} />
-      <span className={`relative inline-flex h-2 w-2 rounded-full ${className}`} />
-    </span>
+    <span className={`inline-flex h-2 w-2 rounded-full ${className}`} aria-hidden="true" />
   );
 }
 

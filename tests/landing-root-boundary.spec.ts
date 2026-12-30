@@ -277,3 +277,44 @@ test('landing motion follows preference changes and releases detached and unmoun
   await expect(page).toHaveURL(/\/login/);
   await expect.poll(active).toBe(0);
 });
+
+test('marketing uses one quiet neutral canvas and no idle blur or perpetual effects', async ({page,context})=>{
+  await isolateLanding(context,page);
+  for(const width of [1440,390]){
+    await page.setViewportSize({width,height:900});
+    await page.goto('/');
+    const main=page.locator('#landing-main');
+    await expect(main.locator(':scope > section')).toHaveCount(34);
+    for(const id of ['top','how','features','problem','planner','split','settle','book','discover','finance','faq']){
+      const section=main.locator('#'+id);
+      await expect(section).toHaveCSS('background-color','rgb(251, 250, 246)');
+      await expect(section).toHaveCSS('background-image','none');
+    }
+    const nav=page.getByRole('navigation',{name:'Main'});
+    await expect(nav).toHaveCSS('backdrop-filter','none');
+    const before=await nav.boundingBox();
+    await page.locator('#how h2').scrollIntoViewIfNeeded();
+    const after=await nav.boundingBox();
+    expect(after?.height).toBe(before?.height); expect(after?.width).toBe(before?.width);
+    await expect(page.locator('#how .landing-glass').first()).toHaveCSS('background-color','rgb(255, 255, 255)');
+    await expect(page.locator('#how .landing-glass').first()).toHaveCSS('backdrop-filter','none');
+    const work=await page.evaluate(()=>({
+      perpetual:document.getAnimations().filter(a=>a.effect?.getTiming().iterations===Infinity).length,
+      blurred:[...document.querySelectorAll('.landing-glass,.landing-glass-inner')].filter(el=>getComputedStyle(el).backdropFilter!=='none').length,
+      scroll:getComputedStyle(document.documentElement).scrollBehavior,
+    }));
+    expect(work).toEqual({perpetual:0,blurred:0,scroll:'auto'});
+    await page.locator('#how').scrollIntoViewIfNeeded();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    if(width===390){
+      const cta=page.locator('.landing-fixed-cta');
+      await page.locator('#features h2').scrollIntoViewIfNeeded();
+      await expect(cta).toBeVisible(); await expect(cta).toHaveAttribute('tabindex','0');
+      await page.getByRole('button',{name:'Open menu'}).click();
+      await expect(page.getByRole('dialog',{name:'Navigation menu'})).toBeVisible();
+      await page.keyboard.press('Escape'); await expect(page.getByRole('dialog',{name:'Navigation menu'})).toHaveCount(0);
+      await page.locator('#top h1').scrollIntoViewIfNeeded();
+      await expect(cta).toHaveAttribute('tabindex','-1');
+    }
+  }
+});

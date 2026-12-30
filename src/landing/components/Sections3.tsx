@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from "react";
-import { SectionHead, Reveal, Avatar, CountUp, CardPattern, AmbientMist, inr } from "../lib/ui";
+import { SectionHead, Reveal, Avatar, CountUp, CardPattern, inr } from "../lib/ui";
 import { IconArrow, IconCheck, IconCamera, IconWallet, IconReceipt, IconSpark } from "../lib/icons";
 
 /* ================= FINANCE ================= */
@@ -29,7 +29,6 @@ export function Finance() {
 
   return (
     <section id="finance" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist flip />
       <div className="absolute inset-0 topo" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
@@ -218,7 +217,6 @@ export function Settlement() {
 
   return (
     <section id="settle" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist />
       <div className="absolute inset-0 dots-light opacity-50" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
@@ -244,7 +242,7 @@ export function Settlement() {
                   { name: "Nehal", amt: 2140, up: false },
                   { name: "Sarah", amt: 1280, up: false },
                   { name: "Rahul", amt: 1400, up: false },
-                ].map((b, i) => (
+                ].map((b) => (
                   <li key={b.name} className={`flex items-center justify-between rounded-xl border px-4 py-3.5 transition-colors ${b.up ? "border-sea/30 bg-sea/8" : "border-ink/10 bg-paper"}`}>
                     <span className="flex items-center gap-3">
                       <Avatar name={b.name} size={34} />
@@ -258,7 +256,6 @@ export function Settlement() {
                     <CountUp
                       to={b.amt}
                       prefix={b.up ? "+₹" : "−₹"}
-                      duration={1200 + i * 150}
                       className={`font-display font-bold text-[1.35rem] tabular-nums ${b.up ? "text-ink" : "text-coral"}`}
                     />
                   </li>
@@ -340,7 +337,6 @@ export function Receipts() {
 
   return (
     <section id="receipts" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist flip />
       <div className="absolute inset-0 topo" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
@@ -356,7 +352,7 @@ export function Receipts() {
               <div className="landing-glass relative rounded-lg text-ink px-6 pt-7 pb-9 rotate-[-2deg] transition-transform duration-500 hover:rotate-0 overflow-hidden">
                 <div className="absolute inset-x-0 top-0 h-3" style={{ background: "radial-gradient(circle at 8px -2px, #e2e8f0 5px, transparent 5.5px)", backgroundSize: "16px 12px" }} aria-hidden />
                 {phase === "scan" && (
-                  <span className="absolute inset-x-3 h-[3px] rounded-full bg-coral shadow-[0_0_18px_4px_var(--landing-primary-shadow)]" style={{ animation: "scanline 1.7s ease-in-out infinite" }} aria-hidden />
+                  <span className="landing-scanline absolute inset-x-3 h-[3px] rounded-full bg-coral shadow-[0_0_18px_4px_var(--landing-primary-shadow)]" style={{ animation: "scanline 1.7s ease-in-out 1" }} aria-hidden />
                 )}
                 <p className="text-center font-mono font-semibold text-[13px] tracking-[0.12em]">SAMPLE STAY RECEIPT</p>
                 <p className="text-center font-mono text-[10px] text-ink/55 mt-1">INTERACTIVE PARSER PREVIEW</p>

@@ -6,6 +6,9 @@
   --landing-night: #102925;
   --landing-copy: #233f37;
   --landing-muted: #50695f;
+  --landing-card: #fff;
+  --landing-card-inset: #f7f8f4;
+  --landing-card-border: #dce5dc;
   --token-primitive-colors-cream: var(--landing-canvas);
   --token-primitive-colors-cream-2: var(--landing-surface);
   --token-primitive-colors-ink: var(--landing-night);
@@ -21,10 +24,54 @@
 }
 
 .root:global(.landing-page) :global(.landing-section-mist) {
-  background:
-    radial-gradient(ellipse 75% 60% at 50% 45%, var(--landing-surface), transparent 85%),
-    var(--landing-canvas);
+  background: var(--landing-canvas);
 }
+.root > footer { background: var(--landing-surface); }
+
+/* The entire public canvas stays neutral, even when the visitor selects a
+ * different accent. A painted card surface replaces 150+ overlapping
+ * backdrop filters; decorative illustrations stay inside the cards. */
+.root:global(.landing-page) :global(.landing-glass) {
+  background: var(--landing-card);
+  border: 1px solid var(--landing-card-border);
+  box-shadow: 0 10px 26px -18px rgb(16 41 37 / 20%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.root:global(.landing-page) :global(.landing-glass-inner) {
+  background: var(--landing-card-inset);
+  border: 1px solid var(--landing-card-border);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.root:global(.landing-page) :global(button.landing-glass[aria-pressed="true"]) {
+  border-color: var(--landing-primary);
+}
+.root :global(.landing-main-nav),
+.root :global(.landing-fixed-cta) {
+  background: var(--landing-card);
+  border-color: var(--landing-card-border);
+  box-shadow: 0 8px 22px -16px rgb(16 41 37 / 25%);
+}
+.root > main > section > :global(.topo),
+.root > main > section > :global(.dots-light),
+.root > main > section > :global(.dots-dark) {
+  display: none;
+}
+/* No continuously running marketing-only decorative loops. The finite
+ * reveal/interaction transitions are still progressive and accessible. */
+.root :global(.anim-float),
+.root :global(.anim-dash),
+.root :global(.anim-marquee),
+.root :global(.anim-sway),
+.root :global(.card-sheen)::after {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .root :global(.landing-scanline) { animation: none !important; }
+}
+
 
 /* Offscreen sections preserve real HTML, navigation, and controls.
  * Intrinsic sizes are rounded from observed 390px/1440px rendered sections.
@@ -142,3 +189,7 @@
   from { opacity: 0.9; transform: translateY(var(--landing-reveal-offset, 6px)); }
   to { opacity: 1; transform: none; }
 }
+
+/* A long-distance menu jump must not animate through every demo card. */
+:global(html):has(.root) { scroll-behavior: auto; }
+.root > main > section { scroll-margin-top: 90px; }

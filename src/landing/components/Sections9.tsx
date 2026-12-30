@@ -1,6 +1,6 @@
 'use client';
 import { useState, useMemo } from "react";
-import { SectionHead, Reveal, inr, Avatar, CardPattern, AmbientMist, type CardPatternKind } from "../lib/ui";
+import { SectionHead, Reveal, inr, Avatar, CardPattern, type CardPatternKind } from "../lib/ui";
 import { IconCheck, IconCamera } from "../lib/icons";
 
 /* ═══════════════════════════════════════════════════════════════
@@ -42,7 +42,6 @@ export function AIReceipt() {
 
   return (
     <section id="ai-receipt" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist />
       <div className="absolute inset-0 dots-light opacity-50" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <div className="grid lg:grid-cols-2 gap-14 items-center">
@@ -72,7 +71,7 @@ export function AIReceipt() {
               {/* receipt card */}
               <div className="landing-glass relative rounded-[1.3rem] p-5 rotate-[-1deg] transition-transform duration-500 hover:rotate-0 overflow-hidden">
                 {scanning && (
-                  <span className="absolute inset-x-3 h-[3px] rounded-full bg-coral shadow-[0_0_18px_4px_var(--landing-primary-shadow)]" style={{ animation: "scanline 1.4s ease-in-out infinite" }} aria-hidden />
+                  <span className="landing-scanline absolute inset-x-3 h-[3px] rounded-full bg-coral shadow-[0_0_18px_4px_var(--landing-primary-shadow)]" style={{ animation: "scanline 1.4s ease-in-out 2" }} aria-hidden />
                 )}
                 <p className="text-center font-mono font-semibold text-[12px] tracking-[0.12em]">SAMPLE BISTRO RECEIPT</p>
                 <p className="text-center font-mono text-[9.5px] text-ink/50 mt-0.5">INTERACTIVE LINE-ITEM PARSER DEMO</p>
@@ -162,7 +161,6 @@ export function WhatsAppSettlement() {
 
   return (
     <section id="whatsapp-settle" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist flip />
       <div className="absolute inset-0 topo" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <div className="grid lg:grid-cols-2 gap-14 items-center">
@@ -278,7 +276,6 @@ export function ExpeditionSchedule() {
 
   return (
     <section id="expedition" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist />
       <div className="absolute inset-0 dots-light opacity-50" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
@@ -398,7 +395,6 @@ export function MultiCurrency() {
 
   return (
     <section id="multi-currency" className="relative landing-section-mist text-ink border-t border-ink/8 overflow-hidden">
-      <AmbientMist flip />
       <div className="absolute inset-0 topo" aria-hidden />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
@@ -522,7 +518,6 @@ export function DiscoverDirectory() {
 
   return (
     <section id="discover" className="relative landing-section-mist text-ink border-t border-slate-200 overflow-hidden">
-      <AmbientMist />
       <div className="relative z-10 mx-auto max-w-[90rem] px-5 sm:px-8 py-12 lg:py-16">
         <SectionHead
           dark={false}
@@ -556,6 +551,7 @@ export function DiscoverDirectory() {
                 <Reveal key={v.name} delay={i * 80}>
                   <button
                     onClick={() => toggle(i)}
+                    aria-pressed={isSelected}
                     className={`landing-glass relative overflow-hidden w-full text-left rounded-[1.3rem] p-5 transition-all duration-300 hover:-translate-y-1 ${isSelected ? "border-coral" : "hover:border-coral/40"}`}
                   >
                     <CardPattern kind={(["waves", "sun", "dunes", "rings"] as CardPatternKind[])[i % 4]} className="opacity-70" />

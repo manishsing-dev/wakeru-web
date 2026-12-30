@@ -31,7 +31,7 @@ import { useRegionStore } from '@/stores/region.store';
 import { showToast } from '@/stores/toast.store';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
-import { Button } from '@/design-system/components/Button';
+import { Button, IconButton } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import {
   EmptyState,
@@ -410,18 +410,16 @@ export function FinanceClient() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Button
+            <IconButton
               variant="glass"
               size="sm"
-              className="w-9 px-0"
-              aria-label="Refresh finance data"
-              title="Refresh finance data"
+              className="shrink-0"
+              label="Refresh finance data"
+              icon={<AppIcon name="refresh-cw" size={16} />}
               loading={isFetching}
               onClick={() => void refetch()}
               style={{ borderRadius: 'var(--token-semantic-radii-pill)' }}
-            >
-              <AppIcon name="refresh-cw" size={16} />
-            </Button>
+            />
             <Button
               variant="primary"
               size="sm"
