@@ -15,7 +15,7 @@ import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { EmptyState, RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
 import { GlobalBackground } from '@/design-system/components/GlobalBackground';
-import { Input } from '@/design-system/components/Input';
+import { FilterBar } from '@/design-system/components/FilterBar';
 import { Typography } from '@/design-system/components/Typography';
 
 type DeviceCategory = 'all' | 'desktop' | 'mobile';
@@ -447,56 +447,56 @@ export function SessionsClient() {
                     </Badge>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="w-full sm:w-56">
-                      <Input
-                        placeholder="Filter OS, browser, or IP..."
-                        value={searchQuery}
-                        onChangeText={setSearchQuery}
-                        leftIcon={<AppIcon name="search" size={14} />}
-                      />
-                    </div>
-
-                    <div
-                      role="tablist"
-                      aria-label="Filter device type"
-                      className="flex shrink-0 items-center gap-1 border p-1"
-                      style={{
-                        borderRadius: 'var(--token-semantic-radii-pill)',
-                        borderColor: 'var(--token-semantic-colors-border-subtle)',
-                        backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-                      }}
+                  <div className="w-full min-w-0 sm:max-w-lg sm:flex-1">
+                    <FilterBar
+                      searchValue={searchQuery}
+                      onSearchChange={setSearchQuery}
+                      searchPlaceholder="Filter OS, browser, or IP..."
+                      searchLabel="Filter OS, browser, or IP"
+                      activeFilterCount={Number(deviceFilter !== 'all')}
+                      onResetFilters={() => setDeviceFilter('all')}
                     >
-                      {(
-                        [
-                          { key: 'all', label: 'All' },
-                          { key: 'desktop', label: 'Desktop' },
-                          { key: 'mobile', label: 'Mobile' },
-                        ] as const
-                      ).map((tab) => {
-                        const active = deviceFilter === tab.key;
-                        return (
-                          <button
-                            key={tab.key}
-                            type="button"
-                            role="tab"
-                            aria-selected={active}
-                            onClick={() => setDeviceFilter(tab.key)}
-                            className="cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold transition-colors"
-                            style={{
-                              backgroundColor: active
-                                ? 'var(--token-semantic-colors-interaction-primary-default)'
-                                : 'transparent',
-                              color: active
-                                ? 'var(--token-semantic-colors-interaction-on-primary)'
-                                : 'var(--token-semantic-colors-text-secondary)',
-                            }}
-                          >
-                            {tab.label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                      <div
+                        role="tablist"
+                        aria-label="Filter device type"
+                        className="flex shrink-0 items-center gap-1 border p-1"
+                        style={{
+                          borderRadius: 'var(--token-semantic-radii-pill)',
+                          borderColor: 'var(--token-semantic-colors-border-subtle)',
+                          backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+                        }}
+                      >
+                        {(
+                          [
+                            { key: 'all', label: 'All' },
+                            { key: 'desktop', label: 'Desktop' },
+                            { key: 'mobile', label: 'Mobile' },
+                          ] as const
+                        ).map((tab) => {
+                          const active = deviceFilter === tab.key;
+                          return (
+                            <button
+                              key={tab.key}
+                              type="button"
+                              role="tab"
+                              aria-selected={active}
+                              onClick={() => setDeviceFilter(tab.key)}
+                              className="cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold transition-colors"
+                              style={{
+                                backgroundColor: active
+                                  ? 'var(--token-semantic-colors-interaction-primary-default)'
+                                  : 'transparent',
+                                color: active
+                                  ? 'var(--token-semantic-colors-interaction-on-primary)'
+                                  : 'var(--token-semantic-colors-text-secondary)',
+                              }}
+                            >
+                              {tab.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </FilterBar>
                   </div>
                 </div>
 

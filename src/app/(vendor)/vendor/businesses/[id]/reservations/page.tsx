@@ -12,6 +12,8 @@ import {Card,CardContent} from '@/design-system/components/Card';
 import {PageHeader} from '@/design-system/components/CompactShellPrimitives';
 import {Table,TableHeader,TableRow,TableHead,TableBody,TableCell} from '@/design-system/components/Table';
 import {Button} from '@/design-system/components/Button';
+import {FilterBar} from '@/design-system/components/FilterBar';
+import {Select} from '@/design-system/components/Select';
 import {Badge,type BadgeVariant} from '@/design-system/components/Badge';
 import {BusinessDetailDrawer} from '@/features/vendor/BusinessDetailDrawer';
 import {BusinessNavTabs} from '@/features/vendor/BusinessNavTabs';
@@ -83,6 +85,11 @@ function ScopedVendorReservationsPage({businessId,scope,initialReservationId,zon
     applyFilter({status:filter.status,arrivalFromLocal:day,arrivalThroughLocal:todayOnly?day:undefined,arrivalTimeZone:zone});
   };
   const filtered=Boolean(filter.status||filter.arrivalFromUtc||filter.arrivalFromLocal);
+  const activeFilterCount=Number(Boolean(filter.status))+Number(Boolean(filter.arrivalFromUtc||filter.arrivalFromLocal));
+  const resetFilters=()=>{
+    if(actionLock.current)return;
+    setArrivalFrom('');setArrivalThrough('');applyFilter({});
+  };
   const detail=useVendorReservationDetail(businessId,selectedReservationId,scope);
   const reservations=list.data?.items??[];
   const pagination=list.data?.pagination;
@@ -148,27 +155,37 @@ function ScopedVendorReservationsPage({businessId,scope,initialReservationId,zon
     <div className="workspace-page space-y-4">
       <PageHeader pattern eyebrow="Check-In Records" title="Reservations & Check-In" subtitle="Review reservation references and check-in status. Access credentials require verified issuance." backLabel="Businesses" onBack={()=>router.push('/vendor')}/>
       <BusinessNavTabs businessId={businessId} activeTab="reservations"/>
-      <Card><CardContent className="flex flex-wrap items-end gap-3 p-4">
-        <label className="flex min-w-40 flex-col gap-1 text-xs text-secondary">Reservation status
-          <select aria-label="Reservation status" className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-primary" disabled={Boolean(completingId)} value={filter.status??''} onChange={event=>{
-            const status=event.target.value as VendorReservationStatus|'';
-            if(status&&!VENDOR_RESERVATION_STATUSES.includes(status))return;
-            applyFilter({...filter,status:status||undefined});
-          }}>
-            <option value="">All statuses</option><option value="confirmed">Confirmed</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option><option value="no_show">No show</option>
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-secondary">Arrival from ({zone??'UTC'})
-          <input aria-label={`Arrival from (${zone??'UTC'})`} type="date" className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-primary" value={arrivalFrom} disabled={Boolean(completingId)} onChange={event=>setArrivalFrom(event.target.value)}/>
-        </label>
-        <label className="flex flex-col gap-1 text-xs text-secondary">Arrival through ({zone??'UTC'})
-          <input aria-label={`Arrival through (${zone??'UTC'})`} type="date" className="rounded-md border border-border bg-surface px-3 py-2 text-sm text-primary" value={arrivalThrough} disabled={Boolean(completingId)} onChange={event=>setArrivalThrough(event.target.value)}/>
-        </label>
-        {zone?<><Button size="sm" variant="outline" disabled={Boolean(completingId)} onClick={()=>quickArrival(true)}>Today</Button><Button size="sm" variant="outline" disabled={Boolean(completingId)} onClick={()=>quickArrival(false)}>Upcoming</Button></>:null}
-        <Button size="sm" disabled={Boolean(completingId)} onClick={applyArrival}>Apply arrival range</Button>
-        <Button size="sm" variant="outline" disabled={Boolean(completingId)} onClick={()=>{setArrivalFrom('');setArrivalThrough('');applyFilter({});}}>Clear filters</Button>
-        <p className="w-full text-xs text-secondary">{zone?`Arrival dates use ${zone}; leave the end blank for all later arrivals.`:'Listing-local calendar unavailable. Explicit UTC dates are still available.'}</p>
-        {filterError?<p role="alert" className="w-full text-xs text-error">{filterError}</p>:null}
+      <Card><CardContent className="p-3">
+        <FilterBar
+          activeFilterCount={activeFilterCount}
+          onResetFilters={completingId?undefined:resetFilters}
+        >
+          <label className="flex min-w-0 flex-col gap-1 text-xs text-secondary">Reservation status
+            <Select aria-label="Reservation status" className="w-full" disabled={Boolean(completingId)} value={filter.status??''} onChange={event=>{
+              const status=event.target.value as VendorReservationStatus|'';
+              if(status&&!VENDOR_RESERVATION_STATUSES.includes(status))return;
+              applyFilter({...filter,status:status||undefined});
+            }}>
+              <option value="">All statuses</option><option value="confirmed">Confirmed</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option><option value="no_show">No show</option>
+            </Select>
+          </label>
+          <div className="flex flex-col gap-3">
+            <label className="flex min-w-0 flex-col gap-1 text-xs text-secondary">Arrival from ({zone??'UTC'})
+              <input aria-label={`Arrival from (${zone??'UTC'})`} type="date" className="min-h-11 w-full min-w-0 rounded-md border border-border bg-surface px-3 py-2 text-sm text-primary" value={arrivalFrom} disabled={Boolean(completingId)} onChange={event=>setArrivalFrom(event.target.value)}/>
+            </label>
+            <label className="flex min-w-0 flex-col gap-1 text-xs text-secondary">Arrival through ({zone??'UTC'})
+              <input aria-label={`Arrival through (${zone??'UTC'})`} type="date" className="min-h-11 w-full min-w-0 rounded-md border border-border bg-surface px-3 py-2 text-sm text-primary" value={arrivalThrough} disabled={Boolean(completingId)} onChange={event=>setArrivalThrough(event.target.value)}/>
+            </label>
+            <p className="text-xs text-secondary">{zone?`Arrival dates use ${zone}; leave the end blank for all later arrivals.`:'Listing-local calendar unavailable. Explicit UTC dates are still available.'}</p>
+            {filterError?<p role="alert" className="text-xs text-error">{filterError}</p>:null}
+            <div className="flex flex-wrap gap-2">
+              {zone?<><Button size="sm" variant="outline" disabled={Boolean(completingId)} onClick={()=>quickArrival(true)}>Today</Button><Button size="sm" variant="outline" disabled={Boolean(completingId)} onClick={()=>quickArrival(false)}>Upcoming</Button></>:null}
+              <Button size="sm" disabled={Boolean(completingId)} onClick={applyArrival}>Apply arrival range</Button>
+            </div>
+            <p className="text-xs text-secondary">Select Apply arrival range to use these dates. Done closes the filter panel.</p>
+          </div>
+        </FilterBar>
+        {filterError?<p className="mt-2 text-xs text-error">Arrival range not applied. Reopen filters to review the dates.</p>:null}
       </CardContent></Card>
       {actionError?<p role="alert" className="rounded-lg border border-feedback-error bg-feedback-error px-3 py-2 text-xs text-error">{actionError}</p>:null}
       {list.isLoading||list.isFetching?<Card className="animate-pulse h-48 bg-surface-muted"/>:list.isError||!list.data?(

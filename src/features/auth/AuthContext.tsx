@@ -44,8 +44,8 @@ import {
 } from '@/lib/roleHelpers';
 import { clearClientSessionData } from '@/lib/sessionCleanup';
 import { useThemeStore, cancelThemePreferenceSync, type ThemeMode } from '@/stores/theme.store';
-import { setActiveQueryRegion, setActiveQueryScope } from '@/lib/queryScope';
-import { useRegionStore } from '@/stores/region.store';
+import { getActiveQueryScopeRevision, setActiveQueryRegion, setActiveQueryScope } from '@/lib/queryScope';
+import { applyAuthenticatedRegion, hydrateNonAuthorityRegionalPreferences } from './authRegion';
 import { useWishlistStore } from '@/stores/wishlist.store';
 import {
   DEFAULT_STARTUP_TIMEOUTS,
@@ -311,18 +311,7 @@ function syncPreferencesFromBackend(
       useThemeStore
         .getState()
         .hydrateFromBackend(appearance, themeMode, { userId });
-      useRegionStore.getState().syncFromPreferences({
-        currency:
-          typeof prefs.defaultCurrency === 'string'
-            ? prefs.defaultCurrency
-            : typeof prefs.currency === 'string'
-              ? prefs.currency
-              : undefined,
-        language: typeof prefs.language === 'string' ? prefs.language : undefined,
-        timezone: typeof prefs.timezone === 'string' ? prefs.timezone : undefined,
-        regionCode:
-          typeof prefs.regionCode === 'string' ? prefs.regionCode : undefined,
-      });
+      hydrateNonAuthorityRegionalPreferences(prefs);
     })
     .catch(() => {
       // Keep local preferences when offline or unauthenticated
@@ -417,10 +406,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         queryClient.clear();
       }
       lastUserIdRef.current = resolvedUser._id;
-      setActiveQueryScope(
-        resolvedUser._id,
-        typeof payload.regionCode === 'string' ? payload.regionCode : getRegionCode(),
+      const verifiedRegion = applyAuthenticatedRegion(
+        resolvedUser._id, payload.regionCode, resolvedUser.preferences,
       );
+      if (verifiedRegion) setRegionState(verifiedRegion);
       setUserState(resolvedUser);
       setVendor(normalizeVendor(payload.vendor));
       setHasVendorAccount(Boolean(payload.hasVendorAccount || payload.vendor));
@@ -437,25 +426,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           userThemeMode,
           { userId: resolvedUser._id },
         );
-      if (resolvedUser.preferences) {
-        useRegionStore.getState().syncFromPreferences({
-          currency: resolvedUser.preferences.defaultCurrency,
-          language: resolvedUser.preferences.language,
-          timezone: resolvedUser.preferences.timezone,
-          regionCode:
-            typeof payload.regionCode === 'string'
-              ? payload.regionCode
-              : undefined,
-        });
-      }
-      if (typeof payload.regionCode === 'string') {
-        const code = payload.regionCode.toUpperCase();
-        if (code === 'IN' || code === 'US' || code === 'EU' || code === 'SEA') {
-          setRegionState(code);
-        }
-      }
       const capturedEpoch = authEpochRef.current;
       const capturedUserId = resolvedUser._id;
+      const capturedScopeRevision = getActiveQueryScopeRevision();
       setError(null);
       setStartupErrorStep(null);
       setStartupPhase('ready');
@@ -464,7 +437,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           capturedUserId,
           () =>
             authEpochRef.current === capturedEpoch &&
-            lastUserIdRef.current === capturedUserId,
+            lastUserIdRef.current === capturedUserId &&
+            getActiveQueryScopeRevision() === capturedScopeRevision,
         );
       }
       return resolvedUser;
