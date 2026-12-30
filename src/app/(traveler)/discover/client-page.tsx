@@ -14,7 +14,9 @@ import {
 } from '@/hooks/useLocal';
 import { useTranslation } from '@/lib/i18n';
 import { formatCurrency } from '@/lib/formatters';
-import { listingStartingRate, sortListingsByRate } from '@/lib/discoveryRate';
+import { listingStartingRate, sortListingsByRate, parseDiscoveryPriceRange, matchesDiscoveryPriceRange } from '@/lib/discoveryRate';
+import { bookingQuoteExponent } from '@/lib/bookingCheckoutReview';
+import { matchesDiscoveryCategory, matchesDiscoveryCity, matchesDiscoveryText, verifiedDiscoveryListing, discoveryRating, discoveryDistance } from '@/lib/discoveryFilters';
 import { CURATED_TRAVEL_COVERS, getTripCoverImage } from '@/lib/tripImage';
 import { getRegionMeta, useRegionStore, type MarketplaceRegionCode } from '@/stores/region.store';
 import { useWishlistStore } from '@/stores/wishlist.store';
@@ -32,29 +34,6 @@ import { Typography } from '@/design-system/components/Typography';
 
 type CategoryFilter = string;
 type SortOption = 'recommended' | 'distance' | 'rating' | 'price_asc' | 'price_desc';
-
-function computeHaversineKm(
-  lat1?: number,
-  lng1?: number,
-  lat2?: number,
-  lng2?: number,
-): number | undefined {
-  if (
-    typeof lat1 !== 'number' ||
-    typeof lng1 !== 'number' ||
-    typeof lat2 !== 'number' ||
-    typeof lng2 !== 'number'
-  ) {
-    return undefined;
-  }
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
 
 function getCategoryIcon(slugOrLabel: string): AppIconName {
   const s = slugOrLabel.toLowerCase();
@@ -135,6 +114,25 @@ export default function DiscoverClientPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('recommended');
   const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [minimumRating, setMinimumRating] = useState('all');
+  const [priceDraft, setPriceDraft] = useState({ region: regionCode, currency: '', min: '', max: '' });
+  const currentPriceDraft = priceDraft.region === regionCode ? priceDraft : { region: regionCode, currency: '', min: '', max: '' };
+  const { currency: priceCurrency, min: minPrice, max: maxPrice } = currentPriceDraft;
+  const priceRange = useMemo(() => parseDiscoveryPriceRange(priceCurrency, minPrice, maxPrice), [priceCurrency, minPrice, maxPrice]);
+  const priceSummary = priceRange.status === 'active' ? (() => {
+    const exponent = bookingQuoteExponent(priceRange.currency)!;
+    const formatMinor = (value:number) => formatCurrency(value / (10 ** exponent), priceRange.currency);
+    if (priceRange.minMinor !== null && priceRange.maxMinor !== null) return formatMinor(priceRange.minMinor) + ' – ' + formatMinor(priceRange.maxMinor);
+    if (priceRange.minMinor !== null) return 'From ' + formatMinor(priceRange.minMinor);
+    if (priceRange.maxMinor !== null) return 'Up to ' + formatMinor(priceRange.maxMinor);
+    return 'Any starting price';
+  })() : '';
+  const clearPriceRange = () => setPriceDraft({ region: regionCode, currency: '', min: '', max: '' });
+  const changePriceBound = (bound: 'min' | 'max', value: string) =>
+    setPriceDraft(prev => {
+      const current = prev.region === regionCode ? prev : { region: regionCode, currency: '', min: '', max: '' };
+      return { ...current, [bound]: value, currency: current.currency || (value.trim() ? regionMeta.currency : '') };
+    });
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [checkInDate, setCheckInDate] = useState('');
   const [checkOutDate, setCheckOutDate] = useState('');
@@ -195,9 +193,9 @@ export default function DiscoverClientPage() {
     const raw = destinationsRaw as { destinations?: MasterDestItem[] } | MasterDestItem[] | undefined;
     const list = Array.isArray(raw) ? raw : raw?.destinations || [];
     const regional = list.filter(
-      (item) => !item.regionCode || item.regionCode.toUpperCase() === regionCode,
+      (item) => !item.regionCode || (typeof item.regionCode === 'string' && item.regionCode.toUpperCase() === regionCode),
     );
-    return regional.length > 0 ? regional : list;
+    return regional;
   }, [destinationsRaw, regionCode]);
 
   const selectedDestCountry = useMemo(() => {
@@ -230,54 +228,45 @@ export default function DiscoverClientPage() {
     category === 'ALL' ? undefined : category,
   );
 
-  const destinations = useMemo<string[]>(() => {
-    const names = destinationRecords
-      .map((d) => tMaster(d, d.city || d.name || ''))
-      .filter((v): v is string => Boolean(v));
-    return Array.from(new Set(['ALL', ...names]));
+  const destinations = useMemo(() => {
+    const options = new Map<string,{value:string;label:string}>();
+    for(const record of destinationRecords){
+      const value=(record.city || record.name || '').trim();
+      if(value&&!options.has(value.toLowerCase()))options.set(value.toLowerCase(),{value,label:tMaster(record,value)});
+    }
+    return [{value:'ALL',label:'Nearby Venues'},...options.values()];
   }, [destinationRecords, tMaster]);
 
   const activeSource = selectedCity === 'ALL' ? nearbyBusinesses : cityBusinesses;
   const activeError = selectedCity === 'ALL' ? nearbyError : cityError;
+  const priceCurrencies = useMemo(() => Array.from(new Set([
+    regionMeta.currency, priceCurrency, ...activeSource.map(b => listingStartingRate(b)?.currency ?? ''),
+  ].filter(code => bookingQuoteExponent(code) !== null))).sort(), [activeSource, regionMeta.currency, priceCurrency]);
   const retryCurrent = selectedCity === 'ALL' ? refetchNearby : refetchCity;
   const isLoading =
     (selectedCity === 'ALL' ? loadingNearby : loadingCity) && activeSource.length === 0;
 
   const filteredBusinesses = useMemo<Business[]>(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = activeSource.filter((b) => {
-      if (verifiedOnly && b.verificationStatus !== 'VERIFIED') return false;
-      if (!q) return true;
-      return (
-        (b.businessName || '').toLowerCase().includes(q) ||
-        (b.city || '').toLowerCase().includes(q) ||
-        (b.description || '').toLowerCase().includes(q)
-      );
+    const list = activeSource.filter((business) => {
+      if (!matchesDiscoveryCategory(business,category) || !matchesDiscoveryCity(business,selectedCity)) return false;
+      if (verifiedOnly && !verifiedDiscoveryListing(business)) return false;
+      const rating=discoveryRating(business);
+      if(minimumRating!=='all'&&(rating===null||rating<Number(minimumRating)))return false;
+      return matchesDiscoveryPriceRange(business,priceRange)&&matchesDiscoveryText(business,searchQuery);
     });
-
     const sorted = [...list];
-    if (sortBy === 'distance') {
-      sorted.sort((a, b) => {
-        const da =
-          a.distanceKm ??
-          computeHaversineKm(coords.lat, coords.lng, a.latitude, a.longitude) ??
-          Number.MAX_SAFE_INTEGER;
-        const db =
-          b.distanceKm ??
-          computeHaversineKm(coords.lat, coords.lng, b.latitude, b.longitude) ??
-          Number.MAX_SAFE_INTEGER;
-        return da - db;
-      });
+    if (sortBy === 'distance' && selectedCity === 'ALL') {
+      sorted.sort((a,b)=>(discoveryDistance(a,coords)??Number.MAX_SAFE_INTEGER)-(discoveryDistance(b,coords)??Number.MAX_SAFE_INTEGER));
     } else if (sortBy === 'rating') {
-      sorted.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+      sorted.sort((a,b)=>(discoveryRating(b)??0)-(discoveryRating(a)??0));
     } else if (sortBy === 'price_asc' || sortBy === 'price_desc') {
       return sortListingsByRate(sorted,sortBy==='price_asc');
     }
     return sorted;
-  }, [activeSource, verifiedOnly, searchQuery, sortBy, coords.lat, coords.lng]);
+  }, [activeSource, category, selectedCity, verifiedOnly, minimumRating, searchQuery, sortBy, coords, priceRange]);
 
   const hasActiveFilters = Boolean(
-    searchQuery.trim() || category !== 'ALL' || selectedCity !== 'ALL' || verifiedOnly,
+    searchQuery.trim() || category !== 'ALL' || selectedCity !== 'ALL' || verifiedOnly || minimumRating !== 'all' || priceRange.status !== 'inactive',
   );
 
   const clearAllFilters = () => {
@@ -285,14 +274,22 @@ export default function DiscoverClientPage() {
     setCategory('ALL');
     setSelectedCity('ALL');
     setVerifiedOnly(false);
+    setMinimumRating('all');
+    setCheckInDate('');
+    setCheckOutDate('');
+    setGuestsCount('2');
+    setGroupSplitSize(1);
     setSortBy('recommended');
+    clearPriceRange();
   };
 
+  const exactGuestCount=/^\d+$/.test(guestsCount)&&Number.isSafeInteger(Number(guestsCount))&&Number(guestsCount)>=1&&Number(guestsCount)<=1000;
+  const datesValid=!checkOutDate||Boolean(checkInDate&&checkOutDate>checkInDate);
   const buildBusinessUrl = (bizId: string) => {
     const qp = new URLSearchParams();
-    if (checkInDate) qp.set('checkIn', checkInDate);
-    if (checkOutDate) qp.set('checkOut', checkOutDate);
-    if (guestsCount && guestsCount !== '2') qp.set('guests', guestsCount);
+    if (checkInDate && datesValid) qp.set('checkIn', checkInDate);
+    if (checkOutDate && datesValid) qp.set('checkOut', checkOutDate);
+    if (exactGuestCount && guestsCount !== '2') qp.set('guests', guestsCount);
     const qs = qp.toString();
     return qs ? `/discover/business/${bizId}?${qs}` : `/discover/business/${bizId}`;
   };
@@ -489,15 +486,18 @@ export default function DiscoverClientPage() {
           searchValue={searchQuery}
           onSearchChange={setSearchQuery}
           searchPlaceholder="Search stays, restaurants, tours, or cities..."
-          activeFilterCount={Number(selectedCity !== 'ALL') + Number(category !== 'ALL') + Number(verifiedOnly) + Number(Boolean(checkInDate || checkOutDate)) + Number(guestsCount !== '2') + Number(groupSplitSize !== 1)}
+          activeFilterCount={Number(selectedCity !== 'ALL') + Number(category !== 'ALL') + Number(verifiedOnly) + Number(minimumRating !== 'all') + Number(Boolean(checkInDate || checkOutDate)) + Number(guestsCount !== '2') + Number(groupSplitSize !== 1) + Number(priceRange.status !== 'inactive')}
           onResetFilters={() => {
             setSelectedCity('ALL');
             setCategory('ALL');
             setVerifiedOnly(false);
+            setMinimumRating('all');
+            setSortBy('recommended');
             setCheckInDate('');
             setCheckOutDate('');
             setGuestsCount('2');
             setGroupSplitSize(1);
+            clearPriceRange();
           }}
           trailing={
               <select
@@ -508,7 +508,7 @@ export default function DiscoverClientPage() {
                 style={SHARED_SELECT_STYLE}
               >
                 <option value="recommended">Recommended</option>
-                <option value="distance">Nearest Distance</option>
+                <option value="distance" disabled={selectedCity !== 'ALL'}>Nearest Distance</option>
                 <option value="rating">Highest Rated</option>
                 <option value="price_asc">Price: Low to High (by currency)</option>
                 <option value="price_desc">Price: High to Low (by currency)</option>
@@ -520,17 +520,41 @@ export default function DiscoverClientPage() {
               <select
                 aria-label="Filter by city"
                 value={selectedCity}
-                onChange={(e) => setSelectedCity(e.target.value)}
+                onChange={(e) => { setSelectedCity(e.target.value); if(e.target.value !== 'ALL' && sortBy === 'distance') setSortBy('recommended'); }}
                 className="w-full px-3 py-2 text-xs sm:text-sm font-medium focus:outline-none"
                 style={SHARED_SELECT_STYLE}
               >
                 {destinations.map((city) => (
-                  <option key={city} value={city}>
-                    {city === 'ALL' ? 'Nearby Venues' : city}
-                  </option>
+                  <option key={city.value} value={city.value}>{city.label}</option>
                 ))}
               </select>
           </label>
+          <fieldset className="space-y-2 rounded-lg border border-default p-3">
+            <legend className="px-1 text-sm font-semibold">Starting price range</legend>
+            <label className="flex flex-col gap-1 text-sm font-semibold">
+              Price currency
+              <select
+                aria-label="Price currency"
+                value={priceCurrency}
+                onChange={event => {
+                  const currency=event.target.value;
+                  setPriceDraft(prev => currency ? { ...(prev.region === regionCode ? prev : { region: regionCode, min: '', max: '', currency: '' }), currency } : { region: regionCode, currency: '', min: '', max: '' });
+                }}
+                className="w-full px-3 py-2 text-sm font-medium focus:outline-none"
+                style={SHARED_SELECT_STYLE}
+              >
+                <option value="">All currencies (grouped)</option>
+                {priceCurrencies.map(code => <option key={code} value={code}>{code}</option>)}
+              </select>
+            </label>
+            <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
+              <Input label="Minimum price" inputMode="decimal" value={minPrice} placeholder="No minimum" maxLength={32} onChangeText={value => changePriceBound('min', value)} />
+              <Input label="Maximum price" inputMode="decimal" value={maxPrice} placeholder="No maximum" maxLength={32} onChangeText={value => changePriceBound('max', value)} />
+            </div>
+            <p className="text-xs text-secondary">Filters listed starting unit prices in the selected currency, not final booking totals, across loaded venues. Quote-only or mixed-currency listings are excluded when a price filter is applied.</p>
+            {priceRange.status === 'invalid' && <p role="alert" className="text-xs font-semibold text-danger">{priceRange.message} Price range not applied.</p>}
+            {priceRange.status !== 'inactive' && <Button size="sm" variant="ghost" type="button" onClick={clearPriceRange}>Clear price range</Button>}
+          </fieldset>
           <div className="space-y-2">
             <Typography variant="caption" weight="semibold" color="textSecondary">Venue categories</Typography>
             <div role="group" aria-label="Venue categories" className="flex flex-wrap gap-2">
@@ -587,6 +611,15 @@ export default function DiscoverClientPage() {
               <span>Verified Only</span>
             </button>
           </div>
+          <label className="flex flex-col gap-1 text-sm font-semibold">
+            Minimum rating
+            <select aria-label="Minimum rating" value={minimumRating} onChange={e=>setMinimumRating(e.target.value)} className="w-full px-3 py-2 text-sm" style={SHARED_SELECT_STYLE}>
+              <option value="all">Any rating</option>
+              <option value="4">4.0 stars and above</option>
+              <option value="4.5">4.5 stars and above</option>
+            </select>
+          </label>
+          <div className="space-y-1"><Typography variant="caption" weight="bold" color="textSecondary">Trip preferences</Typography><p className="text-xs text-secondary">Dates and party size are passed to venue details; availability is checked for the selected service, not inferred from listing prices.</p></div>
           <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
             <Input
               label="Check-in"
@@ -603,7 +636,7 @@ export default function DiscoverClientPage() {
             <Input
               label="Travelers"
               type="number"
-              min="1"
+              min="1" max="1000" step="1"
               value={guestsCount}
               onChangeText={setGuestsCount}
             />
@@ -633,7 +666,12 @@ export default function DiscoverClientPage() {
             </div>
 
           </div>
+          {(!datesValid || !exactGuestCount) && <p role="alert" className="text-xs" style={{color:'var(--token-semantic-colors-feedback-danger)'}}>Enter valid trip preferences: checkout must follow check-in and group size must be a whole number from 1 to 1000. Invalid preferences are not passed to venue details.</p>}
         </FilterBar>
+        {priceRange.status !== 'inactive' && <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs" role="status">
+          <span>{priceRange.status === 'invalid' ? 'Price range not applied: ' + priceRange.message : priceRange.currency + ' · ' + priceSummary + ' · Loaded venues with verified starting prices'}</span>
+          <Button size="sm" variant="ghost" type="button" onClick={clearPriceRange}>Clear price range</Button>
+        </div>}
       </GlassCard>
 
       {compareIds.length > 0 && (
@@ -712,7 +750,7 @@ export default function DiscoverClientPage() {
                 No Matching Venues
               </Typography>
               <Typography variant="bodySm" color="textSecondary">
-                Try adjusting your category filter, city selection, or search query.
+                Try adjusting your price range, category filter, city selection, or search query.
               </Typography>
             </div>
 
@@ -789,7 +827,7 @@ export default function DiscoverClientPage() {
             </div>
           </div>
 
-          {eligibleCampaigns.length > 0 && (
+          {eligibleCampaigns.length > 0 && priceRange.status !== 'active' && (
             <div className="space-y-2.5">
               <div className="flex items-center gap-2">
                 <Badge variant="info" size="sm" label="Sponsored" />
@@ -872,9 +910,7 @@ export default function DiscoverClientPage() {
               const isSaved = favoriteIds.includes(biz.id);
               const isCompared = compareIds.includes(biz.id);
               const startingRate = listingStartingRate(biz);
-              const computedDistance =
-                biz.distanceKm ??
-                computeHaversineKm(coords.lat, coords.lng, biz.latitude, biz.longitude);
+              const computedDistance = selectedCity === 'ALL' ? discoveryDistance(biz,coords) ?? undefined : undefined;
               const coverUrl =
                 biz.coverImageUrl ||
                 biz.media?.find((m) => m.isCover || m.mediaType === 'cover')?.url ||
@@ -883,6 +919,8 @@ export default function DiscoverClientPage() {
               return (
                 <GlassCard
                   key={biz.id}
+                  data-testid="discovery-venue-card"
+                  data-venue-id={biz.id}
                   variant="medium"
                   padding="none"
                   className="flex flex-col justify-between overflow-hidden"
@@ -911,7 +949,7 @@ export default function DiscoverClientPage() {
 
                       <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          {biz.verificationStatus === 'VERIFIED' ? (
+                          {verifiedDiscoveryListing(biz) ? (
                             <Badge variant="verified" size="sm" label="Verified" />
                           ) : (
                             <Badge
@@ -940,7 +978,7 @@ export default function DiscoverClientPage() {
                         </button>
                       </div>
 
-                      {typeof biz.rating === 'number' && biz.rating > 0 ? (
+                      {discoveryRating(biz) !== null ? (
                         <div className="absolute bottom-2.5 left-3">
                           <span
                             className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold backdrop-blur-md"
@@ -955,7 +993,7 @@ export default function DiscoverClientPage() {
                               size={12}
                               color="var(--token-semantic-colors-interaction-primary-default)"
                             />
-                            <span>{biz.rating.toFixed(1)}</span>
+                            <span>{discoveryRating(biz)!.toFixed(1)}</span>
                             {typeof biz.reviewCount === 'number' && biz.reviewCount > 0 ? (
                               <span className="opacity-80">({biz.reviewCount})</span>
                             ) : null}

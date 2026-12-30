@@ -23,3 +23,43 @@ export function sortListingsByRate(businesses:Business[],ascending:boolean):Busi
   });
   return rows.map(r=>r.business);
 }
+
+export type DiscoveryPriceRange =
+  | { status: 'inactive' }
+  | { status: 'invalid'; message: string }
+  | { status: 'active'; currency: string; minMinor: number | null; maxMinor: number | null };
+
+/** Decimal user input is converted without floating-point multiplication. */
+function parseMajorRateBoundary(raw: string, exponent: number): number | null | undefined {
+  const value = raw.trim();
+  if (!value) return null;
+  if (!/^\d+(?:\.\d+)?$/.test(value) || value.length > 32) return undefined;
+  const [whole, fraction = ''] = value.split('.');
+  if (fraction.length > exponent) return undefined;
+  const minor = Number(whole + fraction.padEnd(exponent, '0'));
+  return Number.isSafeInteger(minor) && minor >= 0 ? minor : undefined;
+}
+
+export function parseDiscoveryPriceRange(currency: string, min: string, max: string): DiscoveryPriceRange {
+  if (!currency && !min.trim() && !max.trim()) return { status: 'inactive' };
+  const exponent = bookingQuoteExponent(currency);
+  if (exponent === null) return { status: 'invalid', message: 'Select a supported price currency.' };
+  const minMinor = parseMajorRateBoundary(min, exponent);
+  const maxMinor = parseMajorRateBoundary(max, exponent);
+  if (minMinor === undefined || maxMinor === undefined) {
+    return { status: 'invalid', message: 'Enter non-negative amounts using the selected currency precision.' };
+  }
+  if (minMinor !== null && maxMinor !== null && minMinor > maxMinor) {
+    return { status: 'invalid', message: 'Minimum price cannot exceed maximum price.' };
+  }
+  return { status: 'active', currency, minMinor, maxMinor };
+}
+
+/** Exact loaded listing starting-unit rate only; unknown/mixed/quote-only are not zero. */
+export function matchesDiscoveryPriceRange(business: Business, range: DiscoveryPriceRange): boolean {
+  if (range.status !== 'active') return true;
+  const price = listingStartingRate(business);
+  return Boolean(price && price.currency === range.currency &&
+    (range.minMinor === null || price.minor >= range.minMinor) &&
+    (range.maxMinor === null || price.minor <= range.maxMinor));
+}
