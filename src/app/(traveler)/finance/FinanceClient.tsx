@@ -246,6 +246,9 @@ export function FinanceClient() {
     });
   })();
 
+  // Sparse months work better as a full-width ledger followed by compact summaries.
+  // Never stretch the cards to fill empty space or invent transactions.
+  const sparseOverview = Boolean(dashboard && recentTransactionItems.length <= 2);
   const showPeriodControls = PERIOD_TABS.has(activeTab);
 
   const handleSaveBudget = async (e: React.FormEvent) => {
@@ -376,7 +379,7 @@ export function FinanceClient() {
         </p>
       ) : null}
       <section
-        className="relative isolate overflow-hidden border px-4 py-4 sm:px-6 sm:py-5"
+        className="workspace-page-hero relative isolate overflow-hidden border"
         style={{
           borderRadius: 'var(--token-semantic-radii-card)',
           backgroundColor:
@@ -392,8 +395,8 @@ export function FinanceClient() {
           className="absolute inset-0 z-0"
         />
 
-        <div className="relative z-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div className="max-w-xl space-y-1">
+        <div className="workspace-page-hero-body relative z-10">
+          <div className="workspace-page-hero-copy">
             <Typography
               variant="caption"
               weight="bold"
@@ -401,7 +404,7 @@ export function FinanceClient() {
             >
               PERSONAL FINANCE
             </Typography>
-            <Typography variant="h1" weight="bold" color="textPrimary">
+            <Typography variant="h1" weight="bold" color="textPrimary" style={{ fontSize: 'var(--workspace-hero-title-size)' }}>
               Regular Expenses
             </Typography>
             <Typography variant="bodySm" color="textSecondary">
@@ -409,7 +412,7 @@ export function FinanceClient() {
             </Typography>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="workspace-page-hero-actions">
             <IconButton
               variant="glass"
               size="sm"
@@ -648,14 +651,14 @@ export function FinanceClient() {
 
       {/* Tab Content */}
       {isError ? null : activeTab === 'Overview' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          <div className="lg:col-span-7 flex">
-            <GlassCard padding="lg" className="flex flex-1 flex-col space-y-4">
+        <div data-testid="finance-overview" className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className={sparseOverview ? "min-w-0 lg:col-span-12" : "min-w-0 lg:col-span-7"}>
+            <GlassCard padding="lg" className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Typography variant="subtitle" weight="bold" color="textPrimary">
                   Recent Transactions
                 </Typography>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Button
                     variant="outline"
                     size="sm"
@@ -712,7 +715,7 @@ export function FinanceClient() {
             </GlassCard>
           </div>
 
-          <div className="lg:col-span-5 flex flex-col gap-5">
+          <div className={sparseOverview ? "min-w-0 lg:col-span-12 grid grid-cols-1 gap-5 items-start md:grid-cols-2" : "min-w-0 lg:col-span-5 flex flex-col gap-5"}>
             {streak ? (
               <Card variant="outlined" padding="md" className="flex items-center justify-between gap-3">
                 <div className="space-y-0.5">
@@ -733,7 +736,7 @@ export function FinanceClient() {
               </Card>
             ) : null}
 
-            <Card variant="outlined" padding="lg" className="flex-1 space-y-4">
+            <Card variant="outlined" padding="lg" className={sparseOverview && !streak ? "space-y-4 md:col-span-2" : "space-y-4"}>
               <Typography variant="subtitle" weight="bold" color="textPrimary">
                 Category Breakdown
               </Typography>
@@ -798,6 +801,8 @@ export function FinanceClient() {
                   }))}
                   totalValue={formatCurrency(spent, budgetCurrency)}
                   totalLabel="Total Spend"
+                  size={216}
+                  balanced
                 />
               )}
             </GlassCard>

@@ -318,3 +318,33 @@ test('marketing uses one quiet neutral canvas and no idle blur or perpetual effe
     }
   }
 });
+
+test('teal passport feature carries the hero artwork without breaking the ivory canvas', async ({page,context}, testInfo)=>{
+  await isolateLanding(context,page);
+  for (const width of [1440,390]) {
+    await page.setViewportSize({width,height:900});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.goto('/#story');
+    const story = page.locator('#story');
+    const feature = story.locator(':scope > div').first();
+    const heading = story.getByRole('heading',{name:/The journey ends/});
+    await heading.scrollIntoViewIfNeeded();
+    await expect(heading).toBeVisible({timeout:30000});
+    await expect(story.getByRole('link',{name:'Explore your trips'})).toHaveAttribute('href','/dashboard');
+    await expect(story).toHaveCSS('background-color','rgb(251, 250, 246)');
+    await expect(feature).toHaveCSS('background-color','rgb(10, 53, 56)');
+    const appearance = await feature.evaluate(el => {
+      const css = getComputedStyle(el);
+      return {image:css.backgroundImage, radius:parseFloat(css.borderRadius),filter:css.backdropFilter,animations:css.animationName,
+        inside:el.getBoundingClientRect().left>=0&&el.getBoundingClientRect().right<=innerWidth+1};
+    });
+    expect(appearance.image).toContain('/landing-route-contours.svg');
+    expect(appearance.image).toContain('radial-gradient');
+    expect(appearance.radius).toBeGreaterThan(10);
+    expect(appearance.filter).toBe('none');
+    expect(appearance.animations).toBe('none');
+    expect(appearance.inside).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await page.screenshot({path:testInfo.outputPath(`story-${width}.png`)});
+  }
+});

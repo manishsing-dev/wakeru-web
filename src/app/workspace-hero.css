@@ -1,0 +1,53 @@
+/* Primary workspace headers share a compact content-driven shell.
+ * Avoid fixed height: long titles, localization and zoom must remain readable. */
+.workspace-page-hero {
+  --workspace-hero-title-size: var(--token-semantic-typography-heading-sm-size);
+
+  display: grid;
+  align-items: center;
+  min-inline-size: 0;
+  padding-block: var(--token-primitive-spacing-4);
+  padding-inline: var(--token-primitive-spacing-4);
+}
+
+.workspace-page-hero-body {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--token-primitive-spacing-3);
+  min-inline-size: 0;
+}
+
+.workspace-page-hero-copy {
+  flex: 1 1 min(100%, 22rem);
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--token-primitive-spacing-1);
+  overflow-wrap: anywhere;
+}
+
+.workspace-page-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--token-primitive-spacing-2);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.workspace-page-hero-action {
+  max-inline-size: 100%;
+}
+
+/* Existing 120px page-banner rhythm at desktop widths. A natural height
+ * beyond that is allowed for wrapped copy/actions, not a clipped banner. */
+@media (width >= 640px) {
+  .workspace-page-hero {
+    --workspace-hero-title-size: var(--token-semantic-typography-heading-md-size);
+
+    min-block-size: 7.5rem;
+    padding-inline: var(--token-primitive-spacing-6);
+  }
+}

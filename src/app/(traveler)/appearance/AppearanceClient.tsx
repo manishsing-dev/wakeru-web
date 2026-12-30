@@ -3,11 +3,10 @@
 import React, { useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { BACKGROUND_IMAGE_MAP } from '@/constants/backgroundImages';
-import { themePresets } from '@/design-system/tokens/generated';
+import { themePresets, type ThemePreset } from '@/design-system/tokens/generated';
 import { LANDING_ACCENTS } from '@/features/appearance/landingAccents';
 import { WallpaperGallery } from '@/features/appearance/WallpaperGallery';
 import { BackgroundPatternSettingsSection } from '@/features/appearance/BackgroundPatternSettingsSection';
-import { BackgroundPattern } from '@/components/background-patterns';
 import type { IContrastValidationResult, ICustomThemeData } from '@/api/users';
 import {
   useApplyCustomTheme,
@@ -41,7 +40,7 @@ const CARD_STYLES: Array<{ key: CardStyle; label: string; description: string }>
   { key: 'solid', label: 'Solid', description: 'Opaque crisp elevated surfaces' },
   { key: 'glass', label: 'Frosted Glass', description: 'Translucent blur layer' },
   { key: 'soft', label: 'Soft Tint', description: 'Warm subtle tinted fill' },
-  { key: 'outlined', label: 'Outlined', description: 'Minimal 1px bordered container' },
+  { key: 'outlined', label: 'Outlined', description: 'Clear, defined card edges' },
 ];
 
 const FONT_PRESETS: Array<{
@@ -85,6 +84,83 @@ const NUMERIC_STYLE: React.CSSProperties = {
   fontFamily: 'var(--token-semantic-typography-numeric-family)',
   fontVariantNumeric: 'var(--token-semantic-typography-currency-variant)',
 };
+
+/**
+ * Lightweight, illustrative workspace specimen. Its colours are the real
+ * scoped Wakeru preset tokens, not invented hex values or personal trip data.
+ * No image/animation/fetch is needed for any of the fourteen previews.
+ */
+function WorkspaceSpecimen({
+  theme,
+  material = 'solid',
+  large = false,
+}: {
+  theme?: ThemePreset;
+  material?: CardStyle;
+  large?: boolean;
+}) {
+  const primary = 'var(--token-semantic-colors-interaction-primary-default)';
+  const raised = 'var(--token-semantic-colors-surface-raised)';
+  const sunken = 'var(--token-semantic-colors-surface-sunken)';
+  const muted = 'var(--token-semantic-colors-text-tertiary)';
+  const border = 'var(--token-semantic-colors-border-subtle)';
+  const surface = material === 'glass'
+    ? `color-mix(in oklab, ${raised} 74%, transparent)`
+    : material === 'soft' ? sunken : raised;
+
+  return (
+    <div
+      aria-hidden="true"
+      data-theme={theme}
+      data-studio-preview={large ? 'active' : 'preset'}
+      className={`relative min-w-0 overflow-hidden rounded-xl border p-1.5 sm:p-2 ${large ? 'h-24' : 'h-[88px]'}`}
+      style={{
+        backgroundColor: 'var(--token-semantic-colors-surface-background)',
+        borderColor: border,
+        color: 'var(--token-semantic-colors-text-primary)',
+      }}
+    >
+      <div className="grid h-full min-h-0 grid-cols-[minmax(1.25rem,24%)_minmax(0,1fr)] gap-1.5">
+        <div className="flex min-h-0 min-w-0 flex-col gap-1 rounded-md border p-1.5" style={{ backgroundColor: raised, borderColor: border }}>
+          <span className="h-2 w-full max-w-7 rounded" style={{ backgroundColor: primary }} />
+          <span className="h-1.5 rounded" style={{ backgroundColor: sunken }} />
+          <span className="h-1.5 w-3/4 rounded" style={{ backgroundColor: muted, opacity: 0.5 }} />
+          <span className="h-1.5 w-2/3 rounded" style={{ backgroundColor: muted, opacity: 0.35 }} />
+        </div>
+        <div className="flex min-h-0 min-w-0 flex-col gap-1">
+          <div className="flex min-w-0 items-center justify-between gap-1">
+            <span className="truncate text-[9px] font-bold">Your trips</span>
+            <span className="h-3 w-5 shrink-0 rounded-full" style={{ backgroundColor: primary }} />
+          </div>
+          <div
+            className="relative flex min-h-0 flex-1 flex-col justify-center overflow-hidden rounded-md border p-1.5"
+            style={{
+              backgroundImage: `linear-gradient(125deg, ${primary}, var(--token-semantic-colors-interaction-secondary-default))`,
+              borderColor: border,
+            }}
+          >
+            <div
+              className="relative w-4/5 max-w-48 rounded-sm border p-1"
+              style={{
+                backgroundColor: surface,
+                borderColor: material === 'outlined' ? 'var(--token-semantic-colors-border-strong)' : border,
+                borderWidth: material === 'outlined' ? 2 : 1,
+              }}
+            >
+              <span className="block h-1.5 w-3/4 rounded-full" style={{ backgroundColor: primary }} />
+              <span className="mt-1 block h-1 w-1/2 rounded-full" style={{ backgroundColor: muted }} />
+            </div>
+          </div>
+          <div className="flex gap-1">
+            <span className="h-2 flex-1 rounded" style={{ backgroundColor: raised, border: `1px solid ${border}` }} />
+            <span className="h-2 flex-1 rounded" style={{ backgroundColor: sunken }} />
+            <span className="h-2 flex-1 rounded" style={{ backgroundColor: primary }} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function AppearanceClient() {
   const router = useRouter();
@@ -387,221 +463,199 @@ export function AppearanceClient() {
   const activeMeta = THEME_PRESET_META[preset];
 
   return (
-    <div className="workspace-page space-y-5">
-      {/* Top Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => router.back()}
-            leftIcon={<AppIcon name="arrow-left" size={16} />}
-          >
-            Back
-          </Button>
+    <div className="workspace-page w-full min-w-0 space-y-5">
+      {/* Studio header: compact, readable on any wallpaper */}
+      <Card variant="solid" padding="md" className="grid min-w-0 items-center gap-4 xl:grid-cols-[minmax(0,0.65fr)_minmax(0,1.35fr)]">
+        <header className="min-w-0 space-y-3">
           <div className="min-w-0">
-            <Typography variant="h2" weight="bold" color="textPrimary" truncate>
+            <Typography variant="caption" weight="bold" color="textSecondary" className="block uppercase tracking-wide">
+              Personalization
+            </Typography>
+            <Typography variant="h2" weight="bold" color="textPrimary">
               Appearance Studio
             </Typography>
-            <Typography variant="caption" color="textSecondary" truncate>
-              Customize curated themes, landing-page accents, cards, typography, and canvas backdrops.
+            <Typography variant="caption" color="textSecondary" className="block">
+              Make Wakeru feel like yours, from palette to canvas.
             </Typography>
           </div>
-        </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleReset}
-          leftIcon={<AppIcon name="refresh-cw" size={14} />}
-        >
-          Reset Defaults
-        </Button>
-      </header>
-
-      {/* Live Preview Banner */}
-      <Card
-        variant="outlined"
-        padding="md"
-        className="relative isolate overflow-hidden"
-        style={{
-          borderColor: 'var(--token-semantic-colors-interaction-primary-default)',
-        }}
-      >
-        <BackgroundPattern variant="hero" density="subtle" className="absolute inset-0 -z-10" />
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="info" size="sm">
-                ACTIVE PRESET
-              </Badge>
-              <Badge variant="neutral" size="sm">
-                Mode: {mode}
-              </Badge>
-              <Badge variant="neutral" size="sm">
-                Card: {cardStyle}
-              </Badge>
-              <Badge variant="neutral" size="sm">
-                Font: {fontPreset}
-              </Badge>
-            </div>
-            <div className="flex items-center gap-2">
-              {activeMeta?.emoji ? (
-                <span aria-hidden="true" className="text-xl leading-none">
-                  {activeMeta.emoji}
-                </span>
-              ) : null}
-              <Typography variant="h3" weight="bold" color="textPrimary" truncate>
-                {activeMeta?.name || preset}
-              </Typography>
-            </div>
-            {activeMeta?.description ? (
-              <Typography variant="caption" color="textSecondary" className="block">
-                {activeMeta.description}
-              </Typography>
-            ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => router.back()}
+              leftIcon={<AppIcon name="arrow-left" size={16} />}
+            >
+              Back
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleReset}
+              leftIcon={<AppIcon name="refresh-cw" size={14} />}
+            >
+              Reset Defaults
+            </Button>
           </div>
+        </header>
 
-          <div
-            role="group"
-            aria-label="Color mode"
-            className="flex shrink-0 items-center gap-1 border p-1"
-            style={{
-              borderRadius: 'var(--token-semantic-radii-pill)',
-              borderColor: 'var(--token-semantic-colors-border-subtle)',
-              backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
-            }}
-          >
-            {(
-              [
+        {/* Current preferences, not a separate editor; all existing setters are unchanged. */}
+        <div
+          className="grid min-w-0 items-center gap-4 rounded-xl border p-3.5 md:grid-cols-[minmax(0,1fr)_minmax(10rem,0.55fr)]"
+          style={{
+            borderColor: 'var(--token-semantic-colors-border-subtle)',
+            backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
+          }}
+        >
+          <div className="min-w-0 space-y-3">
+            <div>
+              <Typography variant="caption" color="textSecondary" weight="bold" className="block">
+                Current appearance
+              </Typography>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <Typography variant="h3" weight="bold" color="textPrimary">
+                  {activeMeta?.name || preset}
+                </Typography>
+                <Badge variant="success" size="sm">Active preset</Badge>
+              </div>
+              <Typography variant="caption" color="textSecondary" className="block">
+                {activeMeta?.description}
+              </Typography>
+            </div>
+            <div className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Current appearance settings">
+              <span className="text-xs font-medium" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                <span className="font-bold text-primary">Cards:</span> {CARD_STYLES.find(item => item.key === cardStyle)?.label}
+              </span>
+              <span className="text-xs font-medium" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                <span className="font-bold text-primary">Type:</span> {FONT_PRESETS.find(item => item.key === fontPreset)?.label}
+              </span>
+              <span className="text-xs font-medium" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                <span className="font-bold text-primary">Canvas:</span> {backgroundType === 'image' ? 'Wallpaper' : backgroundType === 'video' ? 'Video' : 'Solid'}
+              </span>
+            </div>
+            <div
+              role="group"
+              aria-label="Color mode"
+              className="flex w-fit max-w-full flex-wrap items-center gap-1 rounded-full border p-1"
+              style={{ borderColor: 'var(--token-semantic-colors-border-subtle)', backgroundColor: 'var(--token-semantic-colors-surface-raised)' }}
+            >
+              {([
                 { key: 'system', label: 'System', icon: 'sliders' as const },
                 { key: 'light', label: 'Light', icon: 'sun' as const },
                 { key: 'dark', label: 'Dark', icon: 'moon' as const },
-              ] as const
-            ).map((item) => {
-              const selected = mode === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => setMode(item.key as ThemeMode)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors"
-                  style={{
-                    backgroundColor: selected
-                      ? 'var(--token-semantic-colors-interaction-primary-default)'
-                      : 'transparent',
-                    color: selected
-                      ? 'var(--token-semantic-colors-interaction-on-primary)'
-                      : 'var(--token-semantic-colors-text-secondary)',
-                  }}
-                >
-                  <AppIcon name={item.icon} size={13} />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
+              ] as const).map((item) => {
+                const selected = mode === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setMode(item.key as ThemeMode)}
+                    className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
+                    style={{
+                      backgroundColor: selected ? 'var(--token-semantic-colors-interaction-primary-default)' : 'transparent',
+                      color: selected ? 'var(--token-semantic-colors-interaction-on-primary)' : 'var(--token-semantic-colors-text-secondary)',
+                      outlineColor: 'var(--token-semantic-colors-focus-ring)',
+                    }}
+                  >
+                    <AppIcon name={item.icon} size={13} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="hidden min-w-0 space-y-1.5 md:block">
+            <Typography variant="caption" color="textSecondary" weight="bold" className="block">Workspace preview</Typography>
+            <WorkspaceSpecimen material={cardStyle} large />
+            <Typography variant="caption" color="textSecondary" className="block">Illustrative palette and card treatment</Typography>
           </div>
         </div>
       </Card>
 
       <SegmentedTabs<AppearanceTab>
         tabs={[
-          { key: 'theme', label: `${presetKeys.length} Theme Presets` },
-          { key: 'custom', label: `Custom Themes (${customThemes.length})` },
-          { key: 'canvas', label: 'Backdrop & Wallpaper' },
-          { key: 'typography', label: 'Cards & Typography' },
+          { key: 'theme', label: `${presetKeys.length} Theme Presets`, icon: 'palette' },
+          { key: 'custom', label: `Custom Themes (${customThemes.length})`, icon: 'sliders' },
+          { key: 'canvas', label: 'Backdrop & Wallpaper', icon: 'image' },
+          { key: 'typography', label: 'Cards & Typography', icon: 'layout-grid' },
         ]}
         activeKey={activeTab}
         onChange={setActiveTab}
+        ariaLabel="Appearance sections"
+        className="grid! grid-cols-2 sm:flex! [&>button]:min-w-0 [&>button]:whitespace-normal!"
       />
 
       {/* TAB 1: CURATED THEME PRESETS + LANDING ACCENT */}
       {activeTab === 'theme' ? (
         <div className="space-y-5">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {presetKeys.map((presetKey) => {
-              const meta = THEME_PRESET_META[presetKey] ?? {
-                name: presetKey,
-                emoji: '🎨',
-                description: 'Curated color preset',
-              };
-              const selected = preset === presetKey;
-              return (
-                <button
-                  key={presetKey}
-                  type="button"
-                  data-theme={presetKey}
-                  aria-pressed={selected}
-                  onClick={() => setPreset(presetKey)}
-                  className="flex min-h-24 w-full cursor-pointer flex-col justify-between border p-4 text-left transition-all hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2"
-                  style={{
-                    borderRadius: 'var(--token-semantic-radii-card)',
-                    backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-                    borderColor: selected
-                      ? 'var(--token-semantic-colors-interaction-primary-default)'
-                      : 'var(--token-semantic-colors-border-subtle)',
-                    outlineColor: 'var(--token-semantic-colors-focus-ring)',
-                    boxShadow: selected ? 'var(--token-semantic-shadows-card)' : undefined,
-                  }}
-                >
-                  <div className="flex w-full items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span aria-hidden="true" className="text-base leading-none">
-                          {meta.emoji}
-                        </span>
-                        <span
-                          className="truncate text-sm font-bold"
-                          style={{ color: 'var(--token-semantic-colors-text-primary)' }}
-                        >
-                          {meta.name}
+          <Card variant="solid" padding="md" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <Typography variant="h3" weight="bold" color="textPrimary">Theme collection</Typography>
+                <Typography variant="caption" color="textSecondary" className="block">
+                  Choose from {presetKeys.length} curated palettes. Each miniature shows the preset’s canvas, cards and accents.
+                </Typography>
+              </div>
+              <Badge variant="neutral" size="sm">Tap to apply</Badge>
+            </div>
+            <div className="grid grid-cols-1 items-stretch gap-3 min-[360px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+              {presetKeys.map((presetKey) => {
+                const meta = THEME_PRESET_META[presetKey];
+                const selected = preset === presetKey;
+                return (
+                  <button
+                    key={presetKey}
+                    type="button"
+                    data-theme={presetKey}
+                    data-theme-tile={presetKey}
+                    aria-pressed={selected}
+                    onClick={() => setPreset(presetKey)}
+                    className="group flex min-w-0 cursor-pointer flex-col gap-2 rounded-xl border p-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 sm:p-3"
+                    style={{
+                      backgroundColor: 'var(--token-semantic-colors-surface-raised)',
+                      borderColor: selected ? 'var(--token-semantic-colors-interaction-primary-default)' : 'var(--token-semantic-colors-border-subtle)',
+                      outlineColor: 'var(--token-semantic-colors-focus-ring)',
+                      boxShadow: selected ? 'inset 0 0 0 1px var(--token-semantic-colors-interaction-primary-default)' : 'var(--token-semantic-shadows-card)',
+                    }}
+                  >
+                    <WorkspaceSpecimen theme={presetKey} />
+                    <div className="flex min-w-0 items-start justify-between gap-1.5">
+                      <div className="min-w-0">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span aria-hidden="true" className="shrink-0 text-sm leading-none">{meta.emoji}</span>
+                          <span className="break-words text-xs font-bold sm:text-sm" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>
+                            {meta.name}
+                          </span>
+                        </div>
+                        <span className="block text-[10px] font-medium" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                          {meta.isDark ? 'Dark palette' : 'Light palette'}
                         </span>
                       </div>
-                      <p
-                        className="line-clamp-2 text-xs"
-                        style={{ color: 'var(--token-semantic-colors-text-secondary)' }}
-                      >
-                        {meta.description}
-                      </p>
+                      {selected ? (
+                        <AppIcon name="check-circle" size={17} className="shrink-0" color="var(--token-semantic-colors-interaction-primary-default)" />
+                      ) : null}
                     </div>
-                    {selected ? (
-                      <AppIcon
-                        name="check-circle"
-                        size={18}
-                        className="shrink-0"
-                        color="var(--token-semantic-colors-interaction-primary-default)"
-                      />
-                    ) : null}
-                  </div>
-
-                  <div aria-hidden="true" className="mt-3 flex items-center gap-1.5">
-                    <span
-                      className="h-1.5 w-8 rounded-full"
-                      style={{
-                        backgroundColor: 'var(--token-semantic-colors-interaction-primary-default)',
-                      }}
-                    />
-                    <span
-                      className="h-1.5 w-5 rounded-full"
-                      style={{
-                        backgroundColor:
+                    <p className="line-clamp-2 flex-1 text-[11px] leading-relaxed" style={{ color: 'var(--token-semantic-colors-text-secondary)' }}>
+                      {meta.description}
+                    </p>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div aria-hidden="true" className="flex flex-wrap gap-1">
+                        {[
+                          'var(--token-semantic-colors-interaction-primary-default)',
                           'var(--token-semantic-colors-interaction-secondary-default)',
-                      }}
-                    />
-                    <span
-                      className="h-1.5 w-3 rounded-full"
-                      style={{
-                        backgroundColor: 'var(--token-semantic-colors-interaction-info-default)',
-                      }}
-                    />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                          'var(--token-semantic-colors-interaction-info-default)',
+                          'var(--token-semantic-colors-surface-sunken)',
+                        ].map(color => <span key={color} className="h-3 w-3 rounded-full border" style={{ backgroundColor: color, borderColor: 'var(--token-semantic-colors-border-subtle)' }} />)}
+                      </div>
+                      {selected ? <span className="text-[10px] font-bold" style={{ color: 'var(--token-semantic-colors-interaction-primary-default)' }}>Active</span> : null}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
 
-          <Card variant="outlined" padding="md" className="space-y-4">
+          <Card variant="solid" padding="md" className="space-y-4">
             <div>
               <Typography variant="h3" weight="bold" color="textPrimary">
                 Landing Page Accent
@@ -665,7 +719,7 @@ export function AppearanceClient() {
       {/* TAB 2: CUSTOM THEMES */}
       {activeTab === 'custom' ? (
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
-          <Card variant="outlined" padding="md" className="space-y-4 lg:col-span-7">
+          <Card variant="solid" padding="md" className="space-y-4 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <Typography variant="h3" weight="bold" color="textPrimary">
@@ -853,7 +907,7 @@ export function AppearanceClient() {
             </form>
           </Card>
 
-          <Card variant="outlined" padding="md" className="space-y-3 lg:col-span-5">
+          <Card variant="solid" padding="md" className="space-y-3 lg:col-span-5">
             <div className="flex items-center justify-between gap-2">
               <Typography variant="h3" weight="bold" color="textPrimary">
                 Saved Custom Themes
@@ -981,7 +1035,7 @@ export function AppearanceClient() {
 
       {/* TAB 3: BACKDROP & WALLPAPER */}
       {activeTab === 'canvas' ? (
-        <Card variant="outlined" padding="md" className="space-y-4">
+        <Card variant="solid" padding="md" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <Typography variant="h3" weight="bold" color="textPrimary">
@@ -1177,7 +1231,7 @@ export function AppearanceClient() {
       {/* TAB 4: CARDS & TYPOGRAPHY */}
       {activeTab === 'typography' ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Card variant="outlined" padding="md" className="space-y-3">
+          <Card variant="solid" padding="md" className="space-y-3">
             <div>
               <Typography variant="h3" weight="bold" color="textPrimary">
                 Card Surface Treatment
@@ -1186,7 +1240,7 @@ export function AppearanceClient() {
                 Choose how containers separate from the page background.
               </Typography>
             </div>
-            <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {CARD_STYLES.map((styleOpt) => {
                 const selected = cardStyle === styleOpt.key;
                 return (
@@ -1195,7 +1249,7 @@ export function AppearanceClient() {
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setCardStyle(styleOpt.key)}
-                    className="flex w-full cursor-pointer items-center justify-between gap-3 border p-3 text-left transition-colors hover:bg-surface-muted"
+                    className="flex min-w-0 w-full cursor-pointer flex-col gap-2.5 border p-2.5 text-left transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2"
                     style={{
                       borderRadius: 'var(--token-semantic-radii-control)',
                       borderColor: selected
@@ -1206,6 +1260,8 @@ export function AppearanceClient() {
                         : 'var(--token-semantic-colors-surface-sunken)',
                     }}
                   >
+                    <WorkspaceSpecimen material={styleOpt.key} />
+                    <div className="flex w-full items-start justify-between gap-2">
                     <div className="min-w-0">
                       <Typography variant="bodySm" weight="bold" color="textPrimary">
                         {styleOpt.label}
@@ -1222,13 +1278,14 @@ export function AppearanceClient() {
                         color="var(--token-semantic-colors-interaction-primary-default)"
                       />
                     ) : null}
+                    </div>
                   </button>
                 );
               })}
             </div>
           </Card>
 
-          <Card variant="outlined" padding="md" className="space-y-3">
+          <Card variant="solid" padding="md" className="space-y-3">
             <div>
               <Typography variant="h3" weight="bold" color="textPrimary">
                 Typography Family
@@ -1237,7 +1294,7 @@ export function AppearanceClient() {
                 Adjust the font cadence used across headings, itineraries, and ledgers.
               </Typography>
             </div>
-            <div className="space-y-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {FONT_PRESETS.map((font) => {
                 const selected = fontPreset === font.key;
                 return (
@@ -1246,7 +1303,7 @@ export function AppearanceClient() {
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setFontPreset(font.key)}
-                    className="flex w-full cursor-pointer items-center justify-between gap-3 border p-3 text-left transition-colors hover:bg-surface-muted"
+                    className="flex min-w-0 w-full cursor-pointer flex-col gap-2.5 border p-2.5 text-left transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2"
                     style={{
                       borderRadius: 'var(--token-semantic-radii-control)',
                       borderColor: selected
@@ -1257,32 +1314,24 @@ export function AppearanceClient() {
                         : 'var(--token-semantic-colors-surface-sunken)',
                     }}
                   >
-                    <div className="min-w-0">
-                      <Typography variant="bodySm" weight="bold" color="textPrimary">
-                        {font.label}
-                      </Typography>
-                      <Typography variant="caption" color="textSecondary">
-                        {font.sample}
-                      </Typography>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2.5">
-                      <span
-                        className="hidden rounded border px-2 py-0.5 text-xs font-semibold sm:inline-block"
-                        style={{
-                          fontFamily: font.fontFamily,
-                          borderColor: 'var(--token-semantic-colors-border-subtle)',
-                          backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-                          color: 'var(--token-semantic-colors-text-primary)',
-                        }}
-                      >
-                        {font.previewText}
-                      </span>
+                    <span
+                      className="flex min-h-[88px] w-full min-w-0 flex-col justify-center rounded-lg border px-3 py-2"
+                      style={{ fontFamily: font.fontFamily, borderColor: 'var(--token-semantic-colors-border-subtle)', backgroundColor: 'var(--token-semantic-colors-surface-raised)', color: 'var(--token-semantic-colors-text-primary)' }}
+                    >
+                      <span className="text-3xl font-bold leading-none" aria-hidden="true">Aa</span>
+                      <span className="mt-1 break-words text-xs font-medium">{font.previewText}</span>
+                    </span>
+                    <div className="flex w-full items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <Typography variant="bodySm" weight="bold" color="textPrimary">
+                          {font.label}
+                        </Typography>
+                        <Typography variant="caption" color="textSecondary">
+                          {font.sample}
+                        </Typography>
+                      </div>
                       {selected ? (
-                        <AppIcon
-                          name="check"
-                          size={16}
-                          color="var(--token-semantic-colors-interaction-primary-default)"
-                        />
+                        <AppIcon name="check" size={16} className="shrink-0" color="var(--token-semantic-colors-interaction-primary-default)" />
                       ) : null}
                     </div>
                   </button>
@@ -1293,8 +1342,10 @@ export function AppearanceClient() {
         </div>
       ) : null}
 
-      {/* Persistent Background Patterns Section */}
-      <BackgroundPatternSettingsSection />
+      {/* Persistent atmosphere controls stay available from every studio tab. */}
+      <section aria-label="Workspace atmosphere" className="min-w-0">
+        <BackgroundPatternSettingsSection />
+      </section>
 
       {/* Drag & Zoom Wallpaper Reposition Modal */}
       <Modal

@@ -371,12 +371,14 @@ export function AnalyticsClient() {
                   weight="bold"
                   color="textPrimary"
                   className="mt-1 break-words tabular-nums"
+                  style={{ fontSize: 'clamp(var(--token-primitive-font-size-base), 4.8vw, var(--token-primitive-font-size-2xl))' }}
                 >
                   {metric.value}
                 </Typography>
               </div>
               <span
-                className="inline-flex shrink-0 items-center justify-center rounded-xl"
+                aria-hidden="true"
+                className="hidden shrink-0 items-center justify-center rounded-xl sm:inline-flex"
                 style={{
                   width: 'var(--token-semantic-sizes-control-md)',
                   height: 'var(--token-semantic-sizes-control-md)',
@@ -393,7 +395,7 @@ export function AnalyticsClient() {
 
       {/* Charts */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 2xl:gap-5">
-        <Card variant="outlined" padding="md" className="min-w-0 space-y-4">
+        <Card variant="outlined" padding="md" className="min-w-0 flex flex-col gap-4">
           <div className="flex items-start justify-between gap-3">
             <div>
               <Typography variant="h3" weight="bold" color="textPrimary">
@@ -416,11 +418,13 @@ export function AnalyticsClient() {
               description={period.status==='unavailable'?'Monthly spending is unavailable for this period.':'Add expenses in this timeframe to visualize monthly velocity.'}
             />
           ) : (
-            <SimpleBarChart data={barData} height={260} showValues />
+            <div className="flex min-w-0 flex-1 items-center">
+              <SimpleBarChart data={barData} height={224} showValues caption="Monthly spend trend" />
+            </div>
           )}
         </Card>
 
-        <Card variant="outlined" padding="md" className="min-w-0 space-y-4">
+        <Card variant="outlined" padding="md" className="min-w-0 flex flex-col gap-4">
           <div className="flex items-start justify-between gap-3">
             <div>
               <Typography variant="h3" weight="bold" color="textPrimary">
@@ -443,12 +447,16 @@ export function AnalyticsClient() {
               description={period.status==='unavailable'?'Category spending is unavailable for this period.':'Category proportions appear once expenses are categorized.'}
             />
           ) : (
-            <SimpleDonut
-              data={donutData}
-              totalLabel="Total"
-              totalValue={money(totalSpent)}
-              showLegend
-            />
+            <div className="flex min-w-0 flex-1 items-center justify-center">
+              <SimpleDonut
+                data={donutData}
+                totalLabel="Total"
+                totalValue={money(totalSpent)}
+                size={224}
+                balanced
+                showLegend
+              />
+            </div>
           )}
         </Card>
       </div>
@@ -471,23 +479,29 @@ export function AnalyticsClient() {
               color="var(--token-semantic-colors-interaction-primary-default)"
             />
           </div>
-          <div className="space-y-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3">
             {tripBreakdown.map((t, idx) => (
-              <div
+              <article
                 key={t.tripId || idx}
-                className="grid grid-cols-1 gap-2 rounded-xl border p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+                className="min-w-0 space-y-3 border p-3"
                 style={{
+                  borderRadius: 'var(--token-semantic-radii-control)',
                   borderColor: 'var(--token-semantic-colors-border-subtle)',
                   backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
                 }}
               >
-                <div className="min-w-0">
-                  <Typography variant="body" weight="semibold" color="textPrimary" truncate>
+                <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <Typography variant="body" weight="semibold" color="textPrimary" className="min-w-0 break-words">
                     {t.tripTitle || t.title || 'Trip'}
                   </Typography>
+                  <Typography variant="body" weight="bold" color="textPrimary" className="min-w-0 break-words tabular-nums">
+                    {money(finiteAmount(t.totalAmount))}
+                  </Typography>
+                </div>
+                <div className="min-w-0">
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                     <Typography variant="caption" color="textSecondary">
-                      {t.count ?? 0} expenses
+                      {t.count ?? 0} {(t.count ?? 0) === 1 ? 'expense' : 'expenses'}
                     </Typography>
                     {t.percentage !== undefined ? (
                       <Typography variant="caption" color="textSecondary">
@@ -509,10 +523,7 @@ export function AnalyticsClient() {
                     />
                   </div>
                 </div>
-                <Typography variant="body" weight="bold" color="textPrimary" className="tabular-nums sm:text-right">
-                  {money(finiteAmount(t.totalAmount))}
-                </Typography>
-              </div>
+                </article>
             ))}
           </div>
         </Card>

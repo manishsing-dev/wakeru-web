@@ -7,6 +7,7 @@ import {
 } from 'next/font/google';
 import Script from 'next/script';
 import './globals.css';
+import './workspace-hero.css';
 import { themePresets } from '@/design-system/tokens/generated';
 import {
   DEFAULT_LANDING_ACCENT,

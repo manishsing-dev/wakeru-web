@@ -224,6 +224,8 @@ export interface SimpleDonutProps {
   totalLabel?: string;
   totalValue?: string;
   showLegend?: boolean;
+  /** Center a larger responsive ring and wrap its legend at the actual available width. */
+  balanced?: boolean;
   caption?: string;
   formatValue?: (value: number) => string;
 }
@@ -234,6 +236,7 @@ export function SimpleDonut({
   totalLabel = 'Total',
   totalValue = '0',
   showLegend = true,
+  balanced = false,
   caption = 'Category distribution donut chart',
   formatValue = formatCompactValue,
 }: SimpleDonutProps) {
@@ -255,7 +258,8 @@ export function SimpleDonut({
           className="flex flex-col items-center justify-center rounded-full border p-4 text-center"
           style={{
             width: `${size}px`,
-            height: `${size}px`,
+            maxWidth: '100%',
+            aspectRatio: '1',
             backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
             borderColor: 'var(--token-semantic-colors-border-subtle)',
           }}
@@ -274,7 +278,7 @@ export function SimpleDonut({
     );
   }
 
-  const baseStrokeWidth = Math.max(14, Math.min(20, Math.round(size * 0.115)));
+  const baseStrokeWidth = Math.max(14, Math.min(balanced ? 26 : 20, Math.round(size * 0.115)));
   const activeStrokeWidth = baseStrokeWidth + 3;
   const radius = (size - activeStrokeWidth - 2) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -311,18 +315,18 @@ export function SimpleDonut({
   return (
     <figure
       aria-label={caption}
-      className="flex w-full min-w-0 flex-col items-center gap-5 sm:flex-row"
+      className={balanced ? "flex w-full min-w-0 flex-wrap items-center justify-center gap-5" : "flex w-full min-w-0 flex-col items-center gap-5 sm:flex-row"}
       onMouseLeave={() => setActiveIndex(null)}
     >
       <div
         className="relative shrink-0"
-        style={{ width: `${size}px`, height: `${size}px` }}
+        style={{ width: `${size}px`, maxWidth: '100%', aspectRatio: '1' }}
       >
         <svg
           width={size}
           height={size}
           viewBox={`0 0 ${size} ${size}`}
-          className="-rotate-90 overflow-visible"
+          className="block h-auto w-full -rotate-90 overflow-visible"
         >
           {/* Base Track */}
           <circle
@@ -361,7 +365,7 @@ export function SimpleDonut({
 
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center">
           <span
-            className="max-w-full truncate text-sm font-extrabold tabular-nums"
+            className={balanced ? "max-w-full break-all text-base font-extrabold tabular-nums" : "max-w-full truncate text-sm font-extrabold tabular-nums"}
             style={{
               color: 'var(--token-semantic-colors-text-primary)',
               fontVariantNumeric: 'var(--token-semantic-typography-currency-variant)',
@@ -394,7 +398,7 @@ export function SimpleDonut({
       </div>
 
       {showLegend ? (
-        <ul className="w-full min-w-0 flex-1 space-y-1">
+        <ul className={balanced ? "w-full min-w-0 max-w-[22rem] flex-[1_1_11rem] space-y-1" : "w-full min-w-0 flex-1 space-y-1"}>
           {segmentsWithOffsets.map(({ seg, pct }, idx) => {
             const isHovered = activeIndex === idx;
             const isDimmed = activeIndex !== null && !isHovered;
@@ -405,7 +409,7 @@ export function SimpleDonut({
                   onMouseEnter={() => setActiveIndex(idx)}
                   onFocus={() => setActiveIndex(idx)}
                   onBlur={() => setActiveIndex(null)}
-                  className="flex w-full cursor-pointer items-center justify-between gap-2 px-2 py-1 text-left transition-colors"
+                  className={balanced ? "flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 px-2 py-1 text-left transition-colors focus-visible:outline-2" : "flex w-full cursor-pointer items-center justify-between gap-2 px-2 py-1 text-left transition-colors"}
                   style={{
                     borderRadius: 'var(--token-semantic-radii-control)',
                     backgroundColor: isHovered

@@ -426,7 +426,7 @@ export default function BookingsPage() {
     >
       {/* Hero Header */}
       <section
-        className="relative isolate shrink-0 overflow-hidden border px-4 py-3 sm:px-5 sm:py-3.5"
+        className="workspace-page-hero relative isolate shrink-0 overflow-hidden border"
         style={{
           borderRadius: 'var(--token-semantic-radii-card)',
           backgroundColor: 'var(--token-semantic-colors-surface-raised)',
@@ -440,8 +440,8 @@ export default function BookingsPage() {
           density="subtle"
           className="absolute inset-0 z-0"
         />
-        <header className="relative z-10 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div className="min-w-0">
+        <header className="workspace-page-hero-body relative z-10">
+          <div className="workspace-page-hero-copy">
             <Typography
               variant="overline"
               weight="bold"
@@ -449,7 +449,7 @@ export default function BookingsPage() {
             >
               YOUR TRAVEL
             </Typography>
-            <Typography variant="h2" weight="bold" color="textPrimary" className="mt-0.5">
+            <Typography variant="h1" weight="bold" color="textPrimary" style={{ fontSize: 'var(--workspace-hero-title-size)' }}>
               Bookings &amp; Reservations
             </Typography>
             <Typography variant="bodySm" color="textSecondary" className="mt-0.5">
@@ -461,7 +461,7 @@ export default function BookingsPage() {
             size="sm"
             onClick={() => router.push('/discover')}
             leftIcon={<AppIcon name="compass" size={15} />}
-            className="self-start sm:self-auto"
+            className="workspace-page-hero-action"
           >
             Explore venues
           </Button>

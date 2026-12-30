@@ -335,7 +335,7 @@ export default function DiscoverClientPage() {
     <div className="w-full min-w-0 space-y-4 sm:space-y-5">
       {/* Atmospheric Destination Hero Banner */}
       <section
-        className="relative isolate overflow-hidden border px-4 py-5 sm:px-6 sm:py-6"
+        className="workspace-page-hero relative isolate overflow-hidden border"
         style={{
           borderRadius: 'var(--token-semantic-radii-card)',
           backgroundColor: 'var(--token-semantic-colors-surface-raised)',
@@ -376,8 +376,8 @@ export default function DiscoverClientPage() {
           />
         </div>
 
-        <div className="relative z-10 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
-          <div className="max-w-xl space-y-1.5">
+        <div className="workspace-page-hero-body relative z-10">
+          <div className="workspace-page-hero-copy">
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold backdrop-blur-sm"
@@ -416,14 +416,13 @@ export default function DiscoverClientPage() {
               className="font-extrabold tracking-tight"
               style={{
                 fontFamily: 'var(--token-semantic-typography-display-family)',
-                fontSize: 'clamp(1.65rem, 1.3rem + 1.45vw, 2.35rem)',
+                fontSize: 'var(--workspace-hero-title-size)',
                 lineHeight: 'var(--token-primitive-line-height-tight)',
                 color: 'var(--token-semantic-colors-text-primary)',
               }}
             >
               Explore Local{' '}
               <span
-                className="sm:block"
                 style={{
                   color: 'var(--token-semantic-colors-interaction-primary-default)',
                 }}
@@ -437,7 +436,7 @@ export default function DiscoverClientPage() {
             </Typography>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="workspace-page-hero-actions">
             <button
               type="button"
               onClick={handleUseMyLocation}

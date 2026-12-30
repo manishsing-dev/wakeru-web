@@ -32,7 +32,7 @@ export function PageHeroBanner({
 }: PageHeroBannerProps) {
   return (
     <section
-      className={`relative isolate overflow-hidden border px-4 py-4 sm:px-6 sm:py-5 ${className}`}
+      className={`workspace-page-hero relative isolate overflow-hidden border ${className}`}
       style={{
         borderRadius: 'var(--token-semantic-radii-card)',
         backgroundColor:
@@ -48,8 +48,8 @@ export function PageHeroBanner({
         className="absolute inset-0 z-0"
       />
 
-      <div className="relative z-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div className="max-w-xl min-w-0 space-y-1">
+      <div className="workspace-page-hero-body relative z-10">
+        <div className="workspace-page-hero-copy">
           {eyebrow ? (
             <Typography
               variant="caption"
@@ -61,7 +61,7 @@ export function PageHeroBanner({
               {eyebrow}
             </Typography>
           ) : null}
-          <Typography variant="h1" weight="bold" color="textPrimary">
+          <Typography variant="h1" weight="bold" color="textPrimary" style={{ fontSize: 'var(--workspace-hero-title-size)' }}>
             {title}
           </Typography>
           {subtitle ? (
@@ -72,7 +72,7 @@ export function PageHeroBanner({
         </div>
 
         {actions ? (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="workspace-page-hero-actions">
             {actions}
           </div>
         ) : null}

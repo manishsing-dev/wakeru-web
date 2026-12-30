@@ -92,7 +92,7 @@ function MyBlueprintCard({
   };
 
   return (
-    <Card variant="outlined" padding="md" className="flex flex-col justify-between gap-4">
+    <Card variant="solid" padding="md" className="flex max-w-[20rem] flex-col justify-between gap-3">
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -199,9 +199,9 @@ export function CommunityPlansClient() {
   const hasFilters = Boolean(searchText.trim() || styleTag.trim() || activeFilter !== 'all');
 
   return (
-    <div className="workspace-page space-y-6 rounded-2xl p-3 md:p-5" style={{ background: 'color-mix(in srgb, var(--token-semantic-colors-surface-raised) 72%, transparent)', color: 'var(--token-semantic-colors-text-primary)' }}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+    <div className="w-full min-w-0 space-y-4" data-testid="community-marketplace">
+      <Card variant="solid" padding="md" className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <Typography variant="h1" weight="bold" color="textPrimary">
             Explore trip templates
           </Typography>
@@ -210,7 +210,7 @@ export function CommunityPlansClient() {
           </Typography>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           <SegmentedTabs<'explore' | 'mine'>
             tabs={[
               { key: 'explore', label: 'Explore Templates' },
@@ -220,6 +220,7 @@ export function CommunityPlansClient() {
             onChange={setScope}
             size="sm"
             compact
+            className="!w-fit"
           />
           <Button
             variant="primary"
@@ -230,13 +231,13 @@ export function CommunityPlansClient() {
             Create from Scratch
           </Button>
         </div>
-      </div>
+      </Card>
 
       {scope === 'mine' ? (
         myQuery.isLoading ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <Skeleton height={220} />
-            <Skeleton height={220} />
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] items-start gap-3">
+            <Skeleton height={340} />
+            <Skeleton height={340} />
           </div>
         ) : myQuery.isError ? (
           <RetryErrorState
@@ -255,7 +256,7 @@ export function CommunityPlansClient() {
             />
           </Card>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] items-start gap-3">
             {myBlueprints.map((bp) => (
               <MyBlueprintCard
                 key={bp.slug}
@@ -267,7 +268,7 @@ export function CommunityPlansClient() {
         )
       ) : (
         <>
-          <div className="space-y-3">
+          <Card variant="solid" padding="sm" className="space-y-2">
             <FilterBar
               searchValue={searchText}
               onSearchChange={value => { setSearchText(value.slice(0, 100)); setPage(1); }}
@@ -275,7 +276,7 @@ export function CommunityPlansClient() {
               activeFilterCount={Number(Boolean(styleTag.trim())) + Number(activeFilter !== 'all')}
               onResetFilters={() => { setStyleTag(''); setActiveFilter('all'); setPage(1); }}
               trailing={
-              <select aria-label="Sort templates" className="min-h-11 rounded-xl border bg-transparent px-3" value={sort}
+              <select aria-label="Sort templates" className="min-h-11 rounded-xl border border-default bg-surface-raised px-3 text-sm text-primary" value={sort}
                 onChange={e => { setSort(e.target.value === 'popular' ? 'popular' : 'newest'); setPage(1); }}>
                 <option value="newest">Newest first</option>
                 <option value="popular">Most used</option>
@@ -294,14 +295,14 @@ export function CommunityPlansClient() {
               onChange={value => { setActiveFilter(value); setPage(1); }}
             />
             </FilterBar>
-              <span aria-live="polite">{isLoading ? 'Finding templates…' : formatTemplateCount(data?.pagination?.total ?? blueprints.length, language)}</span>
-          </div>
+              <span className="block text-xs font-medium text-secondary" aria-live="polite">{isLoading ? 'Finding templates…' : formatTemplateCount(data?.pagination?.total ?? blueprints.length, language)}</span>
+          </Card>
 
           {isLoading && !hasCached ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              <Skeleton height={220} />
-              <Skeleton height={220} />
-              <Skeleton height={220} />
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] items-start gap-3">
+              <Skeleton height={340} />
+              <Skeleton height={340} />
+              <Skeleton height={340} />
             </div>
           ) : isError && !data ? (
             <RetryErrorState
@@ -325,12 +326,12 @@ export function CommunityPlansClient() {
               />
             </Card>
           ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] items-start gap-3">
               {blueprints.map(bp => <TemplateCard key={bp.slug} template={bp} />)}
             </div>
           )}
           {pages > 1 && (
-            <nav aria-label="Template pages" className="flex flex-wrap items-center justify-center gap-3">
+            <nav aria-label="Template pages" className="flex w-fit max-w-full flex-wrap items-center gap-3 rounded-xl border border-default bg-surface-raised p-2 text-primary">
               <Button variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
               <span>Page {page} of {pages}</span>
               <Button variant="outline" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</Button>

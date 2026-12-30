@@ -174,7 +174,7 @@ export function TripsTabClient({
     <div className="space-y-5">
       {/* Atmospheric Hero Header */}
       <section
-        className="relative isolate overflow-hidden border px-4 py-4 sm:px-6 sm:py-5"
+        className="workspace-page-hero relative isolate overflow-hidden border"
         style={{
           borderRadius: 'var(--token-semantic-radii-card)',
           backgroundColor:
@@ -190,8 +190,8 @@ export function TripsTabClient({
           className="absolute inset-0 z-0"
         />
 
-        <div className="relative z-10 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
-          <div className="max-w-xl space-y-1">
+        <div className="workspace-page-hero-body relative z-10">
+          <div className="workspace-page-hero-copy">
             <Typography variant="caption" color="textSecondary" weight="semibold">
               Welcome back, {firstName}{' '}
               <span aria-hidden="true" className="inline-block">
@@ -202,7 +202,7 @@ export function TripsTabClient({
               className="font-extrabold tracking-tight"
               style={{
                 fontFamily: 'var(--token-semantic-typography-display-family)',
-                fontSize: 'clamp(1.65rem, 1.3rem + 1.4vw, 2.35rem)',
+                fontSize: 'var(--workspace-hero-title-size)',
                 lineHeight: 'var(--token-primitive-line-height-tight)',
                 color: 'var(--token-semantic-colors-text-primary)',
               }}
@@ -229,7 +229,7 @@ export function TripsTabClient({
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="workspace-page-hero-actions">
             {pendingActionTotal > 0 ? (
               <Button
                 variant="secondary"

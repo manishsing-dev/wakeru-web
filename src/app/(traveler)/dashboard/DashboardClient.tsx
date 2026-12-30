@@ -324,7 +324,7 @@ export function DashboardClient() {
     <div className="space-y-5">
       {/* Greeting & Quick Utility Header */}
       <section
-        className={`relative isolate overflow-hidden px-4 py-4 sm:px-6 sm:py-5 ${greetingSurfaceClass}`}
+        className={`workspace-page-hero relative isolate overflow-hidden ${greetingSurfaceClass}`}
         style={{ borderRadius: 'var(--token-semantic-radii-card)' }}
       >
         <ThemeBackdrop
@@ -336,8 +336,8 @@ export function DashboardClient() {
           isDarkSurface={isDarkSurface}
         />
 
-        <div className="relative z-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div className="max-w-xl space-y-1">
+        <div className="workspace-page-hero-body relative z-10">
+          <div className="workspace-page-hero-copy">
             <Typography
               variant="bodySm"
               color="textSecondary"
@@ -349,7 +349,7 @@ export function DashboardClient() {
               className="font-extrabold tracking-tight"
               style={{
                 fontFamily: 'var(--token-semantic-typography-display-family)',
-                fontSize: 'clamp(1.6rem, 1.25rem + 1.4vw, 2.25rem)',
+                fontSize: 'var(--workspace-hero-title-size)',
                 lineHeight: 'var(--token-primitive-line-height-tight)',
                 color: 'var(--token-semantic-colors-text-primary)',
               }}
@@ -372,7 +372,7 @@ export function DashboardClient() {
             />
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="workspace-page-hero-actions">
             <Button
               variant="outline"
               size="sm"

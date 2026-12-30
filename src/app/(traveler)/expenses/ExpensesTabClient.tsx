@@ -384,7 +384,7 @@ export function ExpensesTabClient() {
     <div className="workspace-page space-y-4">
       {/* Solid Hero Header */}
       <section
-        className="relative isolate shrink-0 overflow-hidden border px-4 py-4 sm:px-6 sm:py-5"
+        className="workspace-page-hero relative isolate shrink-0 overflow-hidden border"
         style={{
           borderRadius: 'var(--token-semantic-radii-card)',
           backgroundColor: 'var(--token-semantic-colors-surface-raised)',
@@ -399,8 +399,8 @@ export function ExpensesTabClient() {
           className="absolute inset-0 z-0"
         />
 
-        <div className="relative z-10 flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
-          <div className="max-w-xl space-y-1">
+        <div className="workspace-page-hero-body relative z-10">
+          <div className="workspace-page-hero-copy">
             <Typography
               variant="overline"
               weight="bold"
@@ -412,7 +412,7 @@ export function ExpensesTabClient() {
               className="font-extrabold tracking-tight"
               style={{
                 fontFamily: 'var(--token-semantic-typography-display-family)',
-                fontSize: 'clamp(1.6rem, 1.25rem + 1.4vw, 2.25rem)',
+                fontSize: 'var(--workspace-hero-title-size)',
                 lineHeight: 'var(--token-primitive-line-height-tight)',
                 color: 'var(--token-semantic-colors-text-primary)',
               }}
@@ -434,7 +434,7 @@ export function ExpensesTabClient() {
             />
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="workspace-page-hero-actions">
             <Button
               variant="outline"
               size="sm"
