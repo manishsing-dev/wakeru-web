@@ -1,0 +1,161 @@
+/* Public landing evergreen palette. Scope to its explicit page marker so
+   authentication, workspace themes, saved preferences and admin remain intact. */
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] {
+  --landing-canvas: #0c2119;
+  --landing-surface: #142d23;
+  --landing-night: #f5f0de;
+  --landing-copy: #d4e1d2;
+  --landing-muted: #b9cbb9;
+  --landing-card: #19382c;
+  --landing-card-inset: #132d23;
+  --landing-card-border: #3b5947;
+  --landing-primary: #e9bc74;
+  --landing-primary-hover: #f5d49e;
+  --landing-accent-foreground: #142b20;
+  --landing-primary-shadow: transparent;
+  --color-paper: var(--landing-card);
+  --color-cream: var(--landing-canvas);
+  --color-cream2: var(--landing-surface);
+  --color-ink: var(--landing-night);
+  --color-ink2: var(--landing-copy);
+  --color-ink3: var(--landing-muted);
+  --token-primitive-colors-cream: var(--landing-canvas);
+  --token-primitive-colors-cream-2: var(--landing-surface);
+  --token-primitive-colors-ink: var(--landing-night);
+  --token-primitive-colors-ink-2: var(--landing-copy);
+  --token-primitive-colors-ink-3: var(--landing-muted);
+  --color-coral: var(--landing-primary);
+  --color-coral2: var(--landing-primary-hover);
+  --color-sea: #79d8b2;
+  --color-sun: #f4ce89;
+  --color-sky2: #98c8e6;
+  --token-primitive-colors-paper: var(--landing-card);
+  --token-primitive-colors-sea: #79d8b2;
+  --token-primitive-colors-sun: #f4ce89;
+  --token-primitive-colors-sky: #98c8e6;
+  --token-semantic-colors-interaction-primary-default: var(--landing-primary);
+  --token-semantic-colors-interaction-primary: var(--landing-primary);
+  --token-semantic-colors-interaction-primary-hover: var(--landing-primary-hover);
+  --token-semantic-colors-interaction-primary-soft: color-mix(in srgb, var(--landing-primary) 12%, transparent);
+
+  color-scheme: dark;
+  background: var(--landing-canvas);
+  color: var(--landing-night);
+}
+
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] #top {
+  /* Static contour lines and a navigational compass, not a new photo or motion asset. */
+  background-color: var(--landing-canvas);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 920 620' fill='none'%3E%3Cg stroke='%239ab9a0' stroke-width='1.1' stroke-opacity='.13'%3E%3Cpath d='M-30 598C130 538 126 429 274 387S506 450 653 331 735 96 965 104'/%3E%3Cpath d='M-30 628C146 558 145 457 296 415S528 471 677 355 760 124 967 133'/%3E%3Cpath d='M4 655C178 580 165 480 318 441S555 499 700 381 782 151 969 164'/%3E%3Cpath d='M84 655C237 584 216 505 353 470S582 528 727 406 806 180 969 196'/%3E%3Cpath d='M169 655C304 590 281 536 398 503S610 553 754 437 830 213 969 230'/%3E%3C/g%3E%3Cpath d='M28 562C149 510 116 392 274 351S518 406 635 292 730 60 888 55' stroke='%23e9bc74' stroke-opacity='.44' stroke-width='1.5' stroke-dasharray='3 8' stroke-linecap='round'/%3E%3Cg fill='%23e9bc74' fill-opacity='.5'%3E%3Ccircle cx='28' cy='562' r='3'/%3E%3Ccircle cx='274' cy='351' r='3'/%3E%3Ccircle cx='635' cy='292' r='3'/%3E%3Ccircle cx='888' cy='55' r='3'/%3E%3C/g%3E%3Cg transform='translate(800 112)' stroke='%23e9bc74' stroke-opacity='.32'%3E%3Ccircle r='40'/%3E%3Ccircle r='31' stroke-dasharray='1 5'/%3E%3Cpath d='M0-45V45M-45 0H45M0-29 7-7 29 0 7 7 0 29-7 7-29 0-7-7Z'/%3E%3Cpath d='M0-29 7-7 0 0-7-7Z' fill='%23e9bc74' fill-opacity='.2'/%3E%3C/g%3E%3Cpath d='M498 70v12m-6-6h12M576 125v8m-4-4h8M878 213v10m-5-5h10' stroke='%23e9bc74' stroke-opacity='.44' stroke-linecap='round'/%3E%3C/svg%3E"), radial-gradient(ellipse at 91% 8%, #294c37 0%, transparent 54%);
+  background-position: right top, center;
+  background-size: min(75vw, 990px) auto, cover;
+  background-repeat: no-repeat;
+}
+
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] #top :is(a[href="#how"], a[href="#how"]:hover) {
+  background: var(--landing-surface);
+  color: var(--landing-night);
+  border-color: var(--landing-card-border);
+}
+
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] #top a[href="#how"]:hover {
+  border-color: var(--landing-primary);
+}
+
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] #top > div:has(> ol) {
+  border-top-color: var(--landing-card-border);
+}
+
+/* The real product capture and actual interactive example keep their original
+   light appearance. They are evidence of the product, not palette artwork. */
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] #trip-preview [aria-label="Illustrative interactive trip preview"] {
+  --landing-night: #102925;
+  --landing-copy: #233f37;
+  --landing-muted: #50695f;
+  --landing-primary: #087f70;
+  --landing-primary-hover: #066758;
+  --token-semantic-colors-interaction-primary-default: var(--landing-primary);
+  --token-semantic-colors-interaction-primary-hover: var(--landing-primary-hover);
+
+  color-scheme: light;
+}
+
+/* Keep the marketing surface a connected journey, with only small card steps. */
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] .landing-section-mist {
+  background: var(--landing-canvas);
+}
+
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] :is(.landing-glass, .landing-glass-inner) {
+  border-color: var(--landing-card-border);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] :is(.landing-main-nav, .landing-fixed-cta) {
+  background: var(--landing-surface);
+  border-color: var(--landing-card-border);
+  box-shadow: none;
+}
+
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] .landing-main-nav [data-wakeru-brand-mark] {
+  filter: none;
+}
+
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] #landing-mobile-menu {
+  background: var(--landing-surface);
+}
+
+/* Legacy light utility surfaces stay consistent in this optional dark palette;
+   do not alter chart bars, icons, images, or any external product screens. */
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] main :is(.bg-white, [class~="bg-white/90"]) {
+  background-color: var(--landing-card);
+}
+
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] main :is([class~="hover:bg-white"], [class~="hover:bg-slate-100"]):hover {
+  background-color: #274a39;
+}
+
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] :is(.border-slate-200,.border-slate-300) {
+  border-color: var(--landing-card-border);
+}
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] .bg-slate-200 { background-color: var(--landing-card-border); }
+
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] main :is([class~="text-ink/40"], [class~="text-ink/45"], [class~="text-ink/50"], [class~="text-ink/55"], [class~="text-ink/60"], [class~="text-ink/65"]) {
+  color: var(--landing-muted);
+}
+
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] .bg-coral, .landing-page[data-landing-motion-root][data-landing-palette="evergreen"] .bg-coral2 {
+  color: var(--landing-accent-foreground);
+}
+
+/* Existing map pins/artwork use their own legacy product teal on white. */
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] #explore svg[aria-label="Stylized map of the Goa trip route"] {
+  --landing-primary: #087f70;
+}
+
+/* The WhatsApp-style light message bubble is real demo content, not a dark card. */
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] #whatsapp-settle .bg-emerald-50 :is(pre,p) {
+  color: #244b38;
+}
+
+/* Preserve the existing broad feature coverage and offscreen optimization. */
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] :is(.anim-float,.anim-dash,.anim-marquee,.anim-sway) { animation: none; }
+
+@media (width <= 900px) {
+  .landing-page[data-landing-motion-root][data-landing-palette="evergreen"] #top { background-size: 100vw auto, cover; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-page[data-landing-motion-root][data-landing-palette="evergreen"] :is(a,button) { transition: none; }
+}
+
+/* Avoid inherited light text on the skip link's default white background. */
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] > a[href="#landing-main"]:focus {
+  color: var(--landing-accent-foreground);
+  background: var(--landing-primary);
+}
+
+.landing-page[data-landing-motion-root][data-landing-palette="evergreen"] ::selection {
+  color: var(--landing-accent-foreground);
+  background: var(--landing-primary);
+}

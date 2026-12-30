@@ -13,8 +13,8 @@ function forEachTarget(node: Node, visit: (element: HTMLElement) => void) {
 
 /**
  * Optional progressive motion. Landing content is rendered visibly by CSS;
- * neither a browser without IntersectionObserver nor reduced motion needs
- * subscriptions. Reveal wrappers stay plain markup and do not schedule one
+ * neither a browser without IntersectionObserver nor a reduced-motion or
+ * narrow/coarse-pointer device needs subscriptions. Reveal wrappers stay plain markup and do not schedule one
  * React update per intersection. Only the two thresholds have observers.
  */
 export default function LandingMotion() {
@@ -22,7 +22,9 @@ export default function LandingMotion() {
     const root = document.querySelector<HTMLElement>('[data-landing-motion-root]');
     if (!root || typeof IntersectionObserver === 'undefined' || typeof window.matchMedia !== 'function') return;
 
-    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    // Keep mobile navigation and demos static, even when device motion is enabled.
+    // Their real controls remain interactive and all marketing text is visible.
+    const media = window.matchMedia('(prefers-reduced-motion: reduce), (max-width: 640px), (pointer: coarse)');
     const played = new WeakSet<HTMLElement>();
     const pending = new Map<HTMLElement, Kind>();
     // Keep this set only while the matching nodes belong to the current root.

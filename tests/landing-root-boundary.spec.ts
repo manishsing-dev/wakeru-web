@@ -117,7 +117,7 @@ test('public auth and nested action routes still resolve their own pages', async
   await expect(page.getByText('Invalid Security Link', { exact: true })).toBeVisible();
 });
 
-test('hero and marketing sections share the warm theme on desktop and mobile', async ({ page, context }) => {
+test('hero and marketing sections share the evergreen public brand on desktop and mobile', async ({ page, context }) => {
   await isolateLanding(context, page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   for (const width of [1920, 390]) {
@@ -125,21 +125,23 @@ test('hero and marketing sections share the warm theme on desktop and mobile', a
     await page.goto('/#how');
     const hero = page.locator('#top');
     const how = page.locator('#how');
-    await expect(hero).toHaveCSS('background-color', 'rgb(251, 250, 246)');
-    await expect(how).toHaveCSS('background-color', 'rgb(251, 250, 246)');
-    await expect(hero.locator('h1')).toHaveCSS('color', 'rgb(16, 41, 37)');
-    await expect(how.locator('h2')).toHaveCSS('color', 'rgb(16, 41, 37)');
+    await expect(hero).toHaveCSS('background-color', 'rgb(12, 33, 25)');
+    await expect(how).toHaveCSS('background-color', 'rgb(12, 33, 25)');
+    await expect(hero.locator('h1')).toHaveCSS('color', 'rgb(245, 240, 222)');
+    await expect(how.locator('h2')).toHaveCSS('color', 'rgb(245, 240, 222)');
     await expect(how.locator('ol > li')).toHaveCount(4);
     expect(await how.evaluate(el => getComputedStyle(el).backgroundImage)).not.toContain('186, 230, 253');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   }
-  // The caller-selected accent remains independent from the neutral marketing palette.
+  // Public brand stays cohesive even with an existing personal accent.
+  // The saved setting is intentionally retained; no permissions or values are changed.
   await page.evaluate(() => localStorage.setItem('landingAccent', 'blue'));
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-landing-accent', 'blue');
   const chosen = await page.locator('#how').evaluate(el => getComputedStyle(el).getPropertyValue('--landing-primary').trim());
-  expect(chosen).toBe('#2563eb');
-  await expect(page.locator('#how h2')).toHaveCSS('color', 'rgb(16, 41, 37)');
+  expect(chosen).toBe('#e9bc74');
+  expect(await page.evaluate(() => localStorage.getItem('landingAccent'))).toBe('blue');
+  await expect(page.locator('#how h2')).toHaveCSS('color', 'rgb(245, 240, 222)');
 });
 
 test('marketing theme tokens do not leak into authentication', async ({ page, context }) => {
@@ -278,7 +280,7 @@ test('landing motion follows preference changes and releases detached and unmoun
   await expect.poll(active).toBe(0);
 });
 
-test('marketing uses one quiet neutral canvas and no idle blur or perpetual effects', async ({page,context})=>{
+test('marketing uses one quiet evergreen canvas and no idle blur or perpetual effects', async ({page,context})=>{
   await isolateLanding(context,page);
   for(const width of [1440,390]){
     await page.setViewportSize({width,height:900});
@@ -287,8 +289,12 @@ test('marketing uses one quiet neutral canvas and no idle blur or perpetual effe
     await expect(main.locator(':scope > section')).toHaveCount(34);
     for(const id of ['top','how','features','problem','planner','split','settle','book','discover','finance','faq']){
       const section=main.locator('#'+id);
-      await expect(section).toHaveCSS('background-color','rgb(251, 250, 246)');
-      await expect(section).toHaveCSS('background-image','none');
+      await expect(section).toHaveCSS('background-color','rgb(12, 33, 25)');
+      if(id==='top') {
+        expect(await section.evaluate(el=>getComputedStyle(el).backgroundImage)).toContain('data:image/svg+xml');
+      } else {
+        await expect(section).toHaveCSS('background-image','none');
+      }
     }
     const nav=page.getByRole('navigation',{name:'Main'});
     await expect(nav).toHaveCSS('backdrop-filter','none');
@@ -296,7 +302,7 @@ test('marketing uses one quiet neutral canvas and no idle blur or perpetual effe
     await page.locator('#how h2').scrollIntoViewIfNeeded();
     const after=await nav.boundingBox();
     expect(after?.height).toBe(before?.height); expect(after?.width).toBe(before?.width);
-    await expect(page.locator('#how .landing-glass').first()).toHaveCSS('background-color','rgb(255, 255, 255)');
+    await expect(page.locator('#how .landing-glass').first()).toHaveCSS('background-color','rgb(25, 56, 44)');
     await expect(page.locator('#how .landing-glass').first()).toHaveCSS('backdrop-filter','none');
     const work=await page.evaluate(()=>({
       perpetual:document.getAnimations().filter(a=>a.effect?.getTiming().iterations===Infinity).length,
@@ -319,7 +325,7 @@ test('marketing uses one quiet neutral canvas and no idle blur or perpetual effe
   }
 });
 
-test('teal passport feature carries the hero artwork without breaking the ivory canvas', async ({page,context}, testInfo)=>{
+test('teal passport feature carries the hero artwork without breaking the evergreen canvas', async ({page,context}, testInfo)=>{
   await isolateLanding(context,page);
   for (const width of [1440,390]) {
     await page.setViewportSize({width,height:900});
@@ -331,7 +337,7 @@ test('teal passport feature carries the hero artwork without breaking the ivory 
     await heading.scrollIntoViewIfNeeded();
     await expect(heading).toBeVisible({timeout:30000});
     await expect(story.getByRole('link',{name:'Explore your trips'})).toHaveAttribute('href','/dashboard');
-    await expect(story).toHaveCSS('background-color','rgb(251, 250, 246)');
+    await expect(story).toHaveCSS('background-color','rgb(12, 33, 25)');
     await expect(feature).toHaveCSS('background-color','rgb(10, 53, 56)');
     const appearance = await feature.evaluate(el => {
       const css = getComputedStyle(el);
@@ -423,4 +429,31 @@ test('compact landing delivers the real hero and default sample preview without 
     await expect(page.locator('#how .landing-glass')).toHaveCount(4);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   } finally {await context.close();}
+});
+
+
+// A small/touch screen gets the same full copy and controls, but no optional
+// reveal subscriptions or motion-driven paint, even without reduced motion.
+test('narrow mobile landing stays static and interactive with normal motion preference', async ({ page, context }) => {
+  await isolateLanding(context, page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await context.addInitScript(() => {
+    const Original = window.IntersectionObserver;
+    let observed = 0;
+    class Probe extends Original {
+      observe(target: Element) {
+        if (target.hasAttribute('data-landing-enter')) observed += 1;
+        super.observe(target);
+      }
+    }
+    window.IntersectionObserver = Probe;
+    Object.defineProperty(window, '__mobileMotionObservationCount', { get: () => observed });
+  });
+  await page.goto('/');
+  const mobile = page.locator('#mobile');
+  await mobile.getByRole('tab', { name: 'Alerts' }).click();
+  await expect(mobile.getByText('Pack beach towels', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, '__mobileMotionObservationCount'))).toBe(0);
+  await expect(page.locator('#how .landing-reveal').first()).toHaveCSS('opacity', '1');
 });
