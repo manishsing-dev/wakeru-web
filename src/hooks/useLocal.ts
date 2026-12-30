@@ -1,3 +1,4 @@
+import { verifiedDiscoveryList, sameDiscoveryListScope, discoveryListScope } from '@/lib/discoveryListProof';
 import { validMarketplaceAvailabilityRequest, verifiedMarketplaceAvailability } from '@/lib/marketplaceAvailabilityProof';
 import {reservationMatchesFilter,type VendorReservationFilter} from '@/lib/vendorReservationProof';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -126,27 +127,55 @@ function getCachedBookings(): BookingRequest[] {
 // Discovery & Business Hooks
 // ============================================================
 
+// Discovery responses can include viewer ownership. Keep them bound to both
+// the requested region and current account generation, including anonymous.
+function useDiscoveryList(
+  kind: 'nearby' | 'destination',
+  params: { lat?: number; lng?: number; radius?: number; category?: string; city?: string; country?: string },
+  requested: boolean,
+) {
+  const { user, isAuthenticated, isInitialized } = useAuth();
+  const region = useRegionStore(s => s.regionCode);
+  const hydrated = useRegionStore(s => s.hydrated);
+  const identity = isAuthenticated ? user?._id : 'anon';
+  const captured = discoveryListScope({ ...getActiveQueryScope(), revision: getActiveQueryScopeRevision() }, region);
+  const ready = isInitialized && hydrated;
+  const exact = () => identity === captured.userId && region === captured.region &&
+    sameDiscoveryListScope(captured, discoveryListScope({ ...getActiveQueryScope(), revision: getActiveQueryScopeRevision() }, useRegionStore.getState().regionCode)) &&
+    useRegionStore.getState().regionCode === region;
+  const enabled = requested && ready && exact();
+  const query = useQuery({
+    queryKey: ['local', kind, params, captured.userId, region, captured.revision],
+    queryFn: async ({ signal }) => {
+      if (!enabled || !exact()) throw new Error('Discovery scope unavailable');
+      const response = kind === 'nearby'
+        ? await localDiscoverApi.getNearbyBusinesses(params.lat!, params.lng!, params.radius, params.category, region, signal)
+        : await localDiscoverApi.getDestinationBusinesses(params.city!, params.country!, params.category, region, signal);
+      if (signal.aborted || !exact()) throw new Error('Discovery scope changed');
+      const rows = verifiedDiscoveryList(response, region);
+      if (!rows) throw new Error('Discovery results unavailable');
+      return rows;
+    },
+    enabled,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  // No stale successful rows after an invalid/refused response or scope change.
+  return {
+    ...query,
+    data: enabled && exact() && !query.isError ? query.data : undefined,
+    isError: requested && ready && (!enabled || !exact() || query.isError),
+    isLoading: requested && (!ready || (enabled && query.isLoading)),
+  };
+}
+
 export function useNearbyBusinesses(
   lat?: number,
   lng?: number,
   radius?: number,
   category?: string,
 ) {
-  return useQuery({
-    queryKey: queryKeys.local.nearby({ lat, lng, radius, category }),
-    queryFn: async () => {
-      if (lat === undefined || lng === undefined) return [];
-      const res = await localDiscoverApi.getNearbyBusinesses(
-        lat,
-        lng,
-        radius,
-        category,
-      );
-      return extractArray<Business>(res, ['businesses']);
-    },
-    enabled: lat !== undefined && lng !== undefined,
-    staleTime: 5 * 60 * 1000,
-  });
+  return useDiscoveryList('nearby', { lat, lng, radius, category }, lat !== undefined && lng !== undefined);
 }
 
 export function useDestinationBusinesses(
@@ -154,20 +183,7 @@ export function useDestinationBusinesses(
   country = 'India',
   category?: string,
 ) {
-  return useQuery({
-    queryKey: queryKeys.local.destination({ city, country, category }),
-    queryFn: async () => {
-      if (!city) return [];
-      const res = await localDiscoverApi.getDestinationBusinesses(
-        city,
-        country,
-        category,
-      );
-      return extractArray<Business>(res, ['businesses']);
-    },
-    enabled: Boolean(city),
-    staleTime: 5 * 60 * 1000,
-  });
+  return useDiscoveryList('destination', { city, country, category }, Boolean(city));
 }
 
 export function useBusinessDetail(id?: string, enabled = true) {

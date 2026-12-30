@@ -71,7 +71,7 @@ function CompareInner() {
   }, [destinationsRaw, regionCode, regionMeta.label]);
 
   const { data: comparedBusinesses = [], isLoading } = useCompareBusinesses(effectiveIds);
-  const { data: suggestions = [], isLoading: suggestionsLoading } = useDestinationBusinesses(
+  const { data: suggestions = [], isLoading: suggestionsLoading, isError: suggestionsError, refetch: retrySuggestions } = useDestinationBusinesses(
     defaultSuggestTarget.city,
     defaultSuggestTarget.country,
   );
@@ -239,7 +239,7 @@ function CompareInner() {
               </Button>
             </>
           ) : null}
-          {remainingSlots > 0 && suggestions.length > 0 ? (
+          {remainingSlots > 0 && Boolean(defaultSuggestTarget.city) ? (
             <Button
               variant="outline"
               size="sm"
@@ -903,7 +903,7 @@ function CompareInner() {
         title="Add Venue to Comparison"
         description={`Select up to ${remainingSlots} more ${
           remainingSlots === 1 ? 'venue' : 'venues'
-        } in ${defaultSuggestTarget.city || regionMeta.label}.`}
+        } in ${defaultSuggestTarget.city ? `${defaultSuggestTarget.city} · ${regionMeta.label}` : regionMeta.label}.`}
         size="md"
         footer={
           <div className="flex w-full items-center justify-between gap-2">
@@ -938,6 +938,12 @@ function CompareInner() {
               <Skeleton height={54} />
               <Skeleton height={54} />
             </div>
+          ) : suggestionsError ? (
+            <EmptyState compact contained={false} icon="compass"
+              title="Unable to Load Suggestions"
+              description="Current venue suggestions could not be verified. Please try again."
+              actionLabel="Try Again" onAction={() => { void retrySuggestions(); }}
+            />
           ) : availableSuggestions.length === 0 ? (
             <EmptyState
               compact

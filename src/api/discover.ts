@@ -37,6 +37,8 @@ export const localDiscoverApi = {
     lng: number,
     radius?: number,
     category?: string,
+    regionCode?: RegionCode,
+    signal?: AbortSignal,
   ) =>
     apiClient.get<{ success: boolean; data: Business[] }>(
       '/discover/businesses/nearby',
@@ -47,6 +49,7 @@ export const localDiscoverApi = {
           radiusKm: String(radius || 15),
           category: category || undefined,
         },
+        regionCode, signal, cache: 'no-store', skipRetry: true,
       },
     ),
 
@@ -54,10 +57,12 @@ export const localDiscoverApi = {
     city: string,
     country: string,
     category?: string,
+    regionCode?: RegionCode,
+    signal?: AbortSignal,
   ) =>
     apiClient.get<{ success: boolean; data: Business[] }>(
       '/discover/businesses/destination',
-      { params: { city, country, category } },
+      { params: { city, country, category }, regionCode, signal, cache: 'no-store', skipRetry: true },
     ),
 
   compareBusinesses: (ids: string) =>

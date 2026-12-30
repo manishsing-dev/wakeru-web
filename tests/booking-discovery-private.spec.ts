@@ -9,7 +9,7 @@ const kwd=business('biz_kwd','Fixture Dune Resort',[svc('biz_kwd','svc_kwd','Dun
 const unknown=business('biz_unknown','Fixture Unpriced Stay',[svc('biz_unknown','svc_missing','Unknown Room',undefined,500000)]);
 const ok=(route:Route,data:unknown)=>route.fulfill({json:{success:true,data}});
 async function setup(page:Page) {
-  const state={cityCalls:0,nearbyCalls:0,failCity:true,mode:'unavailable' as 'unavailable'|'wrong'|'available',holds:[] as Record<string,unknown>[],requests:[] as Record<string,unknown>[],availability:[] as string[],external:[] as string[]};
+  const state={cityCalls:0,nearbyCalls:0,failCity:true,nearbyReceipt:undefined as unknown,cityReceipt:undefined as unknown,mode:'unavailable' as 'unavailable'|'wrong'|'available',holds:[] as Record<string,unknown>[],requests:[] as Record<string,unknown>[],availability:[] as string[],external:[] as string[]};
   await page.context().addCookies([{name:'wakeru_access_token',value:'qa_discovery',url:BASE}]);
   await page.context().addInitScript(()=>localStorage.setItem('wakeru_consent_preferences_v1',JSON.stringify({hasRecordedDecision:true,source:'settings',updatedAt:new Date().toISOString(),location:false,camera:false,contacts:false,marketing:false,analytics:false})));
   await page.context().route('**/*',route=>{
@@ -19,8 +19,8 @@ async function setup(page:Page) {
     if(p.endsWith('/users/consent'))return ok(route,{consent:{essential:true,hasRecordedDecision:true,source:'settings',updatedAt:new Date().toISOString(),location:false,camera:false,contacts:false,marketing:false,analytics:false}});
     if(p.endsWith('/auth/me'))return ok(route,{user:{id:uid,_id:uid,role:'user',activeMode:'customer',email:'fixture@example.test',displayName:'Fixture',preferences:{defaultCurrency:'INR',language:'en',theme:'light'}},regionCode:'IN'});
     if(p.endsWith('/master/destinations'))return ok(route,[{id:'goa',city:'Goa',name:'Goa',country:'India',regionCode:'IN',isActive:true}]);
-    if(p.endsWith('/discover/businesses/nearby')){state.nearbyCalls++;return ok(route,[kyoto,kwd,unknown]);}
-    if(p.endsWith('/discover/businesses/destination')){state.cityCalls++;return state.failCity?route.fulfill({status:503,json:{success:false,message:'Fixture unavailable'}}):ok(route,[kyoto]);}
+    if(p.endsWith('/discover/businesses/nearby')){state.nearbyCalls++;expect(route.request().headers()['x-region-code']).toBe('IN');return state.nearbyReceipt!==undefined?route.fulfill({json:state.nearbyReceipt}):ok(route,[kyoto,kwd,unknown]);}
+    if(p.endsWith('/discover/businesses/destination')){state.cityCalls++;expect(route.request().headers()['x-region-code']).toBe('IN');return state.cityReceipt!==undefined?route.fulfill({json:state.cityReceipt}):state.failCity?route.fulfill({status:503,json:{success:false,message:'Fixture unavailable'}}):ok(route,[kyoto]);}
     if(p.endsWith('/discover/businesses/biz_kyoto/availability')){
       expect(route.request().headers()['x-region-code']).toBe('IN');
       state.availability.push(u.search);
@@ -99,4 +99,52 @@ test('mobile exact date-range qty proof, unavailable/foreign currency, hold and 
   expect(state.requests).toHaveLength(1);expect(state.requests[0]).toMatchObject({serviceId:'svc_jpy',checkInDate:'2030-01-02',checkOutDate:'2030-01-04',guestCount:3,unitsCount:2,holdId:'hold_fixture'});
   expect(state.requests[0].paymentMode).toBeUndefined();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+test('discovery receipt rejects malformed and foreign regions while verified empty remains empty', async({page,baseURL})=>{
+  test.skip(baseURL!==BASE,'Loopback fixture only');
+  await page.setViewportSize({width:1280,height:850});
+  const state=await setup(page);
+  state.nearbyReceipt={success:true,data:{businesses:[]}};
+  await page.goto('/discover',{waitUntil:'domcontentloaded'});
+  const main=page.getByRole('main');
+  const unavailable=()=>expect(main.getByText('Unable to Load Venues',{exact:true})).toBeVisible();
+  const retry=()=>main.getByRole('button',{name:'Try Again',exact:true}).click();
+  const empty=()=>expect(main.getByText('No Matching Venues',{exact:true})).toBeVisible();
+  await unavailable();
+  await expect(main.getByText('No Matching Venues',{exact:true})).toHaveCount(0);
+  state.nearbyReceipt={success:true,data:[kyoto,{...kwd,regionCode:'US'}]};
+  const before=state.nearbyCalls;
+  await retry();
+  await expect.poll(()=>state.nearbyCalls).toBeGreaterThan(before);
+  await unavailable();
+  await expect(main.getByText(kyoto.businessName,{exact:true})).toHaveCount(0);
+  state.nearbyReceipt={success:true,data:[]};
+  await retry();
+  await empty();
+  state.nearbyReceipt={success:true,data:[kyoto]};
+  await main.getByRole('button',{name:'Refresh Nearby',exact:true}).click();
+  await expect(main.getByText(kyoto.businessName,{exact:true})).toBeVisible();
+  state.cityReceipt={success:true,data:[{...kyoto,regionCode:undefined}]};
+  await page.getByRole('button',{name:/Filters/}).click();
+  await page.getByLabel('Filter by city').selectOption('Goa');
+  await page.getByRole('button',{name:'Done'}).click();
+  await unavailable();
+  await expect(main.getByText(kyoto.businessName,{exact:true})).toHaveCount(0);
+  state.cityReceipt={success:true,data:[]};
+  const nearby=state.nearbyCalls;
+  await retry();
+  await empty();
+  expect(state.nearbyCalls).toBe(nearby);
+  state.cityReceipt={success:true,data:{businesses:[]}};
+  await page.goto('/compare',{waitUntil:'domcontentloaded'});
+  await page.getByRole('main').getByRole('button',{name:'Add Venue',exact:true}).first().click();
+  const picker=page.getByRole('dialog',{name:'Add Venue to Comparison'});
+  await expect(picker.getByText(/Goa · India/)).toBeVisible();
+  await expect(picker.getByText('Unable to Load Suggestions',{exact:true})).toBeVisible();
+  await expect(picker.getByText('No More Suggestions Here',{exact:true})).toHaveCount(0);
+  state.cityReceipt={success:true,data:[]};
+  await picker.getByRole('button',{name:'Try Again',exact:true}).click();
+  await expect(picker.getByText('No More Suggestions Here',{exact:true})).toBeVisible();
+  expect(state.holds).toEqual([]);expect(state.requests).toEqual([]);
 });
