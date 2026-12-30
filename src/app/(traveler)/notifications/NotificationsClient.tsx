@@ -30,9 +30,9 @@ import { Button } from '@/design-system/components/Button';
 import {
   EmptyState,
   RetryErrorState,
-  Skeleton,
 } from '@/design-system/components/Feedback';
 import { GlassCard } from '@/design-system/components/GlassCard';
+import { NotificationGridSkeleton } from './NotificationGridSkeleton';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -282,6 +282,7 @@ export function NotificationsClient() {
   };
 
   const statsTotal=data?.pagination.total,statsUnread=unreadCount;
+  const showLoading=isLoading||(!data&&isFetching&&!isError);
 
   return (
     <div className="w-full min-w-0 space-y-4 lg:flex lg:h-[calc(100dvh-7.5rem)] lg:flex-col lg:overflow-hidden">
@@ -298,7 +299,7 @@ export function NotificationsClient() {
           </Typography>
           <div className="flex flex-wrap items-center gap-2">
             <Typography variant="bodySm" color="textSecondary">
-              {statsUnread===undefined?'Notification counts unavailable':statsUnread>0?`${statsUnread} unread update${statsUnread===1?'':'s'}`:'No unread notifications'}
+              {statsUnread===undefined?(showLoading?'Loading notification counts…':'Notification counts unavailable'):statsUnread>0?`${statsUnread} unread update${statsUnread===1?'':'s'}`:'No unread notifications'}
             </Typography>
             {statsTotal!==undefined&&<Badge variant="neutral" size="sm" label={`${statsTotal} ${activeFilter==='UNREAD'?'unread':'total'}`} />}
             {data&&<Typography variant="caption" color="textTertiary">Checked {formatNotifTime(data.asOf)}</Typography>}
@@ -381,12 +382,8 @@ export function NotificationsClient() {
       </div>
 
       <div className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
-        {isLoading ? (
-          <div className="space-y-3">
-            <Skeleton height={88} />
-            <Skeleton height={88} />
-            <Skeleton height={88} />
-          </div>
+        {showLoading ? (
+          <NotificationGridSkeleton />
         ) : isError ? (
           <RetryErrorState
             title="Unable to load notifications"
@@ -396,7 +393,10 @@ export function NotificationsClient() {
                 : 'Please try again in a moment.'
             }
             onRetry={() => void refetch()}
+            isRetrying={isFetching}
           />
+        ) : !data ? (
+          <EmptyState icon="bell" title="Notification data unavailable" description="Current notification records could not be verified. Refresh when the current account is available." />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon="bell"

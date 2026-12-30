@@ -1,5 +1,22 @@
 import { useQuery } from '@tanstack/react-query';
 import { analyticsApi, type AnalyticsQueryParams } from '@/api/analytics';
+import { useAuth } from '@/features/auth/AuthContext';
+import { getActiveQueryScope, getActiveQueryScopeRevision } from '@/lib/queryScope';
+
+/** Scope retained period results to the exact current account and region too. */
+function useAnalyticsPeriodScope() {
+  const { user, regionCode, isAuthenticated, isInitialized } = useAuth();
+  const scope = { ...getActiveQueryScope(), revision: getActiveQueryScopeRevision() };
+  const enabled = Boolean(isInitialized && isAuthenticated && user?._id && scope.userId === user._id && scope.region === regionCode);
+  const scopeCurrent = () => {
+    const current = getActiveQueryScope();
+    return enabled && current.userId === scope.userId && current.region === scope.region && getActiveQueryScopeRevision() === scope.revision;
+  };
+  const ensureScope = () => {
+    if (!scopeCurrent()) throw new Error('Current analytics account or region changed. Refresh the selected period.');
+  };
+  return { scope, enabled, ensureScope, scopeCurrent };
+}
 
 export function useQuickStats() {
   return useQuery({
@@ -13,14 +30,19 @@ export function useQuickStats() {
 }
 
 export function useUserAnalytics(filters?: AnalyticsQueryParams) {
-  return useQuery({
-    queryKey: ['analytics', 'user', filters],
+  const { scope, enabled, ensureScope, scopeCurrent } = useAnalyticsPeriodScope();
+  const query = useQuery({
+    queryKey: ['analytics', 'user', filters, scope],
+    enabled,
     queryFn: async () => {
+      ensureScope();
       const response = await analyticsApi.getUserAnalytics(filters);
+      ensureScope();
       return response.data;
     },
     staleTime: 60000,
   });
+  return { ...query, data: scopeCurrent() ? query.data : undefined };
 }
 
 export function useTripAnalyticsSummary(
@@ -42,12 +64,17 @@ export function useTripAnalyticsSummary(
 }
 
 export function useYearlySummary(year: number) {
-  return useQuery({
-    queryKey: ['analytics', 'yearly', year],
+  const { scope, enabled, ensureScope, scopeCurrent } = useAnalyticsPeriodScope();
+  const query = useQuery({
+    queryKey: ['analytics', 'yearly', year, scope],
+    enabled,
     queryFn: async () => {
+      ensureScope();
       const response = await analyticsApi.getYearlySummary(year);
+      ensureScope();
       return response.data;
     },
     staleTime: 300000,
   });
+  return { ...query, data: scopeCurrent() ? query.data : undefined };
 }

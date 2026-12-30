@@ -8,7 +8,8 @@ import { SimpleBarChart, SimpleDonut } from '@/components/charts/Charts';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
-import { EmptyState, Skeleton } from '@/design-system/components/Feedback';
+import { EmptyState, RetryErrorState } from '@/design-system/components/Feedback';
+import { AnalyticsLoadingContent } from './AnalyticsLoadingContent';
 import { GlassCard } from '@/design-system/components/GlassCard';
 import { PageHeroBanner } from '@/design-system/components/PageHeroBanner';
 import { SegmentedTabs } from '@/design-system/components/SegmentedControl';
@@ -177,6 +178,9 @@ export function AnalyticsClient() {
     data: analyticsRaw,
     isLoading: analyticsLoading,
     isError: analyticsError,
+    isFetching: analyticsFetching,
+    dataUpdatedAt: analyticsUpdatedAt,
+    isPlaceholderData: analyticsPlaceholder,
     refetch: refetchAnalytics,
   } = useUserAnalytics({
     groupBy: 'month',
@@ -186,6 +190,9 @@ export function AnalyticsClient() {
     data: yearlyRaw,
     isLoading: yearlyLoading,
     isError: yearlyError,
+    isFetching: yearlyFetching,
+    dataUpdatedAt: yearlyUpdatedAt,
+    isPlaceholderData: yearlyPlaceholder,
     refetch: refetchYearly,
   } = useYearlySummary(selectedYear);
 
@@ -202,8 +209,8 @@ export function AnalyticsClient() {
   const currentYear = new Date(anchorTimestamp).getFullYear();
   const isYearView = timeRange === '1Y';
   const period = isYearView
-    ? selectAnalyticsPeriod(yearlyError ? null : yearlyData, 'yearly', preferredCurrency)
-    : selectAnalyticsPeriod(analyticsError ? null : analyticsData, 'user', preferredCurrency);
+    ? selectAnalyticsPeriod(yearlyData, 'yearly', preferredCurrency)
+    : selectAnalyticsPeriod(analyticsData, 'user', preferredCurrency);
   const selectedAnalytics = isYearView ? null : period.selected as AnalyticsData | null;
   const selectedYearly = isYearView ? period.selected as YearlyData | null : null;
   const summary = selectedAnalytics?.summary;
@@ -284,15 +291,14 @@ export function AnalyticsClient() {
   const pageLoading = isYearView ? yearlyLoading : analyticsLoading;
   const hasCached = isYearView ? Boolean(yearlyRaw) : Boolean(analyticsRaw);
 
-  if (pageLoading && !hasCached) {
-    return (
-      <div className="w-full space-y-4">
-        <Skeleton height={48} />
-        <Skeleton height={120} />
-        <Skeleton height={320} />
-      </div>
-    );
-  }
+  const selectedError = isYearView ? yearlyError : analyticsError;
+  const selectedFetching = isYearView ? yearlyFetching : analyticsFetching;
+  const selectedUpdatedAt = isYearView ? yearlyUpdatedAt : analyticsUpdatedAt;
+  const selectedPlaceholder = isYearView ? yearlyPlaceholder : analyticsPlaceholder;
+  // React Query retains data only for this exact account/region/period key.
+  // A failed refresh may retain its already-verified result, never another period.
+  const showLastLoaded = selectedError && hasCached && selectedUpdatedAt > 0 && !selectedPlaceholder && period.status !== 'unavailable';
+  const retrySelected = () => { void (isYearView ? refetchYearly() : refetchAnalytics()); };
 
   return (
     <div className="w-full space-y-5">
@@ -335,6 +341,23 @@ export function AnalyticsClient() {
         onChange={setTimeRange}
       />
 
+      {pageLoading && !hasCached ? (
+        <AnalyticsLoadingContent timeRange={timeRange} />
+      ) : selectedError && !showLastLoaded ? (
+        <RetryErrorState
+          title="Unable to load spending analytics"
+          message="Spending totals for the selected period are unavailable. No other period is substituted."
+          retryLabel="Retry analytics"
+          isRetrying={selectedFetching}
+          onRetry={retrySelected}
+        />
+      ) : (<>
+      {showLastLoaded && (
+        <Card variant="outlined" padding="md" role="status" className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <Typography variant="bodySm" color="textSecondary">Refresh failed. Showing last loaded figures for the selected period, not current totals.</Typography>
+          <Button variant="outline" size="sm" loading={selectedFetching} onClick={retrySelected}>Retry analytics</Button>
+        </Card>
+      )}
       {period.mixed && (
         <Card variant="outlined" padding="md" className="space-y-3">
           <Typography variant="subtitle" weight="bold">Spend by currency</Typography>
@@ -567,6 +590,7 @@ export function AnalyticsClient() {
           )}
         </div>
       ) : null}
+      </>)}
     </div>
   );
 }
