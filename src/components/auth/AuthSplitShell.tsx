@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { WakeruBrandMark } from '@/components/common/WakeruBrandMark';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { type CardPatternKind } from '@/landing/lib/ui';
 import styles from './AuthSplitShell.module.scss';
@@ -199,16 +200,7 @@ export function AuthSplitShell({
           >
             <div className="flex items-center justify-between gap-3">
               <Link href="/" className="inline-flex w-fit items-center gap-2.5">
-                <span
-                  className="grid h-10 w-10 place-items-center rounded-xl border"
-                  style={{
-                    borderColor: 'color-mix(in oklab, var(--landing-primary) 28%, transparent)',
-                    backgroundColor: 'color-mix(in oklab, var(--landing-primary) 14%, #ffffff)',
-                    color: 'var(--landing-primary)',
-                  }}
-                >
-                  <AppIcon name="plane" size={19} />
-                </span>
+                <WakeruBrandMark size={40} />
                 <span className="font-display text-lg font-extrabold tracking-tight text-ink">
                   Wakeru
                 </span>
@@ -366,16 +358,7 @@ export function AuthSplitShell({
             {/* Compact integrated mobile modal header */}
             <div className="mb-4 flex items-center justify-between gap-2 border-b border-slate-200/70 pb-3.5 lg:hidden">
               <Link href="/" className="inline-flex items-center gap-2 min-w-0">
-                <span
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border"
-                  style={{
-                    borderColor: 'color-mix(in oklab, var(--landing-primary) 26%, transparent)',
-                    backgroundColor: 'color-mix(in oklab, var(--landing-primary) 12%, #ffffff)',
-                    color: 'var(--landing-primary)',
-                  }}
-                >
-                  <AppIcon name="plane" size={15} />
-                </span>
+                <WakeruBrandMark size={32} />
                 <span className="truncate font-display text-[0.95rem] font-extrabold tracking-tight text-ink">
                   Wakeru
                 </span>

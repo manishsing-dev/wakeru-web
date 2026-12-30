@@ -10,6 +10,7 @@ import { usePendingInvitations } from '@/hooks/useInvitations';
 import { useAdminJoinRequests } from '@/hooks/useJoinRequests';
 import { usePlatformFlags } from '@/hooks/usePlatformFlags';
 import { getUserActiveMode, isAdminUser } from '@/lib/roleHelpers';
+import { WakeruBrandMark } from '@/components/common/WakeruBrandMark';
 import { PwaInstallButton } from '@/components/pwa/PwaSupport';
 import { AppIcon, type AppIconName } from './AppIcon';
 import { ModeSwitch } from './ModeSwitch';
@@ -238,22 +239,12 @@ export function AppSidebar({
         >
           <Link
             href={isBusinessMode ? '/vendor' : '/dashboard'}
+            aria-label={isBusinessMode ? 'Wakeru Partner Hub' : 'Wakeru Dashboard'}
             onClick={onMobileClose}
             className="flex items-center min-w-0 overflow-hidden"
             style={{ gap: 'var(--token-primitive-spacing-2-5)' }}
           >
-            <div
-              className="flex items-center justify-center font-black shrink-0"
-              style={{
-                width: 'var(--token-semantic-sizes-avatar-sm)',
-                height: 'var(--token-semantic-sizes-avatar-sm)',
-                borderRadius: 'var(--token-semantic-radii-control)',
-                backgroundColor: 'var(--token-semantic-colors-interaction-primary-default)',
-                color: 'var(--token-semantic-colors-interaction-on-primary)',
-              }}
-            >
-              <AppIcon name="plane" size={16} />
-            </div>
+            <WakeruBrandMark size={36} />
             {showLabels ? (
               <div className="flex flex-col min-w-0">
                 <span

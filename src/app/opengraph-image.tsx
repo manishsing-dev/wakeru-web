@@ -12,7 +12,7 @@ export const size = {
 export const contentType = 'image/png';
 
 export default async function OpenGraphImage() {
-  const logo = await readFile(join(process.cwd(), 'public', 'icons', 'icon-192.png'));
+  const logo = await readFile(join(process.cwd(), 'public', 'brand', 'wakeru-icon-v1-192.png'));
   const logoSrc = `data:image/png;base64,${logo.toString('base64')}`;
 
   return new ImageResponse(

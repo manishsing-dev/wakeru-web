@@ -25,7 +25,7 @@ import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
 import { Button } from '@/design-system/components/Button';
 import { RetryErrorState, Skeleton } from '@/design-system/components/Feedback';
-import { GlassCard } from '@/design-system/components/GlassCard';
+import { GlassCard, useCardSurfaceClass } from '@/design-system/components/GlassCard';
 import { Input } from '@/design-system/components/Input';
 import { Typography } from '@/design-system/components/Typography';
 
@@ -121,6 +121,7 @@ const SHARED_SELECT_STYLE: React.CSSProperties = {
 };
 
 export default function DiscoverClientPage() {
+  const heroSurfaceClass = useCardSurfaceClass();
   const router = useRouter();
   const { tMaster } = useTranslation();
   const regionCode = useRegionStore((s) => s.regionCode);
@@ -335,13 +336,8 @@ export default function DiscoverClientPage() {
     <div className="w-full min-w-0 space-y-4 sm:space-y-5">
       {/* Atmospheric Destination Hero Banner */}
       <section
-        className="workspace-page-hero relative isolate overflow-hidden border"
-        style={{
-          borderRadius: 'var(--token-semantic-radii-card)',
-          backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-          borderColor: 'var(--token-semantic-colors-border-subtle)',
-          boxShadow: 'var(--token-semantic-shadows-card)',
-        }}
+        className={`workspace-page-hero relative isolate overflow-hidden ${heroSurfaceClass}`}
+        style={{ borderRadius: 'var(--token-semantic-radii-card)' }}
       >
         <BackgroundPattern
           variant="hero"

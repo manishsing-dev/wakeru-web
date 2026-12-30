@@ -22,7 +22,7 @@ import {
   RetryErrorState,
   Skeleton,
 } from '@/design-system/components/Feedback';
-import { GlassCard } from '@/design-system/components/GlassCard';
+import { GlassCard, useCardSurfaceClass } from '@/design-system/components/GlassCard';
 import { ScrollableTabs } from '@/design-system/components/SegmentedControl';
 import { TripCard } from '@/design-system/components/TripCard';
 import { Typography } from '@/design-system/components/Typography';
@@ -66,6 +66,7 @@ export function TripsTabClient({
   initialFilter?: string;
   initialStatus?: string;
 }) {
+  const heroSurfaceClass = useCardSurfaceClass();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useAuth();
@@ -174,14 +175,8 @@ export function TripsTabClient({
     <div className="space-y-5">
       {/* Atmospheric Hero Header */}
       <section
-        className="workspace-page-hero relative isolate overflow-hidden border"
-        style={{
-          borderRadius: 'var(--token-semantic-radii-card)',
-          backgroundColor:
-            'color-mix(in oklab, var(--token-semantic-colors-surface-raised) 88%, transparent)',
-          borderColor: 'var(--token-semantic-colors-border-subtle)',
-          boxShadow: 'var(--token-semantic-shadows-card)',
-        }}
+        className={`workspace-page-hero relative isolate overflow-hidden ${heroSurfaceClass}`}
+        style={{ borderRadius: 'var(--token-semantic-radii-card)' }}
       >
         <HeroHorizonBackdrop />
         <BackgroundPattern

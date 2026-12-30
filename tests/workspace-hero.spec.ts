@@ -1,11 +1,14 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
 
-async function fixture(context: BrowserContext, origin: string, dark: boolean) {
+type Material = 'solid' | 'glass' | 'soft' | 'outlined';
+const surfaceClasses: Record<Material, string> = { solid: 'card-solid', glass: 'glass-panel', soft: 'card-soft', outlined: 'card-outlined' };
+
+async function fixture(context: BrowserContext, origin: string, dark: boolean, material: Material = 'glass', wallpaper = true) {
   const theme = dark ? 'dark' : 'light';
   const user = { _id: 'fixture-hero', id: 'fixture-hero', name: 'Fixture Hero', displayName: 'Fixture Hero',
     email: 'fixture@example.test', role: 'user', roles: ['user'], activeMode: 'customer',
     preferences: { theme, defaultCurrency: 'INR', language: 'en', timezone: 'UTC',
-      appearance: { themePreset: theme, backgroundType: 'image', backgroundImage: 'cover_1', cardSurfaceStyle: 'glass', seasonalThemesEnabled: false } } };
+      appearance: { themePreset: theme, backgroundType: wallpaper ? 'image' : 'color', backgroundImage: wallpaper ? 'cover_1' : null, cardSurfaceStyle: material, seasonalThemesEnabled: false } } };
   await context.addCookies([{ name: 'wakeru_access_token', value: 'qa_fixture_hero', url: origin }]);
   await context.addInitScript(() => localStorage.setItem('wakeru_consent_preferences_v1', JSON.stringify({ hasRecordedDecision: true, source: 'banner', updatedAt: new Date().toISOString(), location: false, camera: false, contacts: false, marketing: false, analytics: false })));
   await context.route('**/*', async route => {
@@ -77,5 +80,35 @@ for (const width of [390, 1280, 1920]) {
       }
     }
     console.log('Hero measurements',width,JSON.stringify(measurements));
+  });
+}
+
+// The primary headers must use the same saved material as the dashboard,
+// without relying on the decorative artwork to paint an opaque/card surface.
+for (const material of ['solid','glass','soft','outlined'] as const) {
+  test(`primary hero material ${material} follows Appearance`, async ({ page, context, baseURL }) => {
+    test.skip(!baseURL || !['localhost','127.0.0.1'].includes(new URL(baseURL).hostname), 'Loopback fixture only');
+    const dark = material === 'soft' || material === 'outlined';
+    const wallpaper = material === 'glass' || material === 'solid';
+    await fixture(context, new URL(baseURL!).origin, dark, material, wallpaper);
+    await page.setViewportSize({ width: dark ? 390 : 1280, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    let expectedPaint: string[] | undefined;
+    for (const path of ['/dashboard','/trips','/expenses','/finance','/bookings','/discover','/analytics','/reminders']) {
+      await page.goto(path);
+      await expect(page.locator('html')).toHaveAttribute('data-card-style', material);
+      const hero = page.locator('.workspace-page-hero').first();
+      await expect(hero).toBeVisible({timeout:30000});
+      await expect(hero).toHaveClass(new RegExp('(?:^|\\s)' + surfaceClasses[material] + '(?:\\s|$)'));
+      const paint = await hero.evaluate(el => {
+        const style = getComputedStyle(el);
+        return [style.backgroundColor, style.backgroundImage, style.backdropFilter, style.borderTopWidth];
+      });
+      if (!expectedPaint) expectedPaint = paint;
+      expect(paint, path).toEqual(expectedPaint);
+      expect(paint[2] !== 'none', path).toBe(material === 'glass');
+      if (material === 'outlined') expect(paint[3], path).toBe('2px');
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    }
   });
 }

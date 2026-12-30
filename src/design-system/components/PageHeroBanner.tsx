@@ -4,6 +4,7 @@ import React from 'react';
 import { BackgroundPattern } from '@/components/background-patterns';
 import { HeroHorizonBackdrop } from '@/components/dashboard/DashboardArtwork';
 import { Typography } from './Typography';
+import { useCardSurfaceClass } from './GlassCard';
 
 export interface PageHeroBannerProps {
   /** Small uppercase eyebrow label above the title */
@@ -30,16 +31,11 @@ export function PageHeroBanner({
   actions,
   className = '',
 }: PageHeroBannerProps) {
+  const heroSurfaceClass = useCardSurfaceClass();
   return (
     <section
-      className={`workspace-page-hero relative isolate overflow-hidden border ${className}`}
-      style={{
-        borderRadius: 'var(--token-semantic-radii-card)',
-        backgroundColor:
-          'color-mix(in oklab, var(--token-semantic-colors-surface-raised) 90%, transparent)',
-        borderColor: 'var(--token-semantic-colors-border-subtle)',
-        boxShadow: 'var(--token-semantic-shadows-card)',
-      }}
+      className={`workspace-page-hero relative isolate overflow-hidden ${heroSurfaceClass} ${className}`}
+      style={{ borderRadius: 'var(--token-semantic-radii-card)' }}
     >
       <HeroHorizonBackdrop />
       <BackgroundPattern

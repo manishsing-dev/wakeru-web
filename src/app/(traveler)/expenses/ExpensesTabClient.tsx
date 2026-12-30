@@ -14,6 +14,7 @@ import { TripExpenseTimeline } from '../trips/[id]/TripExpenseTimeline';
 import type { IExpense } from '@/types/expense.types';
 import { HeroHorizonBackdrop } from '@/components/dashboard/DashboardArtwork';
 import { BackgroundPattern } from '@/components/background-patterns';
+import { useCardSurfaceClass } from '@/design-system/components/GlassCard';
 import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
@@ -178,6 +179,7 @@ function formatCategoryName(category?: string): string {
 }
 
 export function ExpensesTabClient() {
+  const heroSurfaceClass = useCardSurfaceClass();
   const router = useRouter();
   const { user, isAuthenticated } = useAuth();
   const identityIds = useMemo(
@@ -382,15 +384,10 @@ export function ExpensesTabClient() {
 
   return (
     <div className="workspace-page expense-desktop-workspace space-y-4">
-      {/* Solid Hero Header */}
+      {/* Appearance-aware Hero Header */}
       <section
-        className="workspace-page-hero relative isolate shrink-0 overflow-hidden border"
-        style={{
-          borderRadius: 'var(--token-semantic-radii-card)',
-          backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-          borderColor: 'var(--token-semantic-colors-border-subtle)',
-          boxShadow: 'var(--token-semantic-shadows-card)',
-        }}
+        className={`workspace-page-hero relative isolate shrink-0 overflow-hidden ${heroSurfaceClass}`}
+        style={{ borderRadius: 'var(--token-semantic-radii-card)' }}
       >
         <HeroHorizonBackdrop fadeTo="raised" />
         <BackgroundPattern

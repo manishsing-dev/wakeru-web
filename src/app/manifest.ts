@@ -17,19 +17,19 @@ export default function manifest(): MetadataRoute.Manifest {
     categories: ['travel', 'finance', 'productivity'],
     icons: [
       {
-        src: '/icons/icon-192.png',
+        src: '/brand/wakeru-icon-v1-192.png',
         sizes: '192x192',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: '/icons/icon-512.png',
+        src: '/brand/wakeru-icon-v1-512.png',
         sizes: '512x512',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: '/icons/icon-maskable-512.png',
+        src: '/brand/wakeru-maskable-v1-512.png',
         sizes: '512x512',
         type: 'image/png',
         purpose: 'maskable',
@@ -40,25 +40,25 @@ export default function manifest(): MetadataRoute.Manifest {
         name: 'Dashboard',
         short_name: 'Dashboard',
         url: '/dashboard',
-        icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+        icons: [{ src: '/brand/wakeru-icon-v1-192.png', sizes: '192x192', type: 'image/png' }],
       },
       {
         name: 'My Trips',
         short_name: 'Trips',
         url: '/trips',
-        icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+        icons: [{ src: '/brand/wakeru-icon-v1-192.png', sizes: '192x192', type: 'image/png' }],
       },
       {
         name: 'Add Expense',
         short_name: 'Add Expense',
         url: '/expenses/create',
-        icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+        icons: [{ src: '/brand/wakeru-icon-v1-192.png', sizes: '192x192', type: 'image/png' }],
       },
       {
         name: 'Settlements',
         short_name: 'Settle Up',
         url: '/settlements',
-        icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+        icons: [{ src: '/brand/wakeru-icon-v1-192.png', sizes: '192x192', type: 'image/png' }],
       },
     ],
   };

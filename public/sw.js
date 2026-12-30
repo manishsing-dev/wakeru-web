@@ -1,10 +1,10 @@
 /* Public-only offline shell. Authenticated HTML, API requests, and RSC never enter this cache. */
-const CACHE_VERSION = 'wakeru-public-shell-v5';
+const CACHE_VERSION = 'wakeru-public-shell-v6';
 const LEGACY_PREFIX = 'tripsplit-pwa-';
 const SHELL_PREFIX = 'wakeru-public-shell-';
 const OPTIONAL_PUBLIC_ASSETS = [
-  '/manifest.webmanifest', '/favicon.ico', '/icons/icon-192.png', '/icons/icon-512.png',
-  '/icons/icon-maskable-512.png', '/icons/apple-touch-icon.png', '/icons/icon.svg',
+  '/manifest.webmanifest', '/brand/wakeru-favicon-v1.ico', '/brand/wakeru-icon-v1-192.png', '/brand/wakeru-icon-v1-512.png',
+  '/brand/wakeru-maskable-v1-512.png', '/brand/wakeru-apple-v1-180.png', '/brand/wakeru-mark-v1.webp',
   '/heroImg-480.avif', '/heroImg-768.avif', '/heroImg-1100.avif', '/heroImg-1672.avif',
   '/heroImg-480.webp', '/heroImg-768.webp', '/heroImg-1100.webp', '/heroImg-1672.webp',
   '/landing-cta-480.webp', '/landing-cta-768.webp', '/landing-cta-1260.webp',

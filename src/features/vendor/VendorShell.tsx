@@ -2,6 +2,7 @@
 
 import React, { useId, useState } from 'react';
 import Link from 'next/link';
+import { WakeruBrandMark } from '@/components/common/WakeruBrandMark';
 import { usePathname, useRouter } from 'next/navigation';
 import { RoleGuard } from '@/features/auth/RoleGuard';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -131,7 +132,7 @@ export function VendorShell({ children }: { children: React.ReactNode }) {
                       color: 'var(--token-semantic-colors-interaction-primary-default)',
                     }}
                   >
-                    <AppIcon name="briefcase" size={18} />
+                    <WakeruBrandMark size={30} />
                     <span className="truncate">Wakeru Partner Portal</span>
                   </Link>
                 ) : null}

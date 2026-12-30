@@ -1,7 +1,11 @@
 const pexels = (id: number, w = 1920) =>
   `https://images.pexels.com/photos/${id}/pexels-photo-${id}.jpeg?auto=compress&cs=tinysrgb&w=${w}`;
 
+export const WAKERU_MOUNTAIN_WALLPAPER_ID = 'wakeru-mountain-night';
+export const WAKERU_MOUNTAIN_WALLPAPER = '/wallpapers/wakeru-mountain-night.webp';
+
 export const BACKGROUND_IMAGE_MAP: Record<string, string> = {
+  [WAKERU_MOUNTAIN_WALLPAPER_ID]: WAKERU_MOUNTAIN_WALLPAPER,
   cover_1: 'https://i.pinimg.com/1200x/9e/f5/5f/9ef55f04aeae4fedfb720cc428659782.jpg',
   cover_2: 'https://i.pinimg.com/736x/da/d0/be/dad0be0a43fd47d48dc52b0a9b3adf3c.jpg',
   cover_3: 'https://i.pinimg.com/736x/64/ab/11/64ab1199a3ef6815b1cd1b7b58859f5a.jpg',

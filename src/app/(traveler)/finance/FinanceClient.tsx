@@ -39,7 +39,7 @@ import {
   RetryErrorState,
   Skeleton,
 } from '@/design-system/components/Feedback';
-import { GlassCard } from '@/design-system/components/GlassCard';
+import { GlassCard, useCardSurfaceClass } from '@/design-system/components/GlassCard';
 import { Input } from '@/design-system/components/Input';
 import { Modal } from '@/design-system/components/Modal';
 import {
@@ -109,6 +109,7 @@ const CHART_PALETTE = [
 ];
 
 export function FinanceClient() {
+  const heroSurfaceClass = useCardSurfaceClass();
   const router = useRouter();
   const regionCurrency = useRegionStore((s) => s.currency) || 'INR';
   const [activeTab, setActiveTab] = useState<FinanceTabId>('Overview');
@@ -379,14 +380,8 @@ export function FinanceClient() {
         </p>
       ) : null}
       <section
-        className="workspace-page-hero relative isolate overflow-hidden border"
-        style={{
-          borderRadius: 'var(--token-semantic-radii-card)',
-          backgroundColor:
-            'color-mix(in oklab, var(--token-semantic-colors-surface-raised) 88%, transparent)',
-          borderColor: 'var(--token-semantic-colors-border-subtle)',
-          boxShadow: 'var(--token-semantic-shadows-card)',
-        }}
+        className={`workspace-page-hero relative isolate overflow-hidden ${heroSurfaceClass}`}
+        style={{ borderRadius: 'var(--token-semantic-radii-card)' }}
       >
         <HeroHorizonBackdrop />
         <BackgroundPattern

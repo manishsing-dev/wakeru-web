@@ -9,6 +9,7 @@ import {
 import { formatCurrency, formatDateRange, formatDateTime } from '@/lib/formatters';
 import { HeroHorizonBackdrop } from '@/components/dashboard/DashboardArtwork';
 import { BackgroundPattern } from '@/components/background-patterns';
+import { useCardSurfaceClass } from '@/design-system/components/GlassCard';
 import type { BookingRequest } from '@/types/local.types';
 import { FilterBar } from '@/design-system/components/FilterBar';
 import { AppIcon, type AppIconName } from '@/design-system/components/AppIcon';
@@ -350,6 +351,7 @@ function BookingMeta({
 }
 
 export default function BookingsPage() {
+  const heroSurfaceClass = useCardSurfaceClass();
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<FilterTab>('ALL');
   const [viewMode, setViewMode] = useState<BookingsViewMode>('cards');
@@ -426,13 +428,8 @@ export default function BookingsPage() {
     >
       {/* Hero Header */}
       <section
-        className="workspace-page-hero relative isolate shrink-0 overflow-hidden border"
-        style={{
-          borderRadius: 'var(--token-semantic-radii-card)',
-          backgroundColor: 'var(--token-semantic-colors-surface-raised)',
-          borderColor: 'var(--token-semantic-colors-border-subtle)',
-          boxShadow: 'var(--token-semantic-shadows-card)',
-        }}
+        className={`workspace-page-hero relative isolate shrink-0 overflow-hidden ${heroSurfaceClass}`}
+        style={{ borderRadius: 'var(--token-semantic-radii-card)' }}
       >
         <HeroHorizonBackdrop fadeTo="raised" />
         <BackgroundPattern

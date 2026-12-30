@@ -2,6 +2,7 @@
 
 import React, { useId, useState } from 'react';
 import Link from 'next/link';
+import { WakeruBrandMark } from '@/components/common/WakeruBrandMark';
 import { usePathname, useRouter } from 'next/navigation';
 import { RoleGuard } from '@/features/auth/RoleGuard';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -145,7 +146,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                       color: 'var(--token-semantic-colors-interaction-primary-default)',
                     }}
                   >
-                    <AppIcon name="shield-check" size={16} />
+                    <WakeruBrandMark size={28} />
                   </span>
                   <div className="min-w-0">
                     <p

@@ -119,6 +119,22 @@ for (const { width, initialTheme } of [{ width: 1920, initialTheme: 'light' }, {
     await gallery.getByRole('button',{name:'Preview Autumn road'}).click();
     await gallery.getByRole('button',{name:'Apply wallpaper'}).click();
     await expect.poll(() => appearance.backgroundImage).toBe('cover_95');
+    await gallery.getByRole('button',{name:'Wakeru originals',exact:true}).click();
+    const branded = gallery.getByRole('button',{name:'Preview Wakeru Mountain Night'});
+    await expect(branded.locator('img')).toHaveAttribute('src','/wallpapers/wakeru-mountain-night-thumb.webp');
+    await branded.click();
+    await expect(gallery.getByText('Preview only')).toBeVisible();
+    await expect(gallery.getByRole('img',{name:'Wakeru Mountain Night'}).first()).toHaveAttribute('src','/wallpapers/wakeru-mountain-night.webp');
+    await expect.poll(() => appearance.backgroundImage).toBe('cover_95');
+    await gallery.getByRole('button',{name:'Cancel preview'}).click();
+    await branded.click();
+    await gallery.getByRole('button',{name:'Apply wallpaper'}).click();
+    await expect.poll(() => appearance.backgroundImage).toBe('wakeru-mountain-night');
+    await expect(page.locator('img[src="/wallpapers/wakeru-mountain-night.webp"]').first()).toBeVisible();
+    await page.reload({ waitUntil:'domcontentloaded' });
+    await page.getByRole('tab',{name:'Backdrop & Wallpaper'}).click();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('backgroundImage'))).toBe('wakeru-mountain-night');
+    await expect(gallery.getByText('Current wallpaper')).toBeVisible();
     await gallery.getByRole('button',{name:'Use solid canvas'}).click();
     await expect.poll(() => appearance.backgroundType).toBe('color');
 

@@ -1,5 +1,5 @@
 'use client';
-import Image from "next/image";
+import { WakeruBrandMark } from "@/components/common/WakeruBrandMark";
 import type { SVGProps } from "react";
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
@@ -20,15 +20,7 @@ const base = (p: P) => {
 };
 
 export function Logo({ size = 30 }: { size?: number }) {
-  return (
-    <Image
-      src="/icons/icon-192.png"
-      alt=""
-      width={size}
-      height={size}
-      unoptimized
-    />
-  );
+  return <WakeruBrandMark size={size} />;
 }
 
 export const IconPin = (p: P) => (
