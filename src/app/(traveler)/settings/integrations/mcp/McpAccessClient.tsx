@@ -544,9 +544,9 @@ export function McpAccessClient() {
   }, [operationDescriptors]);
 
   return (
-    <div className="workspace-page space-y-6 overflow-x-hidden pb-16">
+    <div className="workspace-page space-y-4 pb-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs">
+        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 rounded-lg px-2 py-1.5 text-xs" style={{ backgroundColor: 'var(--token-semantic-colors-surface-elevated)' }}>
           <Link
             href="/profile"
             className="hover:underline"
@@ -565,66 +565,65 @@ export function McpAccessClient() {
           </span>
         </nav>
 
-        <Button
-          variant="outline"
-          size="sm"
-          leftIcon={<AppIcon name="refresh-cw" size={14} />}
-          onClick={() => {
-            if (activeTab === 'audit') {
-              void auditLogsQuery.refetch();
-            } else {
-              void connectionsQuery.refetch();
-            }
-          }}
-        >
-          Refresh
-        </Button>
       </div>
 
       <PageHeroBanner
         eyebrow="Security & Integrations"
-        title="AI & MCP Access Controls"
-        subtitle="Decide which connected AI assistants can inspect trips, auto-apply low-risk itinerary edits, or pause for confirmation. Sensitive invites and financial approvals always ask."
+        title="Manage AI & MCP access"
+        subtitle="Manage connected assistants, choose which trips they can access, and review their activity. Sensitive operations always require approval."
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            leftIcon={<AppIcon name="refresh-cw" size={14} />}
+            isLoading={activeTab === 'audit' ? auditLogsQuery.isFetching : connectionsQuery.isFetching}
+            onClick={() => {
+              if (activeTab === 'audit') {
+                void auditLogsQuery.refetch();
+              } else {
+                void connectionsQuery.refetch();
+              }
+            }}
+          >
+            Refresh
+          </Button>
+        }
       />
 
-      {/* Quick stats row */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <GlassCard padding="md" className="flex items-center justify-between">
-          <div>
-            <Typography variant="caption" color="textSecondary">
-              Active AI Clients
-            </Typography>
-            <Typography variant="h2" weight="bold" color="textPrimary">
-              {activeCount}
+      {/* Compact verified security overview */}
+      <GlassCard padding="sm" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="flex min-w-0 items-center gap-3 rounded-xl p-2" style={{ backgroundColor: 'var(--token-semantic-colors-surface-sunken)' }}>
+          <div className="shrink-0 rounded-lg p-2" style={{ color: 'var(--token-semantic-colors-interaction-primary-default)', backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)' }}>
+            <AppIcon name="shield-check" size={18} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <Typography variant="caption" color="textSecondary">Active AI clients</Typography>
+            <Typography variant="h3" color="textPrimary" weight="bold">
+              {connectionsQuery.isLoading || connectionsQuery.isError ? '—' : activeCount}
             </Typography>
           </div>
-          <Badge variant={activeCount > 0 ? 'success' : 'neutral'} label="OAuth 2.1" />
-        </GlassCard>
-
-        <GlassCard padding="md" className="flex items-center justify-between">
-          <div>
-            <Typography variant="caption" color="textSecondary">
-              Always-Allow Rules (Selected)
-            </Typography>
-            <Typography variant="h2" weight="bold" color="textPrimary">
-              {selectedConn ? alwaysAllowCount : 0}
+        </div>
+        <div className="flex min-w-0 items-center gap-3 rounded-xl p-2" style={{ backgroundColor: 'var(--token-semantic-colors-surface-sunken)' }}>
+          <div className="shrink-0 rounded-lg p-2" style={{ color: 'var(--token-semantic-colors-interaction-primary-default)', backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)' }}>
+            <AppIcon name="check-circle" size={18} />
+          </div>
+          <div className="min-w-0">
+            <Typography variant="caption" color="textSecondary">Always-allow · selected client</Typography>
+            <Typography variant="h3" color="textPrimary" weight="bold">
+              {selectedConn && !connectionsQuery.isError ? alwaysAllowCount : '—'}
             </Typography>
           </div>
-          <Badge variant="info" label="Low/Medium Risk Only" />
-        </GlassCard>
-
-        <GlassCard padding="md" className="flex items-center justify-between">
-          <div>
-            <Typography variant="caption" color="textSecondary">
-              High-Risk Floor
-            </Typography>
-            <Typography variant="h3" weight="bold" color="textPrimary">
-              Always Ask / Deny
-            </Typography>
+        </div>
+        <div className="flex min-w-0 items-center gap-3 rounded-xl p-2" style={{ backgroundColor: 'var(--token-semantic-colors-surface-sunken)' }}>
+          <div className="shrink-0 rounded-lg p-2" style={{ color: 'var(--token-semantic-colors-interaction-primary-default)', backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)' }}>
+            <AppIcon name="shield-check" size={18} />
           </div>
-          <Badge variant="warning" label="Enforced Server-Side" />
-        </GlassCard>
-      </div>
+          <div className="min-w-0">
+            <Typography variant="caption" color="textSecondary">High-risk safeguards</Typography>
+            <Typography variant="bodySm" weight="bold" color="textPrimary">Always ask or deny</Typography>
+          </div>
+        </div>
+      </GlassCard>
 
       <SegmentedTabs<'permissions' | 'audit'>
         ariaLabel="AI and MCP access views"
@@ -647,14 +646,25 @@ export function McpAccessClient() {
         ]}
       />
 
+      {activeTab === 'permissions' && connectionsQuery.isError && connections.length > 0 ? (
+        <GlassCard padding="sm" role="status">
+          <Typography variant="bodySm" color="textSecondary">Latest connection status could not be refreshed. Displayed records may be stale; refresh to verify.</Typography>
+        </GlassCard>
+      ) : null}
+      {activeTab === 'audit' && auditLogsQuery.isError && (auditLogsQuery.data?.logs?.length ?? 0) > 0 ? (
+        <GlassCard padding="sm" role="status">
+          <Typography variant="bodySm" color="textSecondary">Latest audit activity could not be refreshed. Displayed records may be stale.</Typography>
+        </GlassCard>
+      ) : null}
+
       {activeTab === 'permissions' ? (
         connectionsQuery.isLoading ? (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="space-y-3 lg:col-span-4">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+          <div className="space-y-3 xl:col-span-4">
             <Skeleton height={120} />
             <Skeleton height={120} />
           </div>
-          <div className="space-y-4 lg:col-span-8">
+          <div className="space-y-4 xl:col-span-8">
             <Skeleton height={340} />
           </div>
         </div>
@@ -666,7 +676,7 @@ export function McpAccessClient() {
         />
       ) : connections.length === 0 ? (
         <GlassCard variant="medium" padding="lg" className="space-y-4 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl" style={{ color: 'var(--token-semantic-colors-interaction-primary-default)', backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)' }}>
             <AppIcon name="sparkles" size={22} />
           </div>
           <div className="mx-auto max-w-lg space-y-1.5">
@@ -685,14 +695,16 @@ export function McpAccessClient() {
           </div>
         </GlassCard>
       ) : (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
           {/* Left rail: Connected AI clients */}
-          <div className="min-w-0 space-y-3 lg:col-span-4">
-            <Typography variant="overline" weight="bold" color="textTertiary">
-              Connected Clients ({connections.length})
-            </Typography>
+          <GlassCard padding="sm" className="min-w-0 self-start space-y-2 xl:col-span-4">
+            <div className="flex items-center justify-between px-1 py-1">
+              <Typography variant="h3" weight="bold" color="textPrimary">Connected clients</Typography>
+              <Badge label={String(connections.length)} variant="neutral" />
+            </div>
+            <Typography variant="caption" color="textSecondary" className="px-1 block">Select a client to review its access.</Typography>
 
-            <div className="max-h-[600px] space-y-3 overflow-y-auto pr-1">
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1 xl:max-h-[600px] xl:overflow-y-auto xl:pr-1">
               {connections.map((conn) => {
                 const isSelected = conn.grantId === selectedConn?.grantId;
                 return (
@@ -700,7 +712,7 @@ export function McpAccessClient() {
                     key={conn.grantId}
                     variant={isSelected ? 'prominent' : 'medium'}
                     padding="md"
-                    className="cursor-pointer transition-all"
+                    className="min-w-0 transition-colors"
                     style={{
                       borderColor: isSelected
                         ? 'var(--token-semantic-colors-interaction-primary-default)'
@@ -709,14 +721,23 @@ export function McpAccessClient() {
                         ? '0 0 0 1px var(--token-semantic-colors-interaction-primary-default)'
                         : undefined,
                     }}
-                    onClick={() => setSelectedGrantId(conn.grantId)}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Typography variant="bodySm" weight="bold" color="textPrimary" className="truncate">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          aria-label={'Manage permissions for ' + (conn.nickname || conn.clientName) + ' (' + formatGrantTag(conn.grantId) + ')'}
+                          onClick={() => setSelectedGrantId(conn.grantId)}
+                          className="flex min-w-0 w-full items-center gap-2 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2"
+                        >
+                          <span className="shrink-0 rounded-lg p-2" style={{ backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)', color: 'var(--token-semantic-colors-interaction-primary-default)' }}><AppIcon name="shield-check" size={16} /></span>
+                          <Typography as="span" variant="bodySm" weight="bold" color="textPrimary" className="min-w-0 [overflow-wrap:anywhere]">
                             {conn.nickname || conn.clientName}
                           </Typography>
+                          {isSelected && <span className="ml-auto shrink-0" style={{ color: 'var(--token-semantic-colors-interaction-primary-default)' }}><AppIcon name="check-circle" size={16} /></span>}
+                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span
                             className="font-mono text-[11px]"
                             style={{ color: 'var(--token-semantic-colors-text-tertiary)' }}
@@ -737,29 +758,17 @@ export function McpAccessClient() {
                         </Typography>
                       </div>
 
-                      {conn.status === 'active' ? (
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRevoke(conn);
-                          }}
-                          isLoading={revokeMutation.isPending}
-                        >
-                          Revoke
-                        </Button>
-                      ) : null}
+
                     </div>
 
-                    <div className="mt-3 flex flex-wrap gap-1.5">
+                    <div className="mt-2 flex flex-wrap gap-1.5">
                       {conn.scopes.map((s) => (
                         <Badge key={s} size="sm" variant="neutral" label={s} />
                       ))}
                     </div>
 
                     <div
-                      className="mt-3 flex items-center justify-between gap-2 border-t pt-2 text-[11px]"
+                      className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-[11px]"
                       style={{
                         borderColor: 'var(--token-semantic-colors-border-subtle)',
                         color: 'var(--token-semantic-colors-text-tertiary)',
@@ -781,22 +790,35 @@ export function McpAccessClient() {
                           View audit
                         </button>
                         <span>v{conn.policy.policyVersion}</span>
+                      {conn.status === 'active' ? (
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRevoke(conn);
+                          }}
+                          isLoading={revokeMutation.isPending}
+                        >
+                          Revoke
+                        </Button>
+                      ) : null}
                       </div>
                     </div>
                   </GlassCard>
                 );
               })}
             </div>
-          </div>
+          </GlassCard>
 
           {/* Right pane: Selected client policy editor */}
-          <div className="min-w-0 space-y-5 lg:col-span-8">
+          <div className="min-w-0 space-y-3 xl:col-span-8">
             {selectedConn ? (
-              <GlassCard variant="medium" padding="lg" className="space-y-6">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
-                  <div className="space-y-1">
+              <GlassCard variant="medium" padding="md" className="space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-3" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
+                  <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Typography variant="h3" weight="bold" color="textPrimary">
+                      <Typography variant="h3" weight="bold" color="textPrimary" className="[overflow-wrap:anywhere]">
                         {selectedConn.nickname ? `${selectedConn.nickname} · ${selectedConn.clientName}` : selectedConn.clientName}
                       </Typography>
                       <span
@@ -810,7 +832,7 @@ export function McpAccessClient() {
                         label={selectedConn.status.toUpperCase()}
                       />
                     </div>
-                    <Typography variant="caption" color="textSecondary">
+                    <Typography variant="caption" color="textSecondary" className="block break-all">
                       Grant ID: {selectedConn.grantId} · Token expires:{' '}
                       {formatDateTime(selectedConn.grantExpiresAt)} · Policy expiry:{' '}
                       {selectedConn.policy.expiresAt
@@ -832,7 +854,12 @@ export function McpAccessClient() {
                   ) : null}
                 </div>
                 {selectedConn.status === 'active' ? (
-                  <ConnectionNickname key={`${selectedConn.grantId}:${selectedConn.nickname ?? ''}`} connection={selectedConn} />
+                  <details className="rounded-xl border px-3 py-2" style={{ borderColor: 'var(--token-semantic-colors-border-default)', backgroundColor: 'var(--token-semantic-colors-surface-sunken)' }}>
+                    <summary className="cursor-pointer text-sm font-semibold" style={{ color: 'var(--token-semantic-colors-text-primary)' }}>Connection nickname</summary>
+                    <div className="pt-3">
+                      <ConnectionNickname key={`${selectedConn.grantId}:${selectedConn.nickname ?? ''}`} connection={selectedConn} />
+                    </div>
+                  </details>
                 ) : null}
 
                 {selectedConn.status !== 'active' ? (
@@ -862,7 +889,8 @@ export function McpAccessClient() {
                           type="button"
                           disabled={selectedConn.status !== 'active'}
                           onClick={() => handleSelectPreset(p.id)}
-                          className="rounded-xl border p-3 text-left transition-all disabled:cursor-not-allowed disabled:opacity-60"
+                          aria-pressed={active}
+                          className="rounded-xl border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
                           style={{
                             borderColor: active
                               ? 'var(--token-semantic-colors-interaction-primary-default)'
@@ -894,15 +922,17 @@ export function McpAccessClient() {
                 </div>
 
                 {/* Per-operation permission matrix */}
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Typography variant="bodySm" weight="bold" color="textPrimary">
-                      2. Operation Rules Matrix
+                <details className="space-y-3 rounded-xl border p-3" style={{ borderColor: 'var(--token-semantic-colors-border-default)' }}>
+                  <summary className="cursor-pointer rounded-md">
+                    <span className="inline-flex flex-wrap items-center gap-2">
+                    <Typography as="span" variant="bodySm" weight="bold" color="textPrimary">
+                      2. Individual operation rules
                     </Typography>
-                    <Typography variant="caption" color="textSecondary">
-                      High-risk operations never permit silent Always-Allow.
+                    <Typography as="span" variant="caption" color="textSecondary">
+                      {operationDescriptors.length} operations · Sensitive actions always confirm or deny
                     </Typography>
-                  </div>
+                    </span>
+                  </summary>
 
                   <div
                     className="divide-y rounded-xl border"
@@ -915,7 +945,7 @@ export function McpAccessClient() {
                       return (
                         <div
                           key={desc.operation}
-                          className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                          className="flex flex-col gap-2.5 p-3 2xl:flex-row 2xl:items-center 2xl:justify-between"
                         >
                           <div className="min-w-0 space-y-0.5">
                             <div className="flex flex-wrap items-center gap-2">
@@ -939,7 +969,7 @@ export function McpAccessClient() {
                           <div
                             role="group"
                             aria-label={`${desc.label} permission`}
-                            className="inline-flex shrink-0 flex-wrap gap-1 rounded-lg border p-1"
+                            className="grid shrink-0 grid-cols-3 gap-1 rounded-lg border p-1"
                             style={{
                               borderColor: 'var(--token-semantic-colors-border-default)',
                               backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
@@ -967,7 +997,8 @@ export function McpAccessClient() {
                                         ? `${desc.label} cannot skip confirmation`
                                         : modeLabel
                                     }
-                                    className="rounded-md px-2.5 py-1 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-35"
+                                    aria-pressed={isSelectedMode}
+                                    className="min-h-9 rounded-md px-1.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-35"
                                     style={{
                                       backgroundColor: isSelectedMode
                                         ? mode === 'deny'
@@ -977,7 +1008,7 @@ export function McpAccessClient() {
                                             : 'var(--token-semantic-colors-interaction-primary-default)'
                                         : 'transparent',
                                       color: isSelectedMode
-                                        ? '#ffffff'
+                                        ? 'var(--token-semantic-colors-interaction-primary-foreground)'
                                         : 'var(--token-semantic-colors-text-secondary)',
                                     }}
                                   >
@@ -991,7 +1022,7 @@ export function McpAccessClient() {
                       );
                     })}
                   </div>
-                </div>
+                </details>
 
                 {/* Trip Scope */}
                 <div className="space-y-3">
@@ -1001,6 +1032,7 @@ export function McpAccessClient() {
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
+                      aria-pressed={draftTripScopeMode === 'all'}
                       variant={draftTripScopeMode === 'all' ? 'primary' : 'outline'}
                       disabled={selectedConn.status !== 'active'}
                       onClick={() => updateDraft((prev) => ({ ...prev, tripScopeMode: 'all' }))}
@@ -1009,6 +1041,7 @@ export function McpAccessClient() {
                     </Button>
                     <Button
                       size="sm"
+                      aria-pressed={draftTripScopeMode === 'selected'}
                       variant={draftTripScopeMode === 'selected' ? 'primary' : 'outline'}
                       disabled={selectedConn.status !== 'active'}
                       onClick={() => updateDraft((prev) => ({ ...prev, tripScopeMode: 'selected' }))}
@@ -1092,6 +1125,7 @@ export function McpAccessClient() {
                       <Button
                         key={opt.id}
                         size="sm"
+                        aria-pressed={draftExpiryOption === opt.id}
                         variant={draftExpiryOption === opt.id ? 'primary' : 'outline'}
                         disabled={selectedConn.status !== 'active'}
                         onClick={() => updateDraft((prev) => ({ ...prev, expiryOption: opt.id }))}
@@ -1105,10 +1139,10 @@ export function McpAccessClient() {
                 {/* Save footer */}
                 {selectedConn.status === 'active' ? (
                   <div
-                    className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3"
                     style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}
                   >
-                    <Typography variant="caption" color="textSecondary">
+                    <Typography variant="caption" color="textSecondary" role="status">
                       {isDirty
                         ? 'You have unsaved permission changes.'
                         : 'Saved rules match active server policy.'}
@@ -1143,18 +1177,18 @@ export function McpAccessClient() {
       )
       ) : (
       /* Audit log tab */
-      <GlassCard variant="medium" padding="lg" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <GlassCard variant="medium" padding="md" className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <Typography variant="h3" weight="bold" color="textPrimary">
-              MCP Activity &amp; Security Audit Log
+              Activity &amp; security history
             </Typography>
             <Typography variant="caption" color="textSecondary">
               Every tool check, auto-allowed mutation, blocked request, and policy change. Tokens and secrets are never recorded.
             </Typography>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex w-full min-w-0 flex-wrap gap-2 xl:w-auto">
             <select
               aria-label="Filter by connected client"
               value={auditGrantFilter}
@@ -1162,7 +1196,7 @@ export function McpAccessClient() {
                 setAuditGrantFilter(e.target.value);
                 setAuditPage(1);
               }}
-              className="rounded-lg border px-2.5 py-1.5 text-xs"
+              className="min-h-10 min-w-0 max-w-full rounded-lg border px-2.5 py-1.5 text-xs focus-visible:outline-2 focus-visible:outline-offset-2"
               style={{
                 borderColor: 'var(--token-semantic-colors-border-default)',
                 backgroundColor: 'var(--token-semantic-colors-surface-elevated)',
@@ -1184,7 +1218,7 @@ export function McpAccessClient() {
                 setAuditDecisionFilter(e.target.value);
                 setAuditPage(1);
               }}
-              className="rounded-lg border px-2.5 py-1.5 text-xs"
+              className="min-h-10 min-w-0 max-w-full rounded-lg border px-2.5 py-1.5 text-xs focus-visible:outline-2 focus-visible:outline-offset-2"
               style={{
                 borderColor: 'var(--token-semantic-colors-border-default)',
                 backgroundColor: 'var(--token-semantic-colors-surface-elevated)',
@@ -1221,13 +1255,15 @@ export function McpAccessClient() {
             onRetry={() => void auditLogsQuery.refetch()}
           />
         ) : (auditLogsQuery.data?.logs?.length ?? 0) === 0 ? (
-          <Typography variant="bodySm" color="textSecondary">
-            No MCP permission or tool events recorded for the selected filter yet.
-          </Typography>
+          <div className="rounded-xl border py-8 text-center" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)', backgroundColor: 'var(--token-semantic-colors-surface-sunken)' }}>
+            <div className="mx-auto mb-2 w-fit rounded-lg p-2" style={{ color: 'var(--token-semantic-colors-interaction-primary-default)' }}><AppIcon name="clock" size={24} /></div>
+            <Typography variant="bodySm" weight="bold" color="textPrimary">No activity to show</Typography>
+            <Typography variant="caption" color="textSecondary">No MCP permission or tool events match the selected filters.</Typography>
+          </div>
         ) : (
           <>
             {/* Mobile card layout */}
-            <div className="max-h-[540px] space-y-2.5 overflow-y-auto pr-1 md:hidden">
+            <div className="space-y-2.5 xl:hidden">
               {auditLogsQuery.data!.logs.map((log) => {
                 const tripLabel = log.tripId ? tripTitleMap.get(log.tripId) || log.tripId : '—';
                 const errMessage = auditReason(log.metadata?.code);
@@ -1282,9 +1318,9 @@ export function McpAccessClient() {
             </div>
 
             {/* Desktop table */}
-            <div className="hidden max-h-[540px] overflow-auto md:block">
+            <div className="hidden max-h-[540px] overflow-auto xl:block">
               <table className="w-full min-w-[640px] text-left text-xs">
-                <thead>
+                <thead className="sticky top-0" style={{ backgroundColor: 'var(--token-semantic-colors-surface-elevated)' }}>
                   <tr
                     className="border-b"
                     style={{

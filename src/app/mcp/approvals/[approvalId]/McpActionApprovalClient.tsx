@@ -9,8 +9,7 @@ import { useRegionStore } from '@/stores/region.store';
 import { getActiveQueryScope, type QueryScope } from '@/lib/queryScope';
 import { exactMcpApproval, isMcpPending, sameMcpApprovalReview, confirmsMcpDecision, mcpApprovalStatusText, type ApprovalRecord } from '@/lib/mcpApprovalReview';
 import { showToast } from '@/stores/toast.store';
-import { AppIcon } from '@/design-system/components/AppIcon';
-import { Badge } from '@/design-system/components/Badge';
+import { McpReviewFrame, McpReviewLoading, McpReviewError } from '@/features/mcp/components/McpReviewFrame';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { Skeleton } from '@/design-system/components/Feedback';
@@ -45,7 +44,7 @@ export function McpActionApprovalClient({ approvalId }: { approvalId: string }) 
       router.replace(`/login?next=${encodeURIComponent(`/mcp/approvals/${approvalId}`)}`);
   },[isInitialized,isAuthenticated,router,approvalId]);
   if(!isInitialized||!isAuthenticated||!user?._id||scope.userId!==user._id||scope.region!==region)
-    return <main className="mx-auto max-w-xl px-4 py-12 space-y-4"><Skeleton height={48}/><Skeleton height={240}/></main>;
+    return <McpReviewLoading kind="action" />;
   return <ScopedMcpApproval key={JSON.stringify([scope.userId,scope.region,approvalId])} approvalId={approvalId} scope={scope}/>;
 }
 function ScopedMcpApproval({approvalId,scope}:{approvalId:string;scope:QueryScope}){
@@ -146,54 +145,16 @@ function ScopedMcpApproval({approvalId,scope}:{approvalId:string;scope:QueryScop
     : [];
 
   return (
-    <main className="mx-auto max-w-xl px-4 py-10 space-y-6">
-      <Card variant="outlined" padding="lg" className="space-y-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="space-y-1">
-            <Badge variant="info" size="sm" label="Wakeru MCP Action Confirmation" />
-            <h1
-              id={headingId}
-              className="text-2xl font-bold tracking-tight"
-              style={{ color: 'var(--token-semantic-colors-text-primary)' }}
-            >
-              {title}
-            </h1>
-            <Typography variant="caption" color="textSecondary">
-              Signed in as{' '}
-              <span className="font-semibold">
-                {user?.displayName || user?.email || 'Wakeru User'}
-              </span>
-            </Typography>
-          </div>
-          <span
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl"
-            style={{
-              backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)',
-              color: 'var(--token-semantic-colors-interaction-primary-default)',
-            }}
-            aria-hidden="true"
-          >
-            <AppIcon name="check-circle" size={20} />
-          </span>
+    <McpReviewFrame kind="action" title={title} headingId={headingId}
+      account={user?.displayName || user?.email || 'Wakeru User'}>
+      <Card variant="outlined" padding="md" className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold">Decision details</h2>
+          <Button type="button" size="sm" variant="outline" disabled={approvalQuery.isFetching||submitting!==null} onClick={()=>void approvalQuery.refetch()}>Refresh approval status</Button>
         </div>
-
         <div id={statusId} role="status" aria-live="polite">
-          {errorMsg ? (
-            <div
-              className="rounded-xl border px-3.5 py-2.5 text-sm font-medium"
-              style={{
-                borderColor: 'var(--token-semantic-colors-feedback-danger-border)',
-                backgroundColor:
-                  'var(--token-semantic-colors-feedback-danger-background)',
-                color: 'var(--token-semantic-colors-feedback-danger-text)',
-              }}
-            >
-              {errorMsg}
-            </div>
-          ) : null}
+          {errorMsg ? <McpReviewError message={errorMsg} /> : null}
         </div>
-
-        <Button type="button" size="sm" variant="outline" disabled={approvalQuery.isFetching||submitting!==null} onClick={()=>void approvalQuery.refetch()}>Refresh approval status</Button>
 
         {approvalQuery.isFetching ? (
           <div className="space-y-3">
@@ -211,7 +172,7 @@ function ScopedMcpApproval({approvalId,scope}:{approvalId:string;scope:QueryScop
             className="space-y-4"
           >
             <div
-              className="rounded-xl border p-3.5 space-y-1.5 text-xs"
+              className="rounded-xl border p-3 space-y-2 text-sm"
               style={{
                 borderColor: 'var(--token-semantic-colors-border-default)',
                 backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
@@ -466,7 +427,7 @@ function ScopedMcpApproval({approvalId,scope}:{approvalId:string;scope:QueryScop
                 Exact Action Preview
               </Typography>
               <pre
-                className="max-h-64 overflow-auto rounded-xl border p-3 text-xs font-mono"
+                className="max-h-64 max-w-full overflow-auto rounded-xl border p-3 text-xs font-mono"
                 style={{
                   borderColor: 'var(--token-semantic-colors-border-default)',
                   backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
@@ -478,7 +439,7 @@ function ScopedMcpApproval({approvalId,scope}:{approvalId:string;scope:QueryScop
             </div>
 
             {canDecide ? (
-              <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+              <div className="flex flex-col-reverse gap-2.5 border-t pt-4 sm:flex-row sm:justify-end" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
                 <Button
                   type="button"
                   variant="outline"
@@ -515,6 +476,6 @@ function ScopedMcpApproval({approvalId,scope}:{approvalId:string;scope:QueryScop
           </form>
         ) : null}
       </Card>
-    </main>
+    </McpReviewFrame>
   );
 }

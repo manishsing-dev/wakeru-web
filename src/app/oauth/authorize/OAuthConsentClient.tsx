@@ -6,8 +6,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient, type ApiResponse } from '@/api/client';
 import { useAuth } from '@/features/auth/AuthContext';
 import { showToast } from '@/stores/toast.store';
-import { AppIcon } from '@/design-system/components/AppIcon';
 import { Badge } from '@/design-system/components/Badge';
+import { McpReviewFrame, McpReviewLoading, McpReviewError } from '@/features/mcp/components/McpReviewFrame';
 import { Button } from '@/design-system/components/Button';
 import { Card } from '@/design-system/components/Card';
 import { Skeleton } from '@/design-system/components/Feedback';
@@ -229,61 +229,20 @@ export function OAuthConsentClient() {
   };
 
   if (!isInitialized || !isAuthenticated) {
-    return (
-      <main className="mx-auto max-w-xl px-4 py-12 space-y-4">
-        <Skeleton height={48} />
-        <Skeleton height={280} />
-      </main>
-    );
+    return <McpReviewLoading kind="connection" />;
   }
 
   return (
-    <main className="mx-auto max-w-xl px-4 py-10 space-y-6">
-      <Card variant="outlined" padding="lg" className="space-y-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="space-y-1">
-            <Badge variant="info" size="sm" label="Wakeru MCP OAuth 2.1" />
-            <h1
-              id={headingId}
-              className="text-2xl font-bold tracking-tight"
-              style={{ color: 'var(--token-semantic-colors-text-primary)' }}
-            >
-              Connect AI Client to Wakeru
-            </h1>
-            <Typography variant="caption" color="textSecondary">
-              Signed in as{' '}
-              <span className="font-semibold">
-                {user?.displayName || user?.email || 'Wakeru Traveler'}
-              </span>
-              {user?.email ? ` (${user.email})` : ''}
-            </Typography>
-          </div>
-          <span
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl"
-            style={{
-              backgroundColor: 'var(--token-semantic-colors-interaction-primary-soft)',
-              color: 'var(--token-semantic-colors-interaction-primary-default)',
-            }}
-            aria-hidden="true"
-          >
-            <AppIcon name="shield" size={20} />
-          </span>
-        </div>
-
-        <div id={statusId} role="status" aria-live="polite">
-          {errorMsg ? (
-            <div
-              className="rounded-xl border px-3.5 py-2.5 text-sm font-medium"
-              style={{
-                borderColor: 'var(--token-semantic-colors-feedback-danger-border)',
-                backgroundColor:
-                  'var(--token-semantic-colors-feedback-danger-background)',
-                color: 'var(--token-semantic-colors-feedback-danger-text)',
-              }}
-            >
-              {errorMsg}
-            </div>
-          ) : null}
+    <McpReviewFrame kind="connection" title="Connect AI Client to Wakeru" headingId={headingId} wide
+      account={`${user?.displayName || user?.email || 'Wakeru Traveler'}${user?.email && user.displayName ? ` (${user.email})` : ''}`}>
+      <div id={statusId} role="status" aria-live="polite">
+        {errorMsg ? <McpReviewError message={errorMsg} /> : null}
+      </div>
+      <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
+      <Card variant="outlined" padding="md" className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold">Connection request</h2>
+          <Badge variant="info" size="sm" label="Wakeru MCP OAuth 2.1" />
         </div>
 
         {loading ? (
@@ -302,7 +261,7 @@ export function OAuthConsentClient() {
             className="space-y-5"
           >
             <div
-              className="rounded-xl border p-3.5 space-y-1.5 text-xs"
+              className="rounded-xl border p-3 space-y-2 text-sm"
               style={{
                 borderColor: 'var(--token-semantic-colors-border-default)',
                 backgroundColor: 'var(--token-semantic-colors-surface-sunken)',
@@ -329,14 +288,14 @@ export function OAuthConsentClient() {
               </p>
             </div>
 
-            <fieldset className="space-y-3 border-0 p-0 m-0">
+            <fieldset className="min-w-0 space-y-3 border-0 p-0 m-0">
               <legend
                 className="text-sm font-semibold mb-2"
                 style={{ color: 'var(--token-semantic-colors-text-primary)' }}
               >
-                Requested Permissions
+                Requested Permissions ({selectedScopes.length} selected)
               </legend>
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {context.allowedScopes.map((scope) => {
                   const info = SCOPE_LABELS[scope] || {
                     title: scope,
@@ -351,8 +310,7 @@ export function OAuthConsentClient() {
                       style={{
                         borderColor:
                           'var(--token-semantic-colors-border-default)',
-                        backgroundColor:
-                          'var(--token-semantic-colors-surface-raised)',
+                        backgroundColor: checked ? 'var(--token-semantic-colors-interaction-primary-soft)' : 'var(--token-semantic-colors-surface-raised)',
                       }}
                     >
                       <input
@@ -362,7 +320,8 @@ export function OAuthConsentClient() {
                         value={scope}
                         checked={checked}
                         onChange={() => handleToggleScope(scope)}
-                        className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-2"
+                        className="mt-1 h-5 w-5 shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2"
+                        style={{ accentColor: 'var(--token-semantic-colors-interaction-primary-default)' }}
                       />
                       <label
                         htmlFor={checkboxId}
@@ -422,7 +381,7 @@ export function OAuthConsentClient() {
               </p>
             )}
 
-            <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+            <div className="flex flex-col-reverse gap-2.5 border-t pt-4 sm:flex-row sm:justify-end" style={{ borderColor: 'var(--token-semantic-colors-border-subtle)' }}>
               <Button
                 type="button"
                 variant="outline"
@@ -454,21 +413,27 @@ export function OAuthConsentClient() {
         )}
       </Card>
 
-      <Card variant="outlined" padding="lg" className="space-y-3">
+      <Card variant="outlined" padding="md" className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
         <div className="flex items-center justify-between gap-2">
           <Typography variant="subtitle" weight="bold" color="textPrimary">
-            Active MCP Connections ({grants.length})
+            Active MCP connections ({grants.length})
           </Typography>
           <Button
             type="button"
             variant="ghost"
             size="sm"
+            className="shrink-0 whitespace-nowrap"
+            disabled={grantsQuery.isFetching}
             onClick={() => void grantsQuery.refetch()}
           >
             Refresh
           </Button>
         </div>
-        {grants.length === 0 ? (
+        {grantsQuery.isFetching ? (
+          <div role="status" aria-busy="true" className="space-y-2"><Skeleton height={52} /><Skeleton height={52} /></div>
+        ) : grantsQuery.isError ? (
+          <Typography variant="caption" color="textSecondary">Could not verify active connections. Refresh to retry.</Typography>
+        ) : grants.length === 0 ? (
           <Typography variant="caption" color="textSecondary">
             No active AI client connections for this account.
           </Typography>
@@ -503,6 +468,7 @@ export function OAuthConsentClient() {
           </div>
         )}
       </Card>
-    </main>
+      </div>
+    </McpReviewFrame>
   );
 }

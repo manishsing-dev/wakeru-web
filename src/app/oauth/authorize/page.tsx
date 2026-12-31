@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import React, { Suspense } from 'react';
 import { OAuthConsentClient } from './OAuthConsentClient';
+import { McpReviewLoading } from '@/features/mcp/components/McpReviewFrame';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,7 @@ export function generateMetadata(): Metadata {
 
 export default function OAuthAuthorizePage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<McpReviewLoading kind="connection" />}>
       <OAuthConsentClient />
     </Suspense>
   );

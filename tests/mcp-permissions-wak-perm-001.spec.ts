@@ -84,6 +84,7 @@ const OPERATION_DESCRIPTORS = [
   },
 ];
 
+const syntheticConsent = { essential: true, hasRecordedDecision: true, source: 'settings', location: false, camera: false, contacts: false, marketing: false, analytics: false };
 test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
   test('renders connected AI clients, safety floor, grant-expansion confirmation modal, revoke flow & mobile layout', async ({
     context,
@@ -180,6 +181,7 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     await page.route('**/api/**', async (route) => {
       const url = route.request().url();
       const method = route.request().method();
+      if (url.endsWith('/users/consent')) return route.fulfill({ json: { success: true, data: { consent: syntheticConsent } } });
 
       if (url.includes('/api/v1/auth/me')) {
         return route.fulfill({
@@ -325,8 +327,11 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/settings/integrations/mcp');
 
-    await expect(page.getByRole('heading', { name: 'AI & MCP Access Controls' })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('heading', { name: 'Manage AI & MCP access' })).toBeVisible();
     await expect(page.getByText('Claude Desktop').first()).toBeVisible();
+    await expect(page.getByText('Could not load your account privacy choices.')).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/mcp-ui-preview/settings-desktop.png', fullPage: false });
+    await page.getByText('Connection nickname', { exact: true }).first().click();
     const nickname = page.getByRole('textbox', { name: 'Connection nickname' });
     await nickname.fill('Travel laptop');
     await page.getByRole('button', { name: 'Save nickname' }).click();
@@ -344,6 +349,7 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
 
     // High-risk Invite members must have Always Allow disabled
+    await page.getByText(/Individual operation rules/).click();
     const inviteGroup = page.getByRole('group', { name: 'Invite members permission' });
     await expect(inviteGroup.getByRole('button', { name: 'Always Allow' })).toBeDisabled();
 
@@ -364,18 +370,19 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     // Mobile viewport overflow check + audit log visibility on clean mobile load
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/settings/integrations/mcp');
-    await expect(page.getByRole('heading', { name: 'AI & MCP Access Controls' })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('heading', { name: 'Manage AI & MCP access' })).toBeVisible();
     const overflowInfo = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth: window.innerWidth,
     }));
     expect(overflowInfo.scrollWidth).toBeLessThanOrEqual(overflowInfo.innerWidth + 2);
+    await page.screenshot({ path: 'test-results/mcp-ui-preview/settings-mobile.png', fullPage: false });
     await page.getByRole('tab', { name: /Audit History/i }).click();
-    await expect(page.getByText('mcp_test_corr_1').first()).toBeVisible();
-    await expect(page.getByText('Permission check only').first()).toBeVisible();
-    await expect(page.getByText('Plan limit reached. No changes saved.').first()).toBeVisible();
+    await expect(page.getByText('mcp_test_corr_1').filter({visible:true}).first()).toBeVisible();
+    await expect(page.getByText('Permission check only').filter({visible:true}).first()).toBeVisible();
+    await expect(page.getByText('Plan limit reached. No changes saved.').filter({visible:true}).first()).toBeVisible();
     await expect(page.getByText('sensitive fixture')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Delete audit log add_stops' }).first().click();
+    await page.getByRole('button', { name: 'Delete audit log add_stops' }).filter({visible:true}).first().click();
     await page.getByRole('button', { name: 'Delete Entry' }).click();
     await expect(page.getByText('mcp_test_corr_1')).toHaveCount(0);
 
@@ -394,7 +401,8 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
       let data: unknown = {};
-      if (path.endsWith('/auth/me')) data = { user: TEST_USER };
+      if (path.endsWith('/users/consent')) data = { consent: syntheticConsent };
+      if (path.endsWith('/auth/me')) data = { user: TEST_USER, vendor: null, hasVendorAccount: false, regionCode: 'IN' };
       if (path.endsWith('/oauth/grants')) data = { grants: [] };
       if (path.endsWith('/oauth/context')) data = {
         clientName: 'Fixture planner', clientId: 'fixture', redirectUri: baseURL + '/callback',
@@ -410,8 +418,13 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
     });
     await page.route('**/callback', route => route.fulfill({ body: 'Fixture complete' }));
     await page.goto('/oauth/authorize?client_id=fixture&code_challenge=fixture&scope=trips:read%20connections:read');
+    await page.setViewportSize({ width: 1440, height: 900 });
     const permission = page.locator('input[value="connections:read"]');
     await expect(permission).not.toBeChecked();
+    await page.screenshot({ path: 'test-results/mcp-ui-preview/consent-desktop.png', fullPage: false });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(2);
+    await page.screenshot({ path: 'test-results/mcp-ui-preview/consent-mobile.png', fullPage: false });
     const limits = page.locator('input[value="limits:read"]');
     await expect(limits).not.toBeChecked();
     await permission.check();
@@ -504,8 +517,9 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
         });
 
       if (pathname.endsWith('/auth/me')) {
-        return fulfillJson(200, { success: true, data: { user: TEST_USER } });
+        return fulfillJson(200, { success: true, data: { user: TEST_USER, vendor: null, hasVendorAccount: false, regionCode: 'IN' } });
       }
+      if (pathname.endsWith('/users/consent')) return fulfillJson(200, { success: true, data: { consent: syntheticConsent } });
       if (pathname.endsWith('/notifications/unread-count')) {
         return fulfillJson(200, { success: true, data: { unreadCount: 0 } });
       }
@@ -577,6 +591,11 @@ test.describe('WAK-MCP-PERM-001: Settings -> AI & MCP Access UI', () => {
 
     await page.goto('/mcp/approvals/apr_mcp03_test');
     await expect(page.getByRole('heading', { name: 'Approve Trip Creation' })).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.screenshot({ path: 'test-results/mcp-ui-preview/approval-desktop-' + decision + '.png', fullPage: false });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(2);
+    await page.screenshot({ path: 'test-results/mcp-ui-preview/approval-mobile-' + decision + '.png', fullPage: false });
     await expect(page.getByText('Bali Audit Trip').first()).toBeVisible();
     await expect(page.getByText(/FX 192\.5/).first()).toBeVisible();
     await expect(page.getByText(/Budget 500000/).first()).toBeVisible();
@@ -617,6 +636,7 @@ async function approvalFixture(context:import('@playwright/test').BrowserContext
     if(!path.startsWith('/api/'))return route.continue();
     const ok=(data:unknown)=>route.fulfill({json:{success:true,data}});
     if(path.includes('/auth/me'))return ok({user:user(state.account),vendor:null,hasVendorAccount:false,regionCode:'IN'});
+    if(path.endsWith('/users/consent'))return ok({consent:syntheticConsent});
     if(path.includes('/readiness'))return route.fulfill({json:{status:'ready'}});
     if(path==='/api/v1'+MCP_ROUTE&&method==='GET'){
       state.reads++;const account=state.account,value=approval();
@@ -641,6 +661,7 @@ test('WAK-MCP-02/04 exact scoped approval, executing and partial status read-onl
   const {state,release}=await approvalFixture(context);
   try{
     await page.goto(MCP_ROUTE);
+    await expect(page.getByText('Could not load your account privacy choices.')).toHaveCount(0);
     const preview=page.getByText('Fixture private A itinerary',{exact:true});
     const approve=page.getByRole('button',{name:'Approve action'});
     const refresh=page.getByRole('button',{name:'Refresh approval status'});
@@ -677,6 +698,7 @@ test('WAK-MCP-02 uncertain decision never reports success or enables repeat, exa
   test.skip(baseURL!==MCP_LOCAL,'Synthetic loopback only');
   const {state}=await approvalFixture(context);
   await page.goto(MCP_ROUTE);
+  await expect(page.getByText('Could not load your account privacy choices.')).toHaveCount(0);
   const approve=page.getByRole('button',{name:'Approve action'}),refresh=page.getByRole('button',{name:'Refresh approval status'});
   await expect(approve).toBeEnabled();
   state.mode='malformed-decision';await approve.click();

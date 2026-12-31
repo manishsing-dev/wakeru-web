@@ -1,5 +1,6 @@
 import React, { Suspense } from 'react';
 import { McpActionApprovalClient } from './McpActionApprovalClient';
+import { McpReviewLoading } from '@/features/mcp/components/McpReviewFrame';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,13 +12,7 @@ export default async function McpActionApprovalPage({
   const { approvalId } = await params;
 
   return (
-    <Suspense
-      fallback={
-        <div className="mx-auto max-w-xl px-4 py-12 text-sm text-center">
-          Loading Wakeru MCP action approval...
-        </div>
-      }
-    >
+    <Suspense fallback={<McpReviewLoading kind="action" />}>
       <McpActionApprovalClient approvalId={approvalId} />
     </Suspense>
   );
