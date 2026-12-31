@@ -1,0 +1,222 @@
+[
+  {
+    "package": "@fontsource-variable/bricolage-grotesque",
+    "version": "6.0.3",
+    "integrity": "sha512-vaPBb1TRsju5c9G6yrDN/ALR3qn3TTZYCl7SqBS0Z8kxi4Fok8N8UQWs6kPwExitAiYR+T6Mjz7RzxmQ2nUntg==",
+    "license": "OFL-1.1",
+    "assets": [
+      {
+        "file": "bricolage-grotesque-latin-ext-wght-normal.woff2",
+        "bytes": 18120,
+        "sha256": "cd2ff35e0421005b46ab0bedf3cf3e007cb90186e0bb1bdc157bb8373285c2dd"
+      },
+      {
+        "file": "bricolage-grotesque-vietnamese-wght-normal.woff2",
+        "bytes": 8156,
+        "sha256": "892cf9f700c96080a44ac32e807dec1e2b6675f6c1d2c3042af158a957d26673"
+      },
+      {
+        "file": "bricolage-grotesque-latin-wght-normal.woff2",
+        "bytes": 45736,
+        "sha256": "2db9faa7a86f419bf547991412a4eaff24e12739bf63420735c3c0b5d5cd62eb"
+      },
+      {
+        "file": "bricolage-grotesque-extra-wght-normal.woff2",
+        "bytes": 6556,
+        "sha256": "5616319abc872a928adf541a60f926b03c96e0decd41e4ea5a0639b263f68a1d"
+      }
+    ],
+    "licenseFile": "bricolage-grotesque-LICENSE.txt",
+    "licenseSha256": "4b5a7d8f37f5602621c8a8d7358a6a2e71317e6c231c661e15aef0275d3e07ba"
+  },
+  {
+    "package": "@fontsource-variable/instrument-sans",
+    "version": "6.0.1",
+    "integrity": "sha512-ocgEPLQhB7DOhRef2dcpiYK53HbBRkQHb7FAEpQFsJYyzqiFUzeKQoynfO0wMUUlgY9iRV3blS8AzhKXQWXacA==",
+    "license": "OFL-1.1",
+    "assets": [
+      {
+        "file": "instrument-sans-latin-ext-wght-normal.woff2",
+        "bytes": 10968,
+        "sha256": "e18c22b2b901e5569808db3d5a10aae549367a8fe3660a9b065074318d10c187"
+      },
+      {
+        "file": "instrument-sans-latin-wght-normal.woff2",
+        "bytes": 29248,
+        "sha256": "b9cbb9d1f8cd2a9e55ce9e6972a0841102f9a748b9954410583501402cb3758c"
+      },
+      {
+        "file": "instrument-sans-extra-wght-normal.woff2",
+        "bytes": 2176,
+        "sha256": "56615a0af252623199e4b838bc698903d061f93b405561a38c7f3b0678cbb48c"
+      }
+    ],
+    "licenseFile": "instrument-sans-LICENSE.txt",
+    "licenseSha256": "9e27a72ed30eb49a08678f6a5d6ed98ec7ba5368f541637ee0683ec9134ef966"
+  },
+  {
+    "package": "@fontsource-variable/inter",
+    "version": "6.0.2",
+    "integrity": "sha512-uAlj+iKhhJb1UCISBoaEvsUrZXHK/ku2MP63EB9jTkODXic6Huob0PSAkXhWLuGEN7Ug5lpjDtGF/T56ku3tNA==",
+    "license": "OFL-1.1",
+    "assets": [
+      {
+        "file": "inter-cyrillic-wght-normal.woff2",
+        "bytes": 18084,
+        "sha256": "0d5174e53fd0f68a521bda9803aaf8a0ad223f3093c2c7a7fc3c9e261b2f47e9"
+      },
+      {
+        "file": "inter-cyrillic-ext-wght-normal.woff2",
+        "bytes": 25008,
+        "sha256": "72df9828b1f4f9188360171a63a4d799c4bbb90c9bb4aa0783ec0f639f48a578"
+      },
+      {
+        "file": "inter-greek-wght-normal.woff2",
+        "bytes": 18308,
+        "sha256": "82e58a8dd5ed367f44a68d569ca5b1dbf8829881a6f2caf945961eedd59213c1"
+      },
+      {
+        "file": "inter-greek-ext-wght-normal.woff2",
+        "bytes": 10532,
+        "sha256": "c6fe6df2ee08bcd8c79e2c50db965f03dcf12a63a49233402a2a8a6bdfce4f57"
+      },
+      {
+        "file": "inter-latin-ext-wght-normal.woff2",
+        "bytes": 82588,
+        "sha256": "35b75a84a2e9c82874ad9829b1248b70c939fe440f1a57658ba3c0843ceb9d29"
+      },
+      {
+        "file": "inter-vietnamese-wght-normal.woff2",
+        "bytes": 9448,
+        "sha256": "30f0e4a1589dde4efc4c4390fe565652b4013a9ee21fff28459ac572955e0262"
+      },
+      {
+        "file": "inter-latin-wght-normal.woff2",
+        "bytes": 49236,
+        "sha256": "6b956daf69c81a610264f0898ea5ba954398ce3459d3bf20e17cfb2ebfd67258"
+      },
+      {
+        "file": "inter-extra-wght-normal.woff2",
+        "bytes": 104484,
+        "sha256": "12147cbeb58bab9e341777644629bc2b5011f2d82a3703a723988453db382f96"
+      }
+    ],
+    "licenseFile": "inter-LICENSE.txt",
+    "licenseSha256": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57"
+  },
+  {
+    "package": "@fontsource/ibm-plex-mono",
+    "version": "6.0.2",
+    "integrity": "sha512-V/9XUpu/iwziyfqqoXkUIaj5ZtlEqXOazKImPg9WSL2vlx4GK1zUhSgnquJuv8S4f+FGAl9YdQCBsa16OR0sig==",
+    "license": "OFL-1.1",
+    "assets": [
+      {
+        "file": "ibm-plex-mono-cyrillic-400-normal.woff2",
+        "bytes": 7760,
+        "sha256": "d1b96e1f3b6986db4666ab5eecf3d0f31958b57b3ee049e9b6d24f87d1029e63"
+      },
+      {
+        "file": "ibm-plex-mono-cyrillic-ext-400-normal.woff2",
+        "bytes": 6348,
+        "sha256": "7d9be6eb666020275f19ffaede292afac93a572493b3403c1f73b4d70d106486"
+      },
+      {
+        "file": "ibm-plex-mono-latin-ext-400-normal.woff2",
+        "bytes": 12624,
+        "sha256": "3deb4459db7f875e541348cb8419d8d83ff873bfdc7d6bd5b66162c7a1202016"
+      },
+      {
+        "file": "ibm-plex-mono-symbols2-400-normal.woff2",
+        "bytes": 4560,
+        "sha256": "dc1d1648ee563e94f038187d71043a3d87e813f846762d45286b30d8a48664b8"
+      },
+      {
+        "file": "ibm-plex-mono-vietnamese-400-normal.woff2",
+        "bytes": 5140,
+        "sha256": "fe0ea514fa5f37f5213a12ad8e5e0923a67d097b1b8a03fb77741e10ede5a442"
+      },
+      {
+        "file": "ibm-plex-mono-latin-400-normal.woff2",
+        "bytes": 14672,
+        "sha256": "8e78b2a9c6e08d97f5a6b1a8a3d1fd6859ee314e52eb23e5097e108e41128dbc"
+      },
+      {
+        "file": "ibm-plex-mono-extra-400-normal.woff2",
+        "bytes": 6072,
+        "sha256": "be4ab37c603970e876e949e6fc25281b9e66dc0738249051836917b087155b34"
+      },
+      {
+        "file": "ibm-plex-mono-cyrillic-500-normal.woff2",
+        "bytes": 7888,
+        "sha256": "04055b30ae0265ac0f7f34360c4b4fdfb3aa1fd25fcc1c3c5cdc6af21fb924ed"
+      },
+      {
+        "file": "ibm-plex-mono-cyrillic-ext-500-normal.woff2",
+        "bytes": 6336,
+        "sha256": "5d5b4f70e17b56648f431ad30d9f76f080cc0630e4a7949d65045ad4ee0e1508"
+      },
+      {
+        "file": "ibm-plex-mono-latin-ext-500-normal.woff2",
+        "bytes": 12724,
+        "sha256": "eb96eeb5e0e2cee8b181fd4812cc83f8dc9b84dfa3a08f482625a087bb527b09"
+      },
+      {
+        "file": "ibm-plex-mono-symbols2-500-normal.woff2",
+        "bytes": 4584,
+        "sha256": "06c2f79b0798a50a34b842eb4482ea167110a3f33cbac7b98bd061ed77ee5165"
+      },
+      {
+        "file": "ibm-plex-mono-vietnamese-500-normal.woff2",
+        "bytes": 5248,
+        "sha256": "6f8d83bf789a5b9d5320b4c3a92069c9dcd9750cb5c0e654a4a50888367b342a"
+      },
+      {
+        "file": "ibm-plex-mono-latin-500-normal.woff2",
+        "bytes": 15120,
+        "sha256": "4ae77c15808b998b83d3927645b467fd8e6da04a11394f33477a37dac67a99fd"
+      },
+      {
+        "file": "ibm-plex-mono-extra-500-normal.woff2",
+        "bytes": 6264,
+        "sha256": "2b41e8af6703ef5c52675384e8b6cf88ce06465afb1fff3824a7219a07cfcbcf"
+      },
+      {
+        "file": "ibm-plex-mono-cyrillic-600-normal.woff2",
+        "bytes": 8780,
+        "sha256": "f5e832ef9a3e84b4b8442fde3a2a85b5e589f0d46d0315aaad1d324e157ec1bc"
+      },
+      {
+        "file": "ibm-plex-mono-cyrillic-ext-600-normal.woff2",
+        "bytes": 7172,
+        "sha256": "142cd3f29800b3c7e3580e8d4a8116afac77070bbc1fb8d5407e65e3d19199e9"
+      },
+      {
+        "file": "ibm-plex-mono-latin-ext-600-normal.woff2",
+        "bytes": 13560,
+        "sha256": "920b5bc9b49197410b605dab41eade96259cd3638415cb75aa7226da1ebd2d7d"
+      },
+      {
+        "file": "ibm-plex-mono-symbols2-600-normal.woff2",
+        "bytes": 5312,
+        "sha256": "c1e511bc6a146e4adf86cb198ea66213c0b57bf89986ffb483d7043847774e0a"
+      },
+      {
+        "file": "ibm-plex-mono-vietnamese-600-normal.woff2",
+        "bytes": 6204,
+        "sha256": "7def86489581ed7a305b4d88f17e60f56b3facfd1c6c733442361a6d99e5e419"
+      },
+      {
+        "file": "ibm-plex-mono-latin-600-normal.woff2",
+        "bytes": 15912,
+        "sha256": "a69cf55c9b6637361becbfb6b8815deb7252b7a06a5f10cb8bb73a509a68f0d2"
+      },
+      {
+        "file": "ibm-plex-mono-extra-600-normal.woff2",
+        "bytes": 6916,
+        "sha256": "0d3bf42db6c2ad3338cb7155270c17faa4d370c830dd2abc73201996ee4b9f9b"
+      }
+    ],
+    "licenseFile": "ibm-plex-mono-LICENSE.txt",
+    "licenseSha256": "37784b44044a4ffd9256702b7c0982c37e5c8887ba90c6dca0479aea93dc898d"
+  }
+]

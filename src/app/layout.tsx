@@ -1,11 +1,6 @@
 import type { Metadata, Viewport } from 'next';
-import {
-  Bricolage_Grotesque,
-  IBM_Plex_Mono,
-  Instrument_Sans,
-  Inter,
-} from 'next/font/google';
 import Script from 'next/script';
+import './local-fonts.css';
 import './globals.css';
 import './workspace-hero.css';
 import { themePresets } from '@/design-system/tokens/generated';
@@ -20,33 +15,6 @@ import {
   SITE_URL,
 } from '@/lib/seo';
 import { AppProviders } from './providers';
-
-const displayFont = Bricolage_Grotesque({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-loaded-display',
-});
-
-const bodyFont = Instrument_Sans({
-  subsets: ['latin'],
-  display: 'swap',
-  variable: '--font-loaded-body',
-});
-
-const monoFont = IBM_Plex_Mono({
-  weight: ['400', '500', '600'],
-  subsets: ['latin'],
-  display: 'swap',
-  preload: false,
-  variable: '--font-loaded-mono',
-});
-
-const sansFont = Inter({
-  subsets: ['latin'],
-  display: 'swap',
-  preload: false,
-  variable: '--font-loaded-sans',
-});
 
 const darkPresetsList = [
   'dark',
@@ -175,11 +143,12 @@ export default function RootLayout({
     <html
       lang="en"
       data-theme="light"
-      className={`${displayFont.variable} ${bodyFont.variable} ${monoFont.variable} ${sansFont.variable}`}
       suppressHydrationWarning
     >
       <head>
         <meta name="color-scheme" content="light dark" />
+        <link rel="preload" href="/fonts/wakeru-v1/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" href="/fonts/wakeru-v1/instrument-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <Script id="theme-init" strategy="beforeInteractive">
           {themeInitScript}
         </Script>
